@@ -10,7 +10,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import type { RotaTela } from '@/app/tipos'
-import { definirSessaoTeste, LOJA_LEM, LOJA_PNZ } from '@/lib/sessao/testes'
+import { definirSessaoTeste, LOJA_LEM, LOJA_PNZ, PERFIS_TESTE } from '@/lib/sessao/testes'
 import { MolduraHost } from '@/apps/host/_moldura/moldura'
 import { MENU } from '@/apps/host/_moldura/menu'
 import { usarFonteH19 } from '../fonte'
@@ -46,7 +46,8 @@ const telas: RotaTela[] = [rotaH19, ...outras]
 const pedeSenha = busca.get('pedeSenha') === '1'
 definirSessaoTeste({
   nome: pedeSenha ? 'Marcos' : 'Lucas',
-  perfil: pedeSenha ? 'gerente' : 'administrador',
+  // id de perfil próprio: gravar um perfil da fonte em memória não recarrega a sessão (iria ao banco).
+  perfil: { ...PERFIS_TESTE[pedeSenha ? 'gerente' : 'administrador'], id: 'perfil-da-vitrine' },
   principal: !pedeSenha,
   // Com pedeSenha a tela fica visível (para o roteiro), mas o banco em memória recusa sem token.
   permissoes: ['host.acessar', 'usuarios.gerenciar'],
