@@ -53,13 +53,6 @@ export function cancelarCupom(vendaId: string): Promise<void> {
   return cancelarVendaAberta({ p_venda_id: vendaId }) as Promise<void>
 }
 
-/** Endereço da foto do produto (bucket privado "produtos"), ou null. */
-export async function urlDaFoto(fotoPath: string): Promise<string | null> {
-  const { supabase } = await import('@/lib/supabase/cliente')
-  const { data } = await supabase.storage.from('produtos').createSignedUrl(fotoPath, 3600)
-  return data?.signedUrl ?? null
-}
-
 export interface MudancaNaLoja {
   tabela: 'vendas' | 'reservas'
   /** Terminal da venda que mudou (vendas), quando o banco manda a linha. */

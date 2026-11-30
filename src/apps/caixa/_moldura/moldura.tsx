@@ -1,6 +1,6 @@
 // Moldura do caixa (DAV e NFC-e): topo, abas, rodapé de teclas e situação do servidor.
 // Envolve todas as telas de /caixa. API para as telas em ./index.ts; componentes em @/ui.
-import { useCallback, type KeyboardEvent as KeyboardEventReact, type ReactNode } from 'react'
+import { useCallback, type FormEvent, type KeyboardEvent as KeyboardEventReact, type ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Abas, BarraSuperior, RodapeTeclas, Situacao } from '@/ui'
 import { useLeitorCodigo } from '@/lib/dispositivos'
@@ -33,7 +33,8 @@ export default function MolduraCaixa({ fonteHora, monotonico, children, situacao
         onMouseDownCapture={(e) => {
           if ((e.target as Element).closest?.('footer [aria-keyshortcuts]')) e.preventDefault()
         }}
-        onKeyDown={lancarDoCaixaLivre}
+        onKeyDown={lancarDoCaixaLivre.aoTeclar}
+        onInput={lancarDoCaixaLivre.aoDigitar}
       >
         <ProvedorRodape>
           <ProvedorServidor fonte={fonteHora} monotonico={monotonico}>
@@ -56,8 +57,10 @@ export default function MolduraCaixa({ fonteHora, monotonico, children, situacao
 
 /**
  * No Caixa livre (D02) o primeiro produto abre a Venda em andamento (D04), que lança o item:
- * leitura do leitor ou Enter na busca vão para a D04 com o texto em location.state.lancar.
- * (A D02 não trata o Enter; quando tratar, ou a busca D03 tratar, o preventDefault dela tem prioridade.)
+ * leitura do leitor ou Enter na busca vão para a D04 com o texto em location.state.lancar; um nome
+ * digitado (primeira letra) vai para a D04 com location.state.abrirBusca, e a D04 abre a busca (D03).
+ * Números esperam o Enter: o leitor digita rápido e a troca de tela no meio da leitura perderia teclas.
+ * (A D02 não trata o Enter; quando tratar, o preventDefault dela tem prioridade.)
  */
 function useLancarDoCaixaLivre() {
   const { pathname } = useLocation()
@@ -71,18 +74,30 @@ function useLancarDoCaixaLivre() {
     ignorar: () => !!document.querySelector('[aria-modal="true"]'),
   })
 
-  return useCallback(
+  const ehBusca = (alvo: EventTarget) =>
+    (alvo as HTMLElement).tagName === 'INPUT' && (alvo as HTMLElement).getAttribute('aria-label') === 'Buscar produto'
+
+  const aoTeclar = useCallback(
     (e: KeyboardEventReact<HTMLDivElement>) => {
-      if (!ativo || e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing) return
-      const alvo = e.target as HTMLInputElement
-      if (alvo.tagName !== 'INPUT' || alvo.getAttribute('aria-label') !== 'Buscar produto') return
-      const texto = alvo.value.trim()
+      if (!ativo || e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing || !ehBusca(e.target)) return
+      const texto = (e.target as HTMLInputElement).value.trim()
       if (!texto) return
       e.preventDefault()
       ir(texto)
     },
     [ativo, ir],
   )
+
+  const aoDigitar = useCallback(
+    (e: FormEvent<HTMLDivElement>) => {
+      if (!ativo || !ehBusca(e.target)) return
+      const texto = (e.target as HTMLInputElement).value
+      if (/[a-zà-úç]/i.test(texto)) navegar(caminhoDaTela('D04'), { state: { abrirBusca: texto } })
+    },
+    [ativo, navegar],
+  )
+
+  return { aoTeclar, aoDigitar }
 }
 
 /** F1 a F11 presos no caixa e Esc sem dono: fora da Venda, volta para a Venda. */

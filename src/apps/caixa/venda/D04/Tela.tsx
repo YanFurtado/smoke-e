@@ -12,7 +12,8 @@ import { caminhoDaTela, useConfirmar, useModoCaixa, useSessaoCaixa, useTeclasDaT
 import * as banco from './banco'
 import type { ProdutoBuscado } from './banco'
 import { BarraVendas, textoItens } from './BarraVendas'
-import { BuscaD03, CancelarD06, carregarMenuD11, SEM_BUSCA, type ItemParaCancelar, type PropsMenuD11 } from './encaixes'
+import { BuscaProduto, type ProdutoBusca } from '@/apps/caixa/venda/D03'
+import { CancelarD06, carregarMenuD11, type ItemParaCancelar, type PropsMenuD11 } from './encaixes'
 import { interpretarEntrada, produtoExato } from './entrada'
 import { UltimoItem, type DadosUltimoItem } from './UltimoItem'
 import { useVendasDoTerminal } from './vendas'
@@ -52,7 +53,8 @@ export default function VendaEmAndamento() {
   const [ocupado, setOcupado] = useState(0)
   // P14 (D04b, Onda 2): a faixa "<produto> ficou com N na frente · mínimo M" acima do total usa este texto.
   const [, setAlertaEstoque] = useState<string | null>(null)
-  const [fotos, setFotos] = useState<Record<string, string | null>>({})
+  // foto e marca dos produtos do cupom (venda_detalhe não traz): da busca que lançou, ou relida pelo cadastro
+  const [produtos, setProdutos] = useState<Record<string, Pick<ProdutoBusca, 'foto_path' | 'marca'> | null>>({})
   const campo = useRef<HTMLInputElement>(null)
   const fila = useRef<Promise<unknown>>(Promise.resolve())
 
@@ -75,37 +77,29 @@ export default function VendaEmAndamento() {
   }, [])
 
   const lancarProduto = useCallback(
-    async (produto: Pick<ProdutoBuscado, 'id'> & { foto_path?: string | null }, quantidade: number) => {
+    async (produto: Pick<ProdutoBuscado, 'id' | 'foto_path' | 'marca'>, quantidade: number) => {
       const vendaId = await garantirVenda()
+      setProdutos((m) => ({ ...m, [produto.id]: { foto_path: produto.foto_path, marca: produto.marca } }))
       const r = await banco.lancar(vendaId, produto.id, quantidade)
       setAlertaEstoque(r.alerta_estoque ?? null)
-      if (produto.foto_path !== undefined && fotos[produto.id] === undefined) void guardarFoto(produto.id, produto.foto_path ?? null)
       await recarregar(vendaId)
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [garantirVenda, recarregar, fotos],
+    [garantirVenda, recarregar],
   )
-
-  const guardarFoto = useCallback(async (produtoId: string, fotoPath: string | null) => {
-    const url = fotoPath ? await banco.urlDaFoto(fotoPath).catch(() => null) : null
-    setFotos((f) => ({ ...f, [produtoId]: url }))
-  }, [])
 
   // Foto do último item quando ele veio de fora desta tela (outra janela, recarga): pela busca do cadastro.
   useEffect(() => {
-    if (!ultimo || !lojaId || fotos[ultimo.produto_id] !== undefined) return
+    if (!ultimo || !lojaId || produtos[ultimo.produto_id] !== undefined) return
     let vivo = true
+    const guardar = (p: Pick<ProdutoBusca, 'foto_path' | 'marca'> | null) => vivo && setProdutos((m) => ({ ...m, [ultimo.produto_id]: p }))
     void banco
       .buscar(lojaId, String(ultimo.codigo), 5)
-      .then((lista) => {
-        const p = lista.find((x) => x.id === ultimo.produto_id)
-        if (vivo) void guardarFoto(ultimo.produto_id, p?.foto_path ?? null)
-      })
-      .catch(() => vivo && setFotos((f) => ({ ...f, [ultimo.produto_id]: null })))
+      .then((lista) => guardar(lista.find((x) => x.id === ultimo.produto_id) ?? null))
+      .catch(() => guardar(null))
     return () => {
       vivo = false
     }
-  }, [ultimo, lojaId, fotos, guardarFoto])
+  }, [ultimo, lojaId, produtos])
 
   const pedirCancelamento = useCallback(
     async (n: number) => {
@@ -170,11 +164,8 @@ export default function VendaEmAndamento() {
           return
         }
         if (e.tipo === 'nome') {
-          if (BuscaD03) setBusca({ termo: bruto })
-          else {
-            setTexto(bruto)
-            mostrarErro(SEM_BUSCA, 'aviso')
-          }
+          setTexto('')
+          setBusca({ termo: bruto })
           return
         }
         // código de barras ou cadastro
@@ -183,8 +174,10 @@ export default function VendaEmAndamento() {
           const lista = await banco.buscar(lojaId, e.codigo)
           const produto = produtoExato(lista)
           if (!produto) {
-            if (BuscaD03 && lista.length > 0) setBusca({ termo: bruto })
-            else {
+            if (lista.length > 0) {
+              setTexto('')
+              setBusca({ termo: bruto })
+            } else {
               setTexto(bruto)
               mostrarErro('Produto não encontrado', 'aviso', `Nenhum produto ativo com o código ${e.codigo}`)
             }
@@ -203,32 +196,37 @@ export default function VendaEmAndamento() {
     [enfileirar, lojaId, lancarProduto, mostrarErro, pedirCancelamento, recarregar],
   )
 
-  // Primeiro produto vindo do Caixa livre (moldura: location.state.lancar).
-  const pendente = useRef<string | null>((local.state as { lancar?: string } | null)?.lancar ?? null)
+  // Vindo do Caixa livre (moldura): location.state.lancar (Enter ou leitor) ou .abrirBusca (nome digitado).
+  const pendente = useRef<{ lancar?: string; abrirBusca?: string } | null>((local.state as { lancar?: string; abrirBusca?: string } | null) ?? null)
   useEffect(() => {
-    const lancar = pendente.current
-    if (!lancar) return
+    const p = pendente.current
+    if (!p) return
     pendente.current = null
     navegar(local.pathname, { replace: true, state: null })
-    void processar(lancar)
+    if (p.abrirBusca) setBusca({ termo: p.abrirBusca })
+    else if (p.lancar) void processar(p.lancar)
     // só na montagem
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Sem nenhuma venda com itens (cancelou, finalizou noutra janela): volta para o Caixa livre.
   useEffect(() => {
-    if (!vendas || ocupado > 0 || pendente.current) return
+    if (!vendas || ocupado > 0 || pendente.current || janelaAberta) return
     if (vendas.every((v) => v.qtd_itens === 0 && Number(v.credito_troca) === 0) && vendas.length <= 1) navegar(caixaLivre, { replace: true })
-  }, [vendas, ocupado, navegar, caixaLivre])
+  }, [vendas, ocupado, navegar, caixaLivre, janelaAberta])
 
   useLeitorCodigo(({ codigo, restoNoCampo }) => void processar(`${restoNoCampo}${codigo}`), {
     ativo: !janelaAberta,
     ignorar: () => !!document.querySelector('[aria-modal="true"]'),
   })
 
+  const reabrirBusca = useRef<string | null>(null)
   const fecharAviso = () => {
     setAviso(null)
-    focarComTextoSelecionado(campo.current)
+    const termo = reabrirBusca.current
+    reabrirBusca.current = null
+    if (termo) setBusca({ termo, selecionar: true })
+    else focarComTextoSelecionado(campo.current)
   }
 
   const novaVenda = () => {
@@ -281,7 +279,7 @@ export default function VendaEmAndamento() {
   const abrirMenu = () => (MenuD11 ? setMenuAberto(true) : undefined)
 
   useTeclasDaTela([
-    { tecla: 'F1', rotulo: 'Cliente', acao: semAcaoAinda }, // D13 (pdv-clientes)
+    { tecla: 'F1', rotulo: 'Cliente', acao: () => mostrarErro('Identificar cliente ainda não disponível', 'aviso') }, // D13 (pdv-clientes)
     { tecla: 'F3', rotulo: 'Pagamento', acao: semAcaoAinda }, // D07 (Onda 2)
     { tecla: 'F6', rotulo: 'Cancelar cupom', acao: () => void cancelarCupom() },
     { tecla: 'F7', rotulo: 'Nova venda', acao: novaVenda },
@@ -305,7 +303,8 @@ export default function VendaEmAndamento() {
         cadastro: String(ultimo.codigo).padStart(6, '0'),
         quantidade: ultimo.quantidade,
         unitario: Number(ultimo.preco_unitario),
-        foto: fotos[ultimo.produto_id] ?? null,
+        foto_path: produtos[ultimo.produto_id]?.foto_path ?? null,
+        marca: produtos[ultimo.produto_id]?.marca ?? null,
       }
     : null
   const total = Number(detalhe?.total ?? atual?.total ?? 0)
@@ -327,8 +326,8 @@ export default function VendaEmAndamento() {
             const v = e.target.value
             setTexto(v)
             if (aviso) setAviso(null)
-            // nome: a lista da D03 aparece ao digitar (código e "-n" esperam o Enter)
-            if (BuscaD03 && /[a-zà-ú]/i.test(v)) {
+            // o 1º caractere abre a busca (D03), que pega o foco com o texto; ela trata 2*, código exato e -n
+            if (v.trim()) {
               setBusca({ termo: v })
               setTexto('')
             }
@@ -391,9 +390,10 @@ export default function VendaEmAndamento() {
         </Botao>
       </BarraCelular>
 
-      {BuscaD03 && (
-        <BuscaD03
+      {
+        <BuscaProduto
           aberta={busca !== null}
+          buscar={lojaId ? (t) => banco.buscar(lojaId, t, 50) : undefined}
           termoInicial={busca?.termo ?? ''}
           selecionarTexto={busca?.selecionar}
           aoMenu={abrirMenu}
@@ -409,12 +409,14 @@ export default function VendaEmAndamento() {
                 setAviso(null)
               } catch (err) {
                 mostrarErro(mensagemDe(err), err instanceof ErroRpc && err.codigo === 'sem_estoque_frente' ? 'aviso' : 'erro')
+                // Esc no aviso volta para a busca com o cadastro selecionado (D05 completa na Onda 2)
+                reabrirBusca.current = produto.codigo_formatado
               }
             })
           }}
           aoFechar={() => setBusca(null)}
         />
-      )}
+      }
 
       {cancelando && CancelarD06 && (
         <CancelarD06

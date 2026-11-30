@@ -30,7 +30,6 @@ vi.mock('./banco', async () => {
     lancar: envolver((v: string, p: string, q: number) => estado.srv.lancar(v, p, q)),
     cancelarItemDaVenda: envolver((id: string) => estado.srv.cancelarItem(id)),
     cancelarCupom: envolver((id: string) => estado.srv.cancelarCupom(id)),
-    urlDaFoto: async () => null,
     assinarLoja: (_loja: string, _t: unknown, _u: string, aoMudar: (m: { tabela: string; terminalId?: string }) => void) =>
       estado.srv.assinar((m) => aoMudar({ tabela: m.tabela, terminalId: m.venda.terminal_id })),
   }
@@ -59,11 +58,17 @@ function montar(inicio = '/caixa/venda') {
 const esperar = async (vezes = 3) => {
   for (let i = 0; i < vezes; i++) await act(async () => {})
 }
-const busca = () => screen.getByRole('textbox', { name: 'Buscar produto' })
+// a barra da própria venda (a da busca D03 vem depois, num portal)
+const busca = () => screen.getAllByRole('textbox', { name: 'Buscar produto' })[0]
+/** Digita na barra da venda: o 1º caractere abre a busca (D03), que pega o foco com o texto; Enter nela. */
 async function digitar(texto: string) {
   fireEvent.change(busca(), { target: { value: texto } })
-  fireEvent.keyDown(busca(), { key: 'Enter' })
-  await esperar(6)
+  await esperar()
+  const naBusca = document.activeElement as HTMLInputElement
+  expect(screen.getByRole('dialog', { name: 'Busca de produto' })).toContainElement(naBusca)
+  expect(naBusca).toHaveValue(texto)
+  fireEvent.keyDown(naBusca, { key: 'Enter' })
+  await esperar(8)
 }
 const tecla = async (key: string) => {
   fireEvent.keyDown(document.body, { key })
@@ -133,16 +138,16 @@ describe('D04 · Venda em andamento', () => {
     ])
   })
 
-  it('VE-03 · leitor com "2*" no campo lança 2 do produto bipado', async () => {
+  it('VE-03 · leitor fora da barra lança o produto bipado direto', async () => {
     vendaCom([['p-4120', 1]])
     montar()
     await esperar()
-    fireEvent.change(busca(), { target: { value: '2*' } })
-    for (const ch of '7898950235514') fireEvent.keyDown(busca(), { key: ch })
-    fireEvent.keyDown(busca(), { key: 'Enter' })
-    await esperar(6)
+    busca().blur()
+    for (const ch of '7898950235514') fireEvent.keyDown(document.body, { key: ch })
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    await esperar(8)
     expect(linhasDoCupom()[1]).toHaveTextContent('Essência Zomo Love 66 50 g')
-    expect(linhasDoCupom()[1]).toHaveTextContent('2 × 18,00')
+    expect(linhasDoCupom()[1]).toHaveTextContent('1 × 18,00')
   })
 
   it('VE-03 · "-2" + Enter abre Sim/Não "Cancelar o item" só com o item 2; Sim cancela e renumera', async () => {
@@ -213,10 +218,11 @@ describe('D04 · Venda em andamento', () => {
     expect(linhasDoCupom()).toHaveLength(1)
     await tecla('Escape')
     expect(screen.queryByText(/Sem estoque/)).not.toBeInTheDocument()
-    expect(busca()).toHaveFocus()
-    expect(busca()).toHaveValue('9001')
-    const el = busca() as HTMLInputElement
-    expect([el.selectionStart, el.selectionEnd]).toEqual([0, 4])
+    // a busca volta com o cadastro selecionado: a próxima leitura substitui
+    const el = document.activeElement as HTMLInputElement
+    expect(screen.getByRole('dialog', { name: 'Busca de produto' })).toContainElement(el)
+    expect(el).toHaveValue('009001')
+    expect([el.selectionStart, el.selectionEnd]).toEqual([0, 6])
   })
 
   it('VE-04 · F7 guarda a atual e abre outra; não abre com a atual vazia; máximo 4', async () => {

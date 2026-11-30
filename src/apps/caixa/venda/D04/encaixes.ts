@@ -1,28 +1,6 @@
-// Pontos de encaixe da D04 com telas que chegam noutras instâncias ou na Onda 2. Cada uma entra sozinha
+// Pontos de encaixe da D04 com telas que chegam noutras instâncias ou na Onda 2 (a D03 já entra direto). Cada uma entra sozinha
 // quando a pasta dela é juntada (import.meta.glob); até lá, a D04 usa o substituto indicado.
 import type { ComponentType } from 'react'
-
-/** D03 · Busca de produto (src/apps/caixa/venda/D03/index.ts, export BuscaProduto). */
-export interface ProdutoEscolhido {
-  id: string
-  codigo_formatado?: string
-  descricao?: string
-  foto_path?: string | null
-}
-export interface PropsBuscaD03 {
-  aberta: boolean
-  termoInicial?: string
-  aoEscolher: (produto: ProdutoEscolhido, quantidade: number) => void
-  aoFechar: () => void
-  selecionarTexto?: boolean
-  aoCancelarItem?: (numero: number) => void
-  aoMenu?: () => void
-}
-// Sem a D03: Enter num nome mostra o aviso SEM_BUSCA.
-export const BuscaD03: ComponentType<PropsBuscaD03> | null =
-  Object.values(import.meta.glob<{ BuscaProduto?: ComponentType<PropsBuscaD03> }>('../D03/index.ts', { eager: true }))[0]
-    ?.BuscaProduto ?? null
-export const SEM_BUSCA = 'Busca por nome ainda não disponível: use o código de barras ou o cadastro'
 
 /** D06 · Cancelar item com senha quando a configuração pede (src/apps/caixa/venda/D06/index.ts, export CancelarItem). */
 export interface ItemParaCancelar {
