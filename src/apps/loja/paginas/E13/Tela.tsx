@@ -7,10 +7,18 @@
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Icone } from '@/ui'
-import { CabecalhoPagina, ChamadaWhatsApp } from './componentes'
+import { CabecalhoPagina, ChamadaWhatsApp, TextoCorrido, type ContatoWhatsApp } from '@/ui/loja'
 import { PAGINAS, paginaDoSlug, type PaginaInstitucional } from './conteudo'
-import { lojaDaSigla } from './lojas'
-import './paginas.css'
+import { linkWhatsApp, lojaDaSigla, LOJAS, type LojaPublica } from './lojas'
+
+/** Um botão de WhatsApp por loja: a escolhida, ou as duas quando o cliente ainda não escolheu. */
+function contatosWhatsApp(loja: LojaPublica | null, mensagem: string): ContatoWhatsApp[] {
+  return (loja ? [loja] : Object.values(LOJAS)).map((l) => ({
+    chave: l.sigla,
+    rotulo: loja ? 'Falar com a loja' : `Falar com a loja ${l.codigo}`,
+    href: linkWhatsApp(l, mensagem),
+  }))
+}
 
 interface ItemMenu {
   chave: string
@@ -106,15 +114,13 @@ function Pagina({ pagina, base, itens }: { pagina: PaginaInstitucional; base: st
         >
           {pagina.revisaoJuridicaPendente && <AvisoRevisaoJuridica />}
         </CabecalhoPagina>
-        <div className="pg-texto mt-7">
+        <TextoCorrido className="mt-7">
           <Conteudo loja={loja} />
-        </div>
+        </TextoCorrido>
         <ChamadaWhatsApp
-          loja={loja}
           titulo={contato.titulo}
-          texto={contato.texto}
-          textoSemLoja={contato.textoSemLoja}
-          mensagem={contato.mensagem}
+          texto={loja ? contato.texto(loja) : contato.textoSemLoja}
+          contatos={contatosWhatsApp(loja, contato.mensagem)}
         />
         <ListaPaginas
           titulo="Outras páginas de ajuda"

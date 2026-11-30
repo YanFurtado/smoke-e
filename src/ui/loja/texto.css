@@ -1,7 +1,9 @@
-/* promover
-   Texto corrido das páginas da loja (E13 institucionais, E14 guias): títulos, parágrafos, listas, destaques
-   e tabela, com os tokens da loja (src/ui/loja/loja.css). Em @layer components: as classes utilitárias do
-   Tailwind na mesma peça ganham destas regras. */
+/*
+  Texto corrido das páginas da loja (E13 institucionais, E14 guias): títulos, parágrafos, listas, destaques
+  e tabela, com os tokens da loja. Promovido do E13/E14 na junção DS-02. Use <TextoCorrido> ou a classe
+  pg-texto; dentro dela: pg-lista, pg-nota, pg-destaque (pg-atencao), pg-tabela. Em @layer components: as
+  classes utilitárias do Tailwind na mesma peça ganham destas regras.
+*/
 
 @layer components {
   /* Texto corrido das páginas */

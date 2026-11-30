@@ -1,7 +1,7 @@
 // H01 · Entrar no HOST. Login por usuário (ou e-mail) e senha, pelo Supabase Auth. Fora da moldura (semMoldura).
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
-import { Aviso, Botao, Campo, Situacao, type TomAviso } from '@/ui'
+import { Aviso, Botao, Campo, CampoCombo, Situacao, type TomAviso } from '@/ui'
 import logo from '@/ui/assets/logo-verde.png'
 import {
   agoraServidor,
@@ -15,7 +15,6 @@ import {
 } from '@/lib/sessao'
 import { textoLoja, VERSAO_SISTEMA } from '../../_moldura/constantes'
 import { PERMISSAO_HOST } from '../../_moldura/menu'
-import { CampoUsuario } from './CampoUsuario'
 
 /** Só volta para dentro do HOST (evita redirecionar para fora). */
 export function destinoDepoisDeEntrar(volta: string | null): string {
@@ -169,11 +168,20 @@ export default function TelaEntrar() {
             </Aviso>
           )}
 
-          <CampoUsuario
+          {/* A lista vem do aparelho (o anon não lê os usuários do banco): ver aparelho.ts da sessão. */}
+          <CampoCombo<UsuarioLembrado>
             id="h01-usuario"
             rotulo="Usuário"
+            name="usuario"
+            autoComplete="username"
+            placeholder="Seu usuário"
+            rotuloLista="Usuários deste aparelho"
+            rotuloBotao="Escolher usuário"
             texto={texto}
-            lembrados={lembrados}
+            opcoes={lembrados}
+            chaveDe={(u) => u.login}
+            rotuloDe={(u) => u.nome}
+            detalheDe={(u) => u.login}
             erro={erros.usuario}
             desativado={enviando}
             autoFocus={!escolhido}

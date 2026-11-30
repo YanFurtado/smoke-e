@@ -1,6 +1,29 @@
 import { useState, type ReactNode } from 'react'
 import { reais, useTamanho } from '@/ui'
-import { BotaoLoja, CampoLoja, CartaoProduto, ChipFiltro, FolhaDeBaixoLoja, Selo, TituloPincel, logoBranco } from '@/ui/loja'
+import {
+  AindaEmDuvida,
+  BotaoLoja,
+  CabecalhoPagina,
+  CampoLoja,
+  CartaoProduto,
+  ChamadaWhatsApp,
+  ChipFiltro,
+  FaixaColaborador,
+  FolhaDeBaixoLoja,
+  LinkBotaoLoja,
+  Selo,
+  TextoCorrido,
+  TituloPincel,
+  logoBranco,
+  type ContatoWhatsApp,
+} from '@/ui/loja'
+
+const WHATS = 'https://wa.me/5587988257595?text=' + encodeURIComponent('Olá! Vim pelo catálogo.')
+const CONTATOS: ContatoWhatsApp[] = [{ chave: 'pnz', rotulo: 'Falar com a loja', href: WHATS }]
+const CONTATOS_DUAS: ContatoWhatsApp[] = [
+  { chave: 'pnz', rotulo: 'Falar com a loja PNZ', href: WHATS },
+  { chave: 'lem', rotulo: 'Falar com a loja LEM', href: 'https://wa.me/5577999879210' },
+]
 
 /* Catálogo vivo da base da Loja (DS-02). Os eco-* montam as telas da vitrine em cima destas peças. */
 
@@ -63,10 +86,22 @@ export default function Catalogo() {
 
         <Secao titulo="Títulos pincelados">
           <div className="flex flex-col gap-3">
-            <TituloPincel tamanho="pagina">Sedas</TituloPincel>
-            <TituloPincel>
-              Mais <em>vendidos</em>
-            </TituloPincel>
+            <Rotulo texto="pagina · 34 / 46 / 52">
+              <TituloPincel tamanho="pagina">
+                Trocas e <em>devoluções</em>
+              </TituloPincel>
+            </Rotulo>
+            <Rotulo texto="categoria · 36 / 44">
+              <TituloPincel tamanho="categoria">Sedas</TituloPincel>
+            </Rotulo>
+            <Rotulo texto="secao · 30 / 40">
+              <TituloPincel>
+                Mais <em>vendidos</em>
+              </TituloPincel>
+            </Rotulo>
+            <Rotulo texto="folha · 28 / 26">
+              <TituloPincel tamanho="folha">Filtros</TituloPincel>
+            </Rotulo>
             <div className="w-fit rounded-cartao bg-loja-preto px-5 py-4">
               <TituloPincel claro>
                 Revenda <em>no atacado</em>
@@ -88,6 +123,9 @@ export default function Catalogo() {
             <BotaoLoja variante="verde" tamanho="grande" icone="whats">
               Enviar pedido pelo WhatsApp
             </BotaoLoja>
+            <LinkBotaoLoja href={WHATS} target="_blank" rel="noopener noreferrer" variante="verde" tamanho="medio" icone="whats">
+              Link com cara de botão
+            </LinkBotaoLoja>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Selo>3 por 2</Selo>
@@ -131,6 +169,61 @@ export default function Catalogo() {
             <CampoLoja rotulo="Data de nascimento" defaultValue="27/11/2012" erro="É preciso ter 18 anos para comprar" />
             <CampoLoja rotulo="Buscar" icone="busca" placeholder="Seda, isqueiro, Tattoo Supply" />
             <CampoLoja rotulo="CEP" placeholder="00000-000" ajuda="Entregamos em Petrolina de 20 a 60 min" />
+          </div>
+        </Secao>
+
+        <Secao titulo="Páginas de texto (E13, E14)">
+          <div className="max-w-[760px]">
+            <CabecalhoPagina
+              migalhas={[{ rotulo: 'Início', para: '/loja/catalogo' }, { rotulo: 'Trocas e devoluções' }]}
+              chamada="Ajuda"
+              titulo={['Trocas e', 'devoluções']}
+              resumo="Como trocar um produto na loja ou pelo WhatsApp, e em quanto tempo"
+            />
+            <TextoCorrido className="mt-7">
+              <h2>Prazo para trocar</h2>
+              <p>
+                Você tem <b>7 dias</b> a partir da compra para pedir a troca de um produto com defeito ou que não serviu.
+              </p>
+              <ul className="pg-lista">
+                <li>Leve o produto na embalagem original</li>
+                <li>Traga o cupom ou o número do pedido</li>
+              </ul>
+              <div className="pg-destaque">Sedas e piteiras abertas não têm troca, por higiene.</div>
+              <div className="pg-destaque pg-atencao">Isqueiros com gás não são aceitos pelos Correios.</div>
+              <div className="pg-tabela">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Produto</th>
+                      <th>Prazo</th>
+                      <th>Onde</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Com defeito</td>
+                      <td>7 dias</td>
+                      <td>Loja ou WhatsApp</td>
+                    </tr>
+                    <tr>
+                      <td>Não serviu</td>
+                      <td>7 dias</td>
+                      <td>Só na loja</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="pg-nota">Texto de exemplo do catálogo.</p>
+            </TextoCorrido>
+            <ChamadaWhatsApp titulo="Ainda tem dúvida sobre a troca?" texto="Fale com a loja PNZ pelo WhatsApp com a mensagem pronta" contatos={CONTATOS} />
+            <AindaEmDuvida texto="Conte para a equipe da loja o que você procura e o seu orçamento. A gente indica pelo WhatsApp" contatos={CONTATOS_DUAS} />
+          </div>
+        </Secao>
+
+        <Secao titulo="Faixa do link do colaborador (E15)">
+          <div className="overflow-hidden rounded-cartao border border-loja-linha">
+            <FaixaColaborador nome="Carla" loja="Smoke House PNZ · Petrolina · PE" />
           </div>
         </Secao>
 
@@ -181,6 +274,15 @@ export default function Catalogo() {
           </div>
         </div>
       </FolhaDeBaixoLoja>
+    </div>
+  )
+}
+
+function Rotulo({ texto, children }: { texto: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="font-mono text-[11px] text-loja-apagado">{texto}</span>
+      {children}
     </div>
   )
 }

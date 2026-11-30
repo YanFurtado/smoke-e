@@ -1,4 +1,4 @@
-// promover
+// Não promover: dados das lojas, viram RPC do pdv-banco (decisão do orquestrador na junção DS-02).
 /*
   Dados públicos das duas lojas, copiados de smokehouse-ecommerce/src/app.js (STORES, conferidos no Google
   Maps em 06/11/2026). Stub: o site público (anon) ainda não lê `public.lojas` (RLS só para authenticated).
