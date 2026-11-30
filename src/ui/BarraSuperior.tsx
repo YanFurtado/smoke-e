@@ -23,8 +23,10 @@ export interface BarraSuperiorProps {
   hrefApps?: Partial<Record<AppPdv, string>>
   /** Chamado ao clicar num aplicativo (dá para navegar pelo roteador e dar preventDefault). */
   aoTrocarApp?: (app: AppPdv, evento: MouseEvent) => void
-  /** Mostra as três abas de aplicativo (tablet e computador). Padrão: true. */
+  /** Mostra as abas de aplicativo (tablet e computador). Padrão: true. */
   mostrarApps?: boolean
+  /** Só os aplicativos liberados para o usuário, na ordem DAV, NFC-e, HOST. Sem a prop, mostra os três. */
+  apps?: AppPdv[]
   /** Celular: com isto aparece o botão ☰ à esquerda (os aplicativos vão para esse menu). */
   aoAbrirMenu?: () => void
   /** Troca o "Usuário: nome" da direita. */
@@ -43,10 +45,12 @@ export function BarraSuperior({
   hrefApps,
   aoTrocarApp,
   mostrarApps = true,
+  apps,
   aoAbrirMenu,
   direita,
   className,
 }: BarraSuperiorProps) {
+  const visiveis = apps ? ORDEM.filter((id) => apps.includes(id)) : ORDEM
   return (
     <header
       className={cx(
@@ -72,9 +76,9 @@ export function BarraSuperior({
         </div>
       </div>
 
-      {mostrarApps && (
+      {mostrarApps && visiveis.length > 0 && (
         <nav aria-label="Aplicativos" className="hidden items-center gap-1 tablet:flex">
-          {ORDEM.map((id) => {
+          {visiveis.map((id) => {
             const a = APPS_PDV[id]
             const atual = id === app
             const classe = cx(
