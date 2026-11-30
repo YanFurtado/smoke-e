@@ -21,12 +21,13 @@ export default function AbrirCaixa() {
 
   return (
     <div className="relative h-full min-h-[420px] px-4 tablet:px-5 computador:px-6">
-      <div className="pt-16 text-center tablet:pt-10 computador:pt-14">
+      {/* No tablet e no computador a janela fica no meio da tela: o letreiro sobe e diminui para não ficar embaixo dela. */}
+      <div className="pt-16 text-center tablet:pt-2 computador:pt-3">
         <p className="min-h-5 text-celula text-secundario tablet:text-corpo">
           <span className="tablet:hidden">{[terminal, ms != null && formatarDataCurta(ms)].filter(Boolean).join(' · ')}</span>
           <span className="max-tablet:hidden">{[terminal, ms != null && formatarData(ms)].filter(Boolean).join(' · ')}</span>
         </p>
-        <h1 className="mt-2 text-livre-celular font-normal tracking-[-0.02em] whitespace-nowrap tablet:text-livre-tablet computador:mt-3 computador:text-livre">
+        <h1 className="mt-2 text-livre-celular font-normal tracking-[-0.02em] whitespace-nowrap tablet:mt-0 computador:mt-1 computador:text-livre-tablet">
           CAIXA FECHADO
         </h1>
       </div>

@@ -160,7 +160,6 @@ function JanelaAberta({ aoFechar, aoAbrir }: Omit<JanelaAbrirCaixaProps, 'aberta
                 setSenha(e.target.value)
                 if (erros.senha) setErros((x) => ({ ...x, senha: undefined }))
               }}
-              className="mt-4"
             />
             <Campo
               rotulo="Fundo de troco"
