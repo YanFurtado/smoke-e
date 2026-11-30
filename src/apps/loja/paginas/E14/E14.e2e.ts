@@ -1,9 +1,25 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect, capturarTela } from '@testes/e2e/utilitarios/teste'
+import { prepararLoja } from '@/apps/loja/_moldura/preparar-e2e'
 
 const cartoes = (page: Page) => page.getByRole('list', { name: 'Guias' }).getByRole('link')
 
+/* Teclado a partir do conteúdo: o primeiro Tab cai em "Pular para o conteúdo" (o topo da moldura tem
+   cerca de 17 paradas); Enter leva o foco ao <main> e daí se conta só o conteúdo da tela. */
+async function tabAte(page: Page, alvo: Locator, maximo = 20) {
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'Pular para o conteúdo' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  for (let i = 0; i < maximo && !(await alvo.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab')
+  await expect(alvo).toBeFocused()
+}
+
 test.describe('E14 · Guias', () => {
+  // a moldura só mostra a tela com o 18+ confirmado (senão aparece a E01)
+  test.beforeEach(async ({ page }) => {
+    await prepararLoja(page, { sigla: 'pnz' })
+  })
+
   test('E14 · lista os três guias e a faixa "Ainda em dúvida?"', async ({ page }) => {
     await page.goto('/loja/pnz/guias')
     await expect(page.getByRole('heading', { level: 1, name: /Guias Smoke House/i })).toBeVisible()
@@ -50,8 +66,7 @@ test.describe('E14 · Guias', () => {
     test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
     await page.goto('/loja/pnz/guias')
     const alvo = cartoes(page).first()
-    for (let i = 0; i < 10 && !(await alvo.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab')
-    await expect(alvo).toBeFocused()
+    await tabAte(page, alvo)
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { level: 1, name: /Como escolher a sua seda/i })).toBeVisible()
     await page.keyboard.press('Escape')
