@@ -18,17 +18,27 @@ const rotas = import.meta.glob<{ default: RotaTela }>('../**/rota.tsx', { eager:
 
 const CAMINHO_COMBINADO: Record<string, string> = {
   D02: '', // Caixa livre (Venda do DAV)
+  D04: 'venda', // Venda em andamento (pdv-venda)
   D16: 'davs', // DAVs emitidos (pdv-caixa)
   D22: 'fechamento', // Fechamento de caixa (pdv-caixa)
   N01: 'nfce', // Venda no cupom fiscal (pdv-fiscal + pdv-venda)
   N04: 'nfce/notas', // Notas emitidas (pdv-fiscal)
 }
 
-/** Caminho absoluto de uma tela do caixa pelo código ("/caixa/fechamento"). */
-export function caminhoDaTela(codigo: string): string {
-  const rota = Object.values(rotas)
+function rotaDaTela(codigo: string): RotaTela | undefined {
+  return Object.values(rotas)
     .map((m) => m.default)
     .find((r) => r && r.app === 'caixa' && r.codigo === codigo)
+}
+
+/** true quando a tela já registrou a rota (rota.tsx juntado). Tela sem rota nem caminho combinado cai no índice. */
+export function telaExiste(codigo: string): boolean {
+  return !!rotaDaTela(codigo)
+}
+
+/** Caminho absoluto de uma tela do caixa pelo código ("/caixa/fechamento"). */
+export function caminhoDaTela(codigo: string): string {
+  const rota = rotaDaTela(codigo)
   const relativo = rota ? rota.caminho : (CAMINHO_COMBINADO[codigo] ?? '')
   return relativo ? `/caixa/${relativo}` : '/caixa'
 }
@@ -59,6 +69,14 @@ const contem = (caminho: string, base: string) => caminho === base || caminho.st
 export function abaAtiva(abas: AbaDoCaixa[], caminho: string): AbaDoCaixa | undefined {
   const limpo = caminho.length > 1 ? caminho.replace(/\/+$/, '') : caminho
   return abas.filter((a) => contem(limpo, a.caminho)).sort((a, b) => b.caminho.length - a.caminho.length)[0]
+}
+
+const semBarra = (c: string) => (c.length > 1 ? c.replace(/\/+$/, '') : c)
+
+/** Telas da aba Venda: Caixa livre e Venda em andamento (DAV) ou a venda no cupom fiscal (NFC-e). */
+export function ehCaminhoDaVenda(caminho: string): boolean {
+  const c = semBarra(caminho)
+  return [caminhoDaTela('D02'), caminhoDaTela('D04'), caminhoDaTela('N01')].includes(c)
 }
 
 export function modoDoCaminho(caminho: string): ModoCaixa {
