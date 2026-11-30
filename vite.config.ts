@@ -13,7 +13,7 @@ export default defineConfig({
     },
   },
   optimizeDeps: { include: ['@supabase/supabase-js', 'react', 'react-dom', 'react-router-dom'] },
-  server: { port: 5173, strictPort: false },
+  server: { port: 5173, strictPort: false, watch: { ignored: ['**/.claude/**', '**/tests/capturas/**', '**/test-results/**'] } },
   test: {
     environment: 'jsdom',
     globals: true,

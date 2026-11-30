@@ -8,3 +8,6 @@ playwright-report/
 coverage/
 .DS_Store
 *.local
+
+# cópias de trabalho dos agentes
+.claude/worktrees/
