@@ -1671,6 +1671,67 @@ export type Database = {
           },
         ]
       }
+      estoque_faltas_offline: {
+        Row: {
+          criado_em: string
+          id: string
+          loja_id: string
+          produto_id: string
+          quantidade_faltante: number
+          quantidade_vendida: number
+          resolvida_em: string | null
+          resolvida_por: string | null
+          venda_id: string
+        }
+        Insert: {
+          criado_em?: string
+          id?: string
+          loja_id: string
+          produto_id: string
+          quantidade_faltante: number
+          quantidade_vendida: number
+          resolvida_em?: string | null
+          resolvida_por?: string | null
+          venda_id: string
+        }
+        Update: {
+          criado_em?: string
+          id?: string
+          loja_id?: string
+          produto_id?: string
+          quantidade_faltante?: number
+          quantidade_vendida?: number
+          resolvida_em?: string | null
+          resolvida_por?: string | null
+          venda_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "estoque_faltas_offline_loja_id_fkey"
+            columns: ["loja_id"]
+            referencedRelation: "lojas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "estoque_faltas_offline_produto_id_fkey"
+            columns: ["produto_id"]
+            referencedRelation: "produtos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "estoque_faltas_offline_resolvida_por_fkey"
+            columns: ["resolvida_por"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "estoque_faltas_offline_venda_id_fkey"
+            columns: ["venda_id"]
+            referencedRelation: "vendas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       estoque_movimentos: {
         Row: {
           caixa_id: string | null
@@ -2385,9 +2446,13 @@ export type Database = {
           codigo: string
           codigo_ibge: string
           criado_em: string
+          descricao_curta: string | null
           endereco: string | null
+          google_avaliacoes: number | null
+          google_nota: number | null
           id: string
           ie: string | null
+          mapa_url: string | null
           nome: string
           nome_fantasia: string
           numero: string | null
@@ -2409,9 +2474,13 @@ export type Database = {
           codigo: string
           codigo_ibge: string
           criado_em?: string
+          descricao_curta?: string | null
           endereco?: string | null
+          google_avaliacoes?: number | null
+          google_nota?: number | null
           id?: string
           ie?: string | null
+          mapa_url?: string | null
           nome: string
           nome_fantasia: string
           numero?: string | null
@@ -2433,9 +2502,13 @@ export type Database = {
           codigo?: string
           codigo_ibge?: string
           criado_em?: string
+          descricao_curta?: string | null
           endereco?: string | null
+          google_avaliacoes?: number | null
+          google_nota?: number | null
           id?: string
           ie?: string | null
+          mapa_url?: string | null
           nome?: string
           nome_fantasia?: string
           numero?: string | null
@@ -4034,6 +4107,7 @@ export type Database = {
           colaborador_id: string | null
           cpf_na_nota: string | null
           credito_troca: number
+          criada_em_local: string | null
           desconto_itens: number
           desconto_valor: number
           devolvido_valor: number
@@ -4067,6 +4141,7 @@ export type Database = {
           colaborador_id?: string | null
           cpf_na_nota?: string | null
           credito_troca?: number
+          criada_em_local?: string | null
           desconto_itens?: number
           desconto_valor?: number
           devolvido_valor?: number
@@ -4100,6 +4175,7 @@ export type Database = {
           colaborador_id?: string | null
           cpf_na_nota?: string | null
           credito_troca?: number
+          criada_em_local?: string | null
           desconto_itens?: number
           desconto_valor?: number
           devolvido_valor?: number
@@ -4182,6 +4258,82 @@ export type Database = {
             foreignKeyName: "vendas_usuario_id_fkey"
             columns: ["usuario_id"]
             referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vendas_offline_pendentes: {
+        Row: {
+          codigo: string | null
+          criada_em_local: string | null
+          decisao: string | null
+          id: string
+          loja_id: string | null
+          motivo: string
+          payload: Json
+          recebida_em: string
+          recebida_por: string | null
+          resolvida_em: string | null
+          resolvida_por: string | null
+          tentativas: number
+          terminal_id: string | null
+          uuid_local: string
+        }
+        Insert: {
+          codigo?: string | null
+          criada_em_local?: string | null
+          decisao?: string | null
+          id?: string
+          loja_id?: string | null
+          motivo: string
+          payload: Json
+          recebida_em?: string
+          recebida_por?: string | null
+          resolvida_em?: string | null
+          resolvida_por?: string | null
+          tentativas?: number
+          terminal_id?: string | null
+          uuid_local: string
+        }
+        Update: {
+          codigo?: string | null
+          criada_em_local?: string | null
+          decisao?: string | null
+          id?: string
+          loja_id?: string | null
+          motivo?: string
+          payload?: Json
+          recebida_em?: string
+          recebida_por?: string | null
+          resolvida_em?: string | null
+          resolvida_por?: string | null
+          tentativas?: number
+          terminal_id?: string | null
+          uuid_local?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vendas_offline_pendentes_loja_id_fkey"
+            columns: ["loja_id"]
+            referencedRelation: "lojas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vendas_offline_pendentes_recebida_por_fkey"
+            columns: ["recebida_por"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vendas_offline_pendentes_resolvida_por_fkey"
+            columns: ["resolvida_por"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vendas_offline_pendentes_terminal_id_fkey"
+            columns: ["terminal_id"]
+            referencedRelation: "terminais"
             referencedColumns: ["id"]
           },
         ]
@@ -4859,15 +5011,22 @@ export type Database = {
           bairros: Json
           cep: string
           cidade: string
+          cnpj: string
           codigo: string
           desconto_pix_pct: number
+          descricao_curta: string
           endereco: string
           eta: string
+          google_avaliacoes: number
+          google_nota: number
           horarios: Json
+          mapa_url: string
           nome: string
+          nome_fantasia: string
           numero: string
           promo_3por2: boolean
           provisorio: boolean
+          razao_social: string
           telefone: string
           uf: string
           whatsapp: string
@@ -5054,6 +5213,22 @@ export type Database = {
         }
         Returns: string
       }
+      registrar_venda_offline: {
+        Args: { p_venda: Json }
+        Returns: {
+          duplicada: boolean
+          erro: string
+          nfce_id: string
+          numero: number
+          pendente: boolean
+          serie: number
+          sobra_credito: number
+          tipo: string
+          total: number
+          troco: number
+          venda_id: string
+        }[]
+      }
       relatorio: {
         Args: {
           p_ate: string
@@ -5109,6 +5284,10 @@ export type Database = {
       salvar_conta_pagar: {
         Args: { p_dados: Json; p_id: string; p_loja_id: string }
         Returns: string
+      }
+      salvar_dados_publicos_loja: {
+        Args: { p_dados: Json; p_loja_id: string; p_token?: string }
+        Returns: undefined
       }
       salvar_empresa: {
         Args: { p_dados: Json; p_loja_id: string; p_token?: string }

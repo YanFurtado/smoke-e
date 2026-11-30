@@ -1,6 +1,23 @@
+import type { Locator, Page } from '@playwright/test'
 import { test, expect, capturarTela } from '@testes/e2e/utilitarios/teste'
+import { prepararLoja } from '@/apps/loja/_moldura/preparar-e2e'
+
+/* Teclado a partir do conteúdo: o primeiro Tab cai em "Pular para o conteúdo" (o topo da moldura tem
+   cerca de 17 paradas); Enter leva o foco ao <main> e daí se conta só o conteúdo da tela. */
+async function tabAte(page: Page, alvo: Locator, maximo = 20) {
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'Pular para o conteúdo' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  for (let i = 0; i < maximo && !(await alvo.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab')
+  await expect(alvo).toBeFocused()
+}
 
 test.describe('E13 · Páginas institucionais', () => {
+  // a moldura só mostra a tela com o 18+ confirmado (senão aparece a E01)
+  test.beforeEach(async ({ page }) => {
+    await prepararLoja(page, { sigla: 'pnz' })
+  })
+
   test('E13 · trocas abre com prazos, regras e chamada para o WhatsApp da PNZ', async ({ page }) => {
     await page.goto('/loja/pnz/ajuda/trocas')
     await expect(page.getByRole('heading', { level: 1, name: /Trocas e devoluções/i })).toBeVisible()
@@ -36,8 +53,7 @@ test.describe('E13 · Páginas institucionais', () => {
     test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
     await page.goto('/loja/pnz/ajuda/trocas')
     const alvo = page.getByRole('navigation', { name: 'Ajuda e institucional' }).getByRole('link', { name: 'Formas de pagamento' })
-    for (let i = 0; i < 20 && !(await alvo.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab')
-    await expect(alvo).toBeFocused()
+    await tabAte(page, alvo)
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/loja\/pnz\/ajuda\/pagamento$/)
     await expect(page.getByRole('heading', { level: 1, name: /Formas de pagamento/i })).toBeVisible()

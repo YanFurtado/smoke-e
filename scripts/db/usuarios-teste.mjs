@@ -1,27 +1,26 @@
 #!/usr/bin/env node
-// Cria no Auth da VPS os usuários de teste (BD-08), pelo cadastro público do GoTrue (chave anon do .env.local).
-// Grava login, e-mail e senha em supabase/seed/usuarios-teste.md. Idempotente: quem já existe fica com a senha anotada.
-// Os e-mails terminam em @teste.smokehouse.local; supabase/seed/limpar.sql apaga só esses (nunca o administrador principal).
+// Usuários de teste (BD-08): gera e anota as senhas em supabase/seed/usuarios-teste.md (padrão).
+// O seed (scripts/db/semear.sh) grava essas senhas como senha local (bcrypt) em public.usuarios: elas já valem
+// para Abrir caixa e Senha do supervisor. Para ENTRAR no sistema, cada usuário precisa de conta no Auth:
 //
-// Uso: node scripts/db/usuarios-teste.mjs
+//   node scripts/db/usuarios-teste.mjs --criar-no-auth
+//
+// cria as contas pela API de administração do GoTrue (o cadastro público está fechado) e liga auth_id.
+// Esse modo roda na VPS, por ssh, lendo a service role do .env do Supabase lá mesmo (a chave não sai do servidor).
+// Precisa da autorização do dono da VPS. Os e-mails terminam em @teste.smokehouse.local e limpar.sql apaga só esses.
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const env = Object.fromEntries(
-  readFileSync(join(raiz, '.env.local'), 'utf8')
-    .split('\n')
-    .filter((l) => l.includes('=') && !l.trim().startsWith('#'))
-    .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]),
-)
-const URL_BASE = env.VITE_SUPABASE_URL
-const ANON = env.VITE_SUPABASE_ANON_KEY
-if (!URL_BASE || !ANON) throw new Error('Faltam VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no .env.local')
+const SSH_HOST = process.env.SSH_HOST || 'smokehousevps'
+const ENV_REMOTO = '/etc/easypanel/projects/apps/supabase/code/supabase/code/.env'
+const criarNoAuth = process.argv.includes('--criar-no-auth')
 
-// login, nome, perfil, loja, terminal (número) — o seed (supabase/seed/0001_dados_teste.sql) usa estes mesmos logins.
+// login, nome, perfil, loja, terminal — o seed usa estes mesmos logins.
 export const USUARIOS = [
   ['admin.teste', 'Admin Teste', 'Administrador', null, null],
   ['gerente', 'Gerente Teste', 'Gerente', null, null],
@@ -43,47 +42,51 @@ const arquivo = join(raiz, 'supabase', 'seed', 'usuarios-teste.md')
 const anotadas = {}
 if (existsSync(arquivo)) {
   for (const linha of readFileSync(arquivo, 'utf8').split('\n')) {
-    const m = linha.match(/^\| `([^`]+)` \| [^|]+\| [^|]+\| [^|]+\| `([^`]+)` \| `(\d+)` \|/)
-    if (m) anotadas[m[1]] = m[3]
-    const c = linha.match(/^\| colaborador `([^`]+)` \| [^|]+\| [^|]+\| `(\d+)` \|/)
+    const m = linha.match(/^\| `([^`]+)` \|.*\| `[^`]+@teste\.smokehouse\.local` \| `(\d+)` \|/)
+    if (m) anotadas[m[1]] = m[2]
+    const c = linha.match(/^\| colaborador `([^`]+)` \|.*\| `(\d+)` \|/)
     if (c) anotadas['pin:' + c[1]] = c[2]
   }
 }
 
-const senha = () => String(randomInt(100000, 999999))
+function psql(sql) {
+  return execFileSync('ssh', [SSH_HOST, 'docker exec -i apps_supabase-db-1 psql -U postgres -d postgres -At -X'], { input: sql }).toString().trim()
+}
+
 const linhas = []
 for (const [login, nome, perfil, loja, terminal] of USUARIOS) {
   const email = `${login}@teste.smokehouse.local`
-  let pwd = anotadas[login] ?? senha()
-  const r = await fetch(`${URL_BASE}/auth/v1/signup`, {
-    method: 'POST',
-    headers: { apikey: ANON, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password: pwd, data: { name: nome } }),
-  })
-  const corpo = await r.json().catch(() => ({}))
-  if (!r.ok) {
-    const msg = corpo.msg || corpo.message || corpo.error_description || JSON.stringify(corpo)
-    if (!/already|registered|exists/i.test(msg)) throw new Error(`${login}: ${r.status} ${msg}`)
-    if (!anotadas[login]) throw new Error(`${login} já existe no Auth, mas a senha não está anotada em usuarios-teste.md`)
-    console.log(`já existia: ${email}`)
-  } else {
-    console.log(`criado: ${email}`)
+  const senha = anotadas[login] ?? String(randomInt(100000, 999999))
+  if (criarNoAuth) {
+    const existe = psql(`select count(*) from auth.users where lower(email) = '${email}'`) !== '0'
+    if (!existe) {
+      const cmd = `K=$(grep '^SERVICE_ROLE_KEY=' ${ENV_REMOTO} | cut -d= -f2-); U=$(grep '^SUPABASE_PUBLIC_URL=' ${ENV_REMOTO} | cut -d= -f2-); ` +
+        `curl -s -o /dev/null -w '%{http_code}' -X POST "$U/auth/v1/admin/users" -H "apikey: $K" -H "Authorization: Bearer $K" ` +
+        `-H 'Content-Type: application/json' --data-binary @-`
+      const status = execFileSync('ssh', [SSH_HOST, cmd], {
+        input: JSON.stringify({ email, password: senha, email_confirm: true, user_metadata: { name: nome, teste: true } }),
+      }).toString().trim()
+      if (!/^2/.test(status)) throw new Error(`${login}: GoTrue respondeu ${status}`)
+      console.log(`criado no Auth: ${email}`)
+    }
+    psql(`update public.usuarios set auth_id = (select id from auth.users where lower(email) = '${email}') where lower(login) = '${login}'`)
   }
-  linhas.push(`| \`${login}\` | ${nome} | ${perfil} | ${loja ?? 'as duas'}${terminal ? ` · Terminal 0${terminal}` : ''} | \`${email}\` | \`${pwd}\` |`)
+  linhas.push(`| \`${login}\` | ${nome} | ${perfil} | ${loja ?? 'as duas'}${terminal ? ` · Terminal 0${terminal}` : ''} | \`${email}\` | \`${senha}\` |`)
 }
-const pins = COLABORADORES.map(([slug, nome, loja]) => {
-  const pin = anotadas['pin:' + slug] ?? String(randomInt(1000, 9999))
-  return `| colaborador \`${slug}\` | ${nome} | ${loja} | \`${pin}\` |`
-})
+const pins = COLABORADORES.map(([slug, nome, loja]) => `| colaborador \`${slug}\` | ${nome} | ${loja} | \`${anotadas['pin:' + slug] ?? String(randomInt(1000, 9999))}\` |`)
 
 writeFileSync(
   arquivo,
   `# Usuários de teste (BD-08)
 
 Ambiente de teste do próprio projeto, no Supabase da VPS. **Não são usuários reais** e somem com \`supabase/seed/limpar.sql\`.
-Gerado por \`scripts/db/usuarios-teste.mjs\` (senhas aleatórias de 6 dígitos; o GoTrue exige no mínimo 6).
-A senha serve para entrar (H01) e é a mesma conferida no Abrir caixa e na Senha do supervisor.
+Senhas aleatórias de 6 dígitos (o GoTrue exige no mínimo 6), geradas por \`scripts/db/usuarios-teste.mjs\`.
 O administrador principal (\`direcaosmokehouse@gmail.com\`) não está aqui e não é tocado pelos dados de teste.
+
+- **Abrir caixa e Senha do supervisor**: já valem (o seed grava a senha local de cada um).
+- **Entrar no sistema (H01)**: precisa da conta no Auth. Enquanto ela não existe, entre com o administrador principal e use a senha
+  do operador no Abrir caixa. Para criar as contas: \`node scripts/db/usuarios-teste.mjs --criar-no-auth\` (usa a service role na VPS;
+  precisa da autorização do dono da VPS).
 
 | Login | Nome | Perfil | Loja | E-mail | Senha |
 |---|---|---|---|---|---|
@@ -96,4 +99,4 @@ ${linhas.join('\n')}
 ${pins.join('\n')}
 `,
 )
-console.log(`Anotado em ${arquivo.slice(raiz.length + 1)}`)
+console.log(`Senhas anotadas em ${arquivo.slice(raiz.length + 1)}${criarNoAuth ? ' (contas no Auth conferidas)' : ''}`)
