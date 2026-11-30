@@ -38,7 +38,7 @@ select coalesce(json_agg(json_build_object('chave', pm.chave, 'area', pm.area, '
 // Funções que devolvem uma linha só (returns table de uma linha): o wrapper devolve o objeto, não a lista.
 const LINHA_UNICA = new Set([
   'lancar_item', 'finalizar_venda', 'alterar_preco_item', 'loja_criar_pedido', 'colaborador_entrar', 'proxima_nfce', 'ticket_troca',
-  'estoque_contagens', 'clientes_contagens',
+  'estoque_contagens', 'clientes_contagens', 'registrar_venda_offline',
 ])
 const ARQUIVO_AREA = { base: 'acesso', relatorios: 'retaguarda' }
 
@@ -94,6 +94,9 @@ for (const [arq, lista] of Object.entries(porArea).sort()) {
       expr = `await chamar('${f.nome}', ${passa})`
     }
     let extra = ''
+    if (f.nome === 'registrar_venda_offline') {
+      extra = `\n  const linha = ${expr}\n  if (linha.pendente) throw new ErroRpc('venda_offline_pendente', linha.erro ?? 'Venda offline pendente de decisão')\n  return linha`
+    }
     if (f.nome === 'colaborador_entrar') {
       extra = `\n  const linha = ${expr}\n  if (linha.erro) throw new ErroRpc(linha.erro === 'PIN incorreto' ? 'pin_incorreto' : 'muitas_tentativas', linha.erro)\n  return linha`
     }
