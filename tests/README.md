@@ -1,0 +1,174 @@
+# Testes do PDV e da loja
+
+Dono: `pdv-qa` (cartão QA-01). Cada linha "Aceite" de `pdv/tarefas/*.md` vira um teste com o ID do cartão no nome.
+
+```
+tests/
+  setup.ts                     Vitest: jest-dom
+  unit/                        unitários do pdv-qa (Vitest, jsdom)
+    utilitarios/render.tsx     renderComRoteador, renderTela, renderApp
+    exemplos/                  exemplo de teste de componente
+  rpc/                         testes de RPC/SQL contra o Postgres da VPS
+    executar.ts                executor (npm run test:rpc)
+    _modelo.sql                modelo para copiar (arquivos com _ não rodam)
+    <área>/<ID>-<assunto>.sql  ex.: banco/BD-04-numeracao.sql
+  e2e/                         roteiros de ponta a ponta do pdv-qa (Playwright)
+    utilitarios/teste.ts       test/expect com dois terminais, captura, relógio e barreira do banco
+  capturas/<código>/<390|1180|1440>.png
+playwright.config.ts           projetos celular, tablet e computador
+```
+
+## Como rodar
+
+| Camada | Arquivos | Comando |
+|---|---|---|
+| Unitários | `src/**/*.test.tsx` (na pasta da tela) e `tests/unit/**/*.test.tsx` | `npm test` · uma pasta: `npx vitest run src/apps/caixa/venda/D04` · um cartão: `npx vitest run -t "VE-03"` |
+| RPC/SQL | `tests/rpc/**/*.sql` | `npm run test:rpc` · filtro por caminho: `npm run test:rpc -- BD-04` · `-- --verboso` mostra a saída do psql · `-- --estrito` reprova se houver "não testável" |
+| Ponta a ponta | `tests/e2e/**/*.spec.ts` e `src/apps/**/*.e2e.ts` | `npm run e2e` · uma largura: `npm run e2e -- --project=celular` · um cartão: `npm run e2e -- -g "VE-03"` · uma tela: `npm run e2e -- src/apps/caixa/venda/D04` |
+| Capturas | testes marcados `@captura` | `npm run e2e:capturas` (grava em `tests/capturas/`) · uma tela: `npm run e2e:capturas -- src/apps/caixa/venda/D04` |
+
+Antes de entregar: `npm run typecheck` e `npm test` passando, mais o e2e da própria tela.
+
+O Playwright sobe o Vite numa porta livre só para a rodada, para nunca testar o código de outro worktree aberto ao mesmo tempo. Para usar um servidor que já está de pé: `PDV_URL=http://localhost:5173 npm run e2e`. Relatório: `npx playwright show-report`. Em falha ficam captura e trace em `test-results/`.
+
+Larguras: `celular` 390×844 e `tablet` 1180×820 com toque (`isMobile`, `hasTouch`), `computador` 1440×900. Todos em Chromium (o app instalado usa WebView2, que também é Chromium), `pt-BR`, fuso `America/Recife`, `deviceScaleFactor` 1 (a captura de 390 tem 390 px de largura).
+
+## Nome dos testes
+
+`<ID do cartão> · <comportamento observável, com valor>`, um teste por linha "Aceite":
+
+```
+VE-03 · "2*produto" lança 2
+VE-03 · -2 cancela o item 2
+BD-04 · dois terminais não repetem número
+BD-06 · devido R$ 318,76, pago R$ 300,00, resta R$ 18,76
+```
+
+O ID é o do cartão (`VE-03`), não o código da tela (`D04`). Uma linha "Aceite" com várias regras pode virar vários testes com o mesmo ID. No SQL, o nome vai na descrição do pgTAP (`select is(..., 'BD-04 · ...')`); no Vitest e no Playwright, no título do `test`.
+
+## Testes de RPC/SQL
+
+O executor manda cada arquivo para `ssh smokehousevps` → `docker exec apps_supabase-db-1 psql`, dentro de `begin; ... rollback;`. **Nada fica gravado**: é o único banco do projeto.
+
+- Assertivas com **pgTAP** (`plan`, `is`, `ok`, `throws_ok`, `lives_ok`, `results_eq`, `finish`). A extensão existe na imagem mas não está instalada no servidor; o executor a cria dentro da transação do teste e ela some no rollback. Também vale `do $$ begin assert ...; end $$;` (o arquivo inteiro conta como um teste, com o nome da primeira linha de comentário).
+- `-- requer: public.finalizar_venda(uuid, jsonb), public.vendas`: se faltar no banco, o arquivo sai como **não testável** (PULADO), nunca como aprovado. Sem parênteses vale tabela, visão ou função de qualquer assinatura.
+- O executor **recusa** o arquivo, sem mandar nada, se ele tiver `begin`, `commit`, `end`, `rollback` (fora `rollback to savepoint`), `\c`, `\i`, `\!`, `\gexec` ou `dblink`. Para esperar um erro e seguir: `throws_ok` ou `savepoint`.
+- Saída: `ok`, `FALHOU` (com have/want ou o erro e a linha do arquivo) e `PULADO`. Código de saída 1 se algo falhou, 2 se não alcançou o banco.
+- Usuário e RLS: `set local role authenticated;` e `set local request.jwt.claims = '{"sub": "<uuid>", "role": "authenticated"}';`.
+- Variáveis: `PDV_SSH`, `PDV_DB_CONTAINER`, `PDV_DB` (para apontar um banco de teste), `PDV_DB_USER`, `PDV_RPC_TEMPO` (segundos por comando, 60), `PDV_SSH_MUX=0`.
+
+Cuidados:
+- `nextval()` **não volta** no rollback. RPC que numera com sequence gasta número de verdade a cada teste. Numerar com tabela de contador (`update ... returning`) volta no rollback.
+- O teste segura bloqueios de linha até o rollback (menos de 1 s por arquivo). Arquivos rodam um de cada vez.
+
+## Relógio do servidor
+
+Contrato com o `pdv-banco`: `public.agora()` devolve `app.agora` quando definido, senão `now()`. Toda regra de data usa `agora()`, nunca `now()` nem `current_date`.
+
+```sql
+set local app.agora = '2026-12-01 23:59:00-03';   -- sempre com o fuso -03
+```
+
+- O servidor está em **UTC**. A data da loja é `(agora() at time zone 'America/Recife')::date`. `agora()::date` às 23:59 de Recife já dá o dia seguinte.
+- Depois de um `set local` desfeito, `current_setting('app.agora', true)` devolve `''` e não NULL (conexão reaproveitada pelo PostgREST). A implementação precisa de `nullif(..., '')`. A referência está em `rpc/qa/QA-01-executor.sql`; `rpc/qa/QA-01-relogio-agora.sql` testa a função real.
+- Casos que todo teste de prazo cobre: 23:59 e 00:00 (meia-noite), 21:00-03 (já é 00:00 em UTC, pega quem usou `current_date`), mesmo dia e dia seguinte ("desfazer só no mesmo dia"), vencimento hoje, ontem e daqui a 30 dias.
+- `pg_cron`: teste a função que o job chama com `app.agora = '2026-12-02 00:00:00-03'` e confira o horário em `cron.job`. O cron roda em GMT, a menos que `cron.timezone` diga outra coisa: 00:00 de Recife é `0 3 * * *`.
+- Ponta a ponta: `await fixarHora(page, '2026-12-01T23:59:50-03:00')` antes do `goto`. O relógio do navegador começa ali e anda; `page.clock.fastForward('00:15')` passa da meia-noite. A RPC `agora` responde a mesma hora. Com `{ parado: true }` a hora fica fixa (capturas).
+- Unitários: `vi.useFakeTimers()` e `vi.setSystemTime(new Date('2026-12-01T23:59:00-03:00'))`.
+
+## Dois terminais
+
+```ts
+import { test, expect } from '../utilitarios/teste'
+
+test('BD-04 · item reservado no terminal 01 aparece no 02', async ({ doisTerminais }) => {
+  const [t1, t2] = doisTerminais          // { numero: '01' | '02', pagina, contexto }
+  await t1.pagina.goto('/caixa/venda')
+  await t2.pagina.goto('/caixa/venda')
+  // ... lança no t1, confere no t2
+})
+```
+
+Cada terminal é um contexto de navegador próprio (cookies, localStorage e sessão separados), com a largura e o toque do projeto atual. Para preparar cada um (sessão logada, qual terminal é): `test.use({ prepararTerminais: { contexto: (n) => ({ storageState: sessaoDoTerminal(n) }), preparar: async (t) => { ... } } })`, com a sessão num arquivo fora do git. Mais de dois: `abrirTerminais(browser, testInfo, 3)` e `fecharTerminais(...)`. Em falha, o relatório traz a captura de cada terminal (`terminal-01.png`, `terminal-02.png`).
+
+## Barreira de escrita no banco (ponta a ponta)
+
+Por padrão, todo teste e2e barra escrita do navegador no Supabase (POST/PATCH/PUT/DELETE em `/rest/v1`, `/auth/v1`, `/storage/v1`, `/functions/v1`). Leitura (GET) passa. O teste falha no fim listando o que foi barrado.
+
+- Simular uma RPC: `const chamadas = await simularRpc(page, 'finalizar_venda', { numero: 1234 })`. `chamadas` guarda os corpos enviados, para conferir os argumentos.
+- RPC que só lê e pode ir ao banco: `test.use({ rpcsDeLeitura: ['agora', 'disponivel_frente'] })`.
+- Login também grava (sessão no Auth): simule ou use um `storageState` pronto.
+- `test.use({ banco: 'livre' })` só contra um banco de teste isolado.
+
+## Capturas
+
+`tests/capturas/<código da tela>/<390|1180|1440>.png`, uma por largura, geradas por `npm run e2e:capturas` (que liga `PDV_CAPTURAS=1`). Numa rodada comum a captura vai para `test-results/` e aparece no relatório, sem mexer no git.
+
+```ts
+test('VE-03 · captura da D04', { tag: '@captura' }, async ({ page }, testInfo) => {
+  await fixarHora(page, '2026-12-01T10:00:00-03:00', { parado: true })
+  await page.goto('/caixa/venda')
+  await capturarTela(page, 'D04', testInfo)          // página inteira; { paginaInteira: false } só a janela
+})
+```
+
+## Como uma tela da Onda 1 escreve os próprios testes
+
+Tudo dentro da pasta da tela (`src/apps/<app>/<área>/<código>/`), menos as capturas. Os caminhos abaixo são de uma tela em `src/apps/caixa/venda/D04/` (cinco níveis até a raiz).
+
+1. **Vitest** em `Tela.test.tsx`. Use o helper de render e simule o stub ou a RPC:
+
+   ```tsx
+   import { fireEvent, screen } from '@testing-library/react'
+   import { test, expect, vi } from 'vitest'
+   import { renderTela } from '../../../../../tests/unit/utilitarios/render'
+   import rota from './rota'
+
+   vi.mock('./stub-rpc', () => ({ buscarProduto: vi.fn(async () => [{ id: 6264, codigo: '006264', nome: 'Essência' }]) }))
+
+   test('VE-02 · "6264" encontra "006264"', async () => {
+     renderTela(rota)                                   // abre /caixa/venda sem a moldura
+     fireEvent.change(await screen.findByRole('searchbox'), { target: { value: '6264' } })
+     expect(await screen.findByText('Essência')).toBeInTheDocument()
+   })
+   ```
+
+   `renderComRoteador(<Componente />, { url, caminho, rotas })` para um componente solto (`url` pode ser uma lista, para testar "Esc volta à anterior"); `renderApp('/caixa')` para o app inteiro com as molduras. Os três devolvem `rotaAtual()`. Exemplo completo: `tests/unit/exemplos/janela-esc.test.tsx`.
+
+2. **Playwright** em `<código>.e2e.ts` (ex.: `D04.e2e.ts`), importando de `tests/e2e/utilitarios/teste`:
+
+   ```ts
+   import { test, expect, capturarTela, fixarHora } from '../../../../../tests/e2e/utilitarios/teste'
+
+   test.beforeEach(async ({ page }) => {
+     await fixarHora(page, '2026-12-01T10:00:00-03:00', { parado: true })
+     await page.goto('/caixa/venda')
+   })
+
+   test('VE-03 · -2 cancela o item 2', async ({ page }, testInfo) => {
+     test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
+     await page.keyboard.type('-2')
+     await page.keyboard.press('Enter')
+     await expect(page.getByRole('dialog', { name: 'Cancelar o item' })).toBeVisible()
+   })
+
+   test('VE-03 · cancelar item pelo toque', async ({ page }, testInfo) => {
+     test.skip(!testInfo.project.use.hasTouch, 'só tablet e celular')
+     await page.getByRole('button', { name: 'Cancelar item' }).tap()
+   })
+
+   test('VE-03 · captura da D04', { tag: '@captura' }, async ({ page }, testInfo) => {
+     await capturarTela(page, 'D04', testInfo)
+   })
+   ```
+
+   Cada teste roda nas três larguras. Teclado no computador, toque (`tap`) no tablet e no celular.
+
+3. **Capturas**: `npm run e2e:capturas -- src/apps/caixa/venda/D04` grava `tests/capturas/D04/390.png`, `1180.png` e `1440.png`. Entram no commit da tela.
+
+4. **RPC**: a tela não escreve em `tests/rpc/`. Se a tela depende de uma regra do banco, cite o ID do cartão no relatório; o `pdv-qa` escreve o teste SQL.
+
+## Limitações conhecidas
+
+- **Um banco só.** Cada arquivo SQL vê exatamente o estado gravado (esquema + BD-08) e desfaz o que fez. Isso cumpre "banco recriado a cada rodada" para testes de uma sessão. Testes com **duas sessões no banco ao mesmo tempo** precisam de dados confirmados (commit) que as duas enxerguem e ficam **não testáveis** até existir um banco de teste isolado: as 200 finalizações concorrentes do BD-04, a reserva entre terminais no banco, o tempo real do BD-07. Proposta: um banco `pdv_teste` no mesmo Postgres, recriado a cada rodada pelas migrações + BD-08 (o executor já aceita `PDV_DB=pdv_teste`). Precisa de decisão do orquestrador e do `pdv-banco`.
+- **Ponta a ponta contra a VPS** só lê. O que grava é simulado (`simularRpc`) até existir o banco isolado com um PostgREST apontando para ele.

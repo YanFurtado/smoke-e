@@ -1,0 +1,87 @@
+/*
+  Tokens da Loja (e-commerce Smoke House). Dono: pdv-design (DS-02). Montado sobre o CSS do site
+  (smokehouse-ecommerce/src/template.html) e as telas responsivas do FigCraft do e-commerce.
+
+  Escopo: tudo tem o prefixo loja- (bg-loja-preto, text-loja-verde-escuro, font-loja, font-pincel)
+  e o estilo base só vale dentro de um ancestral com a classe "loja" (a moldura da loja põe).
+  Nada aqui muda o PDV.
+*/
+
+@font-face {
+  font-family: "SH Brush";
+  src: url("./assets/brush.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("./assets/poppins-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("./assets/poppins-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("./assets/poppins-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("./assets/poppins-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-loja: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-pincel: "SH Brush", "Permanent Marker", Impact, sans-serif;
+
+  --color-loja-preto: #0e0f0d;
+  --color-loja-preto-2: #1b1d1a;
+  --color-loja-preto-3: #262925;
+  --color-loja-verde: #34925e;          /* verde da marca: faixas e detalhes, nunca texto branco pequeno por cima */
+  --color-loja-verde-botao: #2b7d50;    /* botão verde com texto branco */
+  --color-loja-verde-escuro: #256d45;   /* texto verde sobre branco ("no Pix", "Limpar tudo") */
+  --color-loja-amarelo: #ffbe00;
+  --color-loja-papel: #ece2cc;
+  --color-loja-fundo: #f3f2ed;
+  --color-loja-cartao: #ffffff;
+  --color-loja-campo: #efede7;
+  --color-loja-texto: #151614;
+  --color-loja-secundario: #4f524b;
+  --color-loja-apagado: #6a6d66;
+  --color-loja-linha: #e0ded6;
+  --color-loja-linha-forte: #c9c6bc;
+  --color-loja-erro: #c62f32;
+  --color-loja-veu: rgb(14 15 13 / 0.45);
+}
+
+@layer base {
+  .loja {
+    font-family: var(--font-loja);
+    color: var(--color-loja-texto);
+    background-color: var(--color-loja-fundo);
+    font-size: 14px;
+    line-height: 1.5;
+    --color-app: var(--color-loja-verde-botao);
+    --color-app-forte: var(--color-loja-verde-escuro);
+    --color-app-suave: #e2efe7;
+  }
+  .loja :focus-visible {
+    outline-color: var(--color-loja-verde-botao);
+  }
+  /* Em superfície preta (topo, barra de baixo) o foco é amarelo, como no site */
+  .loja .loja-escuro :focus-visible,
+  .loja-escuro:focus-visible {
+    outline-color: var(--color-loja-amarelo);
+  }
+}
