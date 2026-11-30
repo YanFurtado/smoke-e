@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bobina 80 mm</title>
+    <style>
+      :root {
+        --fundo: #f4f3ef;
+        --texto: #1c1b18;
+        --secundario: #55534d;
+        --papel: #fffdf8;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--fundo); color: var(--texto); font: 14px/20px Inter, system-ui, sans-serif; }
+      main { padding: 24px; }
+      h1 { font-size: 24px; line-height: 32px; font-weight: 500; margin: 0 0 4px; }
+      p { margin: 0 0 24px; color: var(--secundario); }
+      .amostras { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+      figure { margin: 0; }
+      figcaption { font-size: 13px; color: var(--secundario); margin-bottom: 8px; }
+      .papel { background: var(--papel); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1); padding: 0 4mm; }
+      .papel .bobina { color: var(--texto); }
+      @media (max-width: 600px) {
+        main { padding: 20px 16px; }
+        h1 { font-size: 20px; line-height: 28px; }
+        .amostras { gap: 24px; }
+        figure, .papel { max-width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Bobina 80 mm</h1>
+      <p>Saída da impressão do navegador, gerada do mesmo documento que vai em ESC/POS para a térmica.</p>
+      <div class="amostras" id="amostras"></div>
+    </main>
+    <script type="module" src="./amostras.ts"></script>
+  </body>
+</html>
