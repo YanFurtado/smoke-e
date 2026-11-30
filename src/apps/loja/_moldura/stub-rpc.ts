@@ -13,6 +13,7 @@ export type LinhaLojaCategorias = Retorno<'loja_categorias'>[number]
 
 export const LOJAS_EXEMPLO: LinhaLojaLojas[] = [
   {
+    nome_fantasia: null as unknown as string, razao_social: null as unknown as string, cnpj: null as unknown as string, descricao_curta: null as unknown as string, mapa_url: null as unknown as string, google_nota: null as unknown as number, google_avaliacoes: null as unknown as number, 
     codigo: 'LEM',
     nome: 'Smoke House LEM',
     cidade: 'Luís Eduardo Magalhães',
@@ -32,6 +33,7 @@ export const LOJAS_EXEMPLO: LinhaLojaLojas[] = [
     provisorio: true,
   },
   {
+    nome_fantasia: null as unknown as string, razao_social: null as unknown as string, cnpj: null as unknown as string, descricao_curta: null as unknown as string, mapa_url: null as unknown as string, google_nota: null as unknown as number, google_avaliacoes: null as unknown as number, 
     codigo: 'PNZ',
     nome: 'Smoke House PNZ',
     cidade: 'Petrolina',

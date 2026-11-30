@@ -249,6 +249,7 @@ describe('moldura da loja: dados de loja_lojas()', () => {
       promo_3por2: true,
       bairros: [],
       provisorio: false,
+      nome_fantasia: null as unknown as string, razao_social: null as unknown as string, cnpj: null as unknown as string, descricao_curta: null as unknown as string, mapa_url: null as unknown as string, google_nota: null as unknown as number, google_avaliacoes: null as unknown as number, 
     }
     expect(paraLojaPublica(base)?.horario).toEqual({ semana: [8, 23], domingo: [10, 22] })
     expect(paraLojaPublica(base)?.whatsappRotulo).toBe('(87) 98825-7595')
