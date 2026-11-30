@@ -14,7 +14,7 @@
     "noEmit": true,
     "types": ["vite/client", "vitest/globals", "node"],
     "baseUrl": ".",
-    "paths": { "@/*": ["src/*"] }
+    "paths": { "@/*": ["src/*"], "@testes/*": ["tests/*"] }
   },
   "include": ["src", "tests", "vite.config.ts", "playwright.config.ts"]
 }
