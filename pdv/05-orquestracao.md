@@ -77,6 +77,17 @@ Regras do portão:
 
 Paralelismo: em F2 e F3, `pdv-estoque`, `pdv-venda` e `pdv-caixa` trabalham juntos depois que o `pdv-banco` publica as RPCs da fase. `pdv-design` e `pdv-qa` acompanham todas as fases. `pdv-fiscal` pode começar F6.1 e F6.7 (IBS/CBS) em paralelo à F2, porque o prazo de janeiro de 2027 corre.
 
+## Calendário até 09/12/2026 (uma tela por agente)
+
+O projeto inteiro fica pronto em **09/12/2026**, com todo o trabalho feito pelos agentes do projeto (`pdv-*` e `eco-*`) em paralelo. O plano está em [07-plano-paralelo.md](07-plano-paralelo.md):
+
+- **Onda 0 (27/11 e 30/11):** contratos congelados (RPCs e tipos, componentes, molduras, dados de teste) e ambiente na VPS.
+- **Ondas 1 a 4 (01/12 a 08/12):** cada tela sem dependência pendente vira uma instância do agente dono, no seu worktree e branch `tela/<código>`. A tela que depende de outra entra na onda seguinte.
+- **Junção no fim de cada onda:** o orquestrador junta no branch `integracao`, roda `pdv-qa` e `pdv-design` e valida usando o produto antes de liberar a próxima onda.
+- **09/12:** junção final e portões das fases.
+
+Os vencimentos no ClickUp seguem as ondas, sempre em dias úteis.
+
 ## Relatório do orquestrador ao usuário
 
 Ao fim de cada fase: o que foi aprovado, o que ficou pendente e por quê, decisões que precisam do usuário, e o link das capturas nos três tamanhos.

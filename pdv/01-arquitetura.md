@@ -23,13 +23,23 @@ Proposta para o orquestrador validar na Fase 0. Sempre que der, aproveita o que 
 |---|---|---|
 | Interface | React 18 + TypeScript + Vite + Tailwind, componentes próprios seguindo [02-direcao-visual.md](02-direcao-visual.md) | Mesmo stack do `erp-system`, que já tem PDV, leitor de código e fila offline |
 | App instalado | Tauri (Windows) empacotando a mesma interface | A especificação diferencia "navegador" e "sistema instalado" (F11). O app instalado dá impressão ESC/POS direta, gaveta e tela cheia |
-| Dados | Supabase (Postgres 15+, RLS, RPCs em PL/pgSQL) | Regras de dinheiro e estoque ficam no banco, em transação |
+| Dados | **Supabase self-hosted na VPS do cliente** (docker compose oficial: Postgres 15+, GoTrue, PostgREST, Realtime, Storage, Kong, Studio, Edge Runtime), RLS e RPCs em PL/pgSQL | Regras de dinheiro e estoque ficam no banco, em transação. Decisão de 26/11/2026: o banco fica na VPS do cliente, não no Supabase em nuvem |
 | Tempo real | Supabase Realtime (Postgres changes + Presence) | Vendas abertas entre terminais, estoque reservado, caixa aberto |
 | Hora | `now()` do Postgres em toda regra de prazo | Especificação: nunca a hora do computador do caixa |
 | Agendamento | `pg_cron` | Fechamento automático à meia-noite (23:59), retransmissão de NFC-e, etiquetas de cliente |
 | Fiscal | `nfe-service` do `erp-system` (PHP 8 + nfephp-org/sped-nfe), atrás de uma Edge Function | Já monta, assina e transmite NFC-e modelo 65 |
 | Tributos da reforma | Calculadoras RTC da Receita (Java) como serviço interno a partir de 2027; tabelas sincronizadas no banco | Ver [04-fiscal.md](04-fiscal.md) |
 | Arquivos | Storage privado: certificado A1, XML e DANFE, fotos de produto, backups | |
+
+## Ambiente na VPS do cliente
+
+- Um só servidor para o sistema e para o e-commerce (mesmo banco). Homologação e produção separados.
+- Segredos padrão do Supabase trocados na instalação (JWT, chaves anon e service role, senha do Postgres, painel); guardados fora do repositório.
+- HTTPS por proxy reverso para a API e os fronts; Studio só por VPN ou IP liberado; firewall só com 80/443 e SSH por chave.
+- Rede interna do Docker, sem porta pública, para o `nfe-service` e, a partir de 2027, a calculadora RTC da Receita.
+- `pg_cron` e `pgcrypto` ligados; fuso America/Recife no banco.
+- Backup diário do Postgres e do Storage para fora da VPS, com teste de restauração.
+- Cada dev roda o Supabase local (`supabase start`) com as mesmas migrações; migrações vão para a VPS por script (homologação → produção).
 
 ## Princípios
 

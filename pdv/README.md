@@ -11,6 +11,7 @@ Plano para construir o PDV de balcão (Frente de caixa, Cupom fiscal e Retaguard
 | [04-fiscal.md](04-fiscal.md) | NFC-e, contingência, tabaco, IBS/CBS e uso das calculadoras da Receita Federal |
 | [05-orquestracao.md](05-orquestracao.md) | Orquestrador e subagentes: papéis, fluxo de uma tarefa, validação funcional, fases e portões |
 | [06-reaproveitamento-erp.md](06-reaproveitamento-erp.md) | O que copiar do `erp-system` e o que não copiar |
+| [07-plano-paralelo.md](07-plano-paralelo.md) | Plano até 09/12/2026: uma tela por agente em ondas, com junção no orquestrador |
 | [tarefas/](tarefas/) | Cartões de tarefa por subagente, com critérios de aceite |
 
 **Agentes:** `.claude/agents/` na raiz do repositório (`pdv-orquestrador` e doze especialistas).
