@@ -1,51 +1,16 @@
 /* promover
-   Páginas de texto da loja (E13 institucionais, E14 guias). As cores vêm dos tokens da loja do pdv-design
-   (src/ui/loja/loja.css, --color-loja-*); o valor depois da vírgula só vale enquanto eles não chegam.
-   Em @layer components: as classes utilitárias do Tailwind na mesma peça ganham destas regras. */
+   Texto corrido das páginas da loja (E13 institucionais, E14 guias): títulos, parágrafos, listas, destaques
+   e tabela, com os tokens da loja (src/ui/loja/loja.css). Em @layer components: as classes utilitárias do
+   Tailwind na mesma peça ganham destas regras. */
 
 @layer components {
-  .pg-loja {
-    --pg-preto: var(--color-loja-preto, #0e0f0d);
-    --pg-verde: var(--color-loja-verde, #34925e);
-    --pg-verde-botao: var(--color-loja-verde-botao, #2b7d50);
-    --pg-verde-escuro: var(--color-loja-verde-escuro, #256d45);
-    --pg-verde-suave: #e2efe7;
-    --pg-amarelo: var(--color-loja-amarelo, #ffbe00);
-    --pg-fundo: var(--color-loja-fundo, #f3f2ed);
-    --pg-cartao: var(--color-loja-cartao, #ffffff);
-    --pg-texto: var(--color-loja-texto, #151614);
-    --pg-secundario: var(--color-loja-secundario, #4f524b);
-    --pg-apagado: var(--color-loja-apagado, #6a6d66);
-    --pg-linha: var(--color-loja-linha, #e0ded6);
-    --pg-pincel: var(--font-pincel, 'SH Brush', 'Permanent Marker', Impact, sans-serif);
-    font-family: var(--font-loja, 'Poppins', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif);
-    background: var(--pg-fundo);
-    color: var(--pg-texto);
-  }
-
-  .pg-loja :focus-visible {
-    outline: 2px solid var(--pg-verde-botao);
-    outline-offset: 2px;
-  }
-  .pg-loja .pg-escuro :focus-visible,
-  .pg-loja .pg-escuro:focus-visible {
-    outline-color: var(--pg-amarelo);
-  }
-
-  .pg-pincel {
-    font-family: var(--pg-pincel);
-    font-weight: 400;
-    text-transform: uppercase;
-    letter-spacing: 0.01em;
-  }
-
   /* Texto corrido das páginas */
   .pg-texto h2 {
     font-size: 17px;
     line-height: 26px;
     font-weight: 600;
     margin: 26px 0 8px;
-    color: var(--pg-texto);
+    color: var(--color-loja-texto);
   }
   .pg-texto > h2:first-child {
     margin-top: 0;
@@ -54,13 +19,13 @@
   .pg-texto .pg-lista > li {
     font-size: 14px;
     line-height: 23px;
-    color: var(--pg-secundario);
+    color: var(--color-loja-secundario);
   }
   .pg-texto p + p {
     margin-top: 12px;
   }
   .pg-texto b {
-    color: var(--pg-texto);
+    color: var(--color-loja-texto);
     font-weight: 600;
   }
   /* Listas do texto: só as marcadas com .pg-lista (as listas de cartões têm o próprio layout) */
@@ -78,28 +43,28 @@
   .pg-texto .pg-nota {
     font-size: 13px;
     line-height: 20px;
-    color: var(--pg-apagado);
+    color: var(--color-loja-apagado);
     margin-top: 16px;
   }
   .pg-texto .pg-destaque {
-    background: color-mix(in srgb, var(--pg-verde) 9%, transparent);
-    border-left: 4px solid var(--pg-verde);
+    background: color-mix(in srgb, var(--color-loja-verde) 9%, transparent);
+    border-left: 4px solid var(--color-loja-verde);
     border-radius: 0 12px 12px 0;
     padding: 14px 16px;
     margin: 18px 0;
     font-size: 14px;
     line-height: 22px;
-    color: var(--pg-texto);
+    color: var(--color-loja-texto);
   }
   .pg-texto .pg-destaque.pg-atencao {
-    background: color-mix(in srgb, var(--pg-amarelo) 18%, transparent);
-    border-left-color: var(--pg-amarelo);
+    background: color-mix(in srgb, var(--color-loja-amarelo) 18%, transparent);
+    border-left-color: var(--color-loja-amarelo);
   }
   .pg-texto .pg-tabela {
     overflow-x: auto;
     margin: 14px 0;
-    background: var(--pg-cartao);
-    border: 1px solid var(--pg-linha);
+    background: var(--color-loja-cartao);
+    border: 1px solid var(--color-loja-linha);
     border-radius: 12px;
   }
   .pg-texto table {
@@ -112,8 +77,8 @@
   .pg-texto td {
     text-align: left;
     padding: 10px 14px;
-    border-bottom: 1px solid var(--pg-linha);
-    color: var(--pg-secundario);
+    border-bottom: 1px solid var(--color-loja-linha);
+    color: var(--color-loja-secundario);
   }
   .pg-texto tr:last-child td {
     border-bottom: 0;
@@ -122,7 +87,7 @@
     font-size: 12px;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--pg-apagado);
+    color: var(--color-loja-apagado);
     font-weight: 600;
   }
 
