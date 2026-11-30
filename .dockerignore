@@ -1,0 +1,8 @@
+# Entra no build só o que gera o site: build.py, src/ e assets/web, mais o nginx.conf.
+# Todo o resto (.git, PNGs originais de 1-2 MB, assets/marca, tests, tools, docs, index.html commitado) fica de fora.
+# O index.html é gerado de novo dentro da imagem pelo build.py.
+*
+!nginx.conf
+!smokehouse-ecommerce/build.py
+!smokehouse-ecommerce/src
+!smokehouse-ecommerce/assets/web

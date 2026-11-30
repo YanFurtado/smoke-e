@@ -22,6 +22,13 @@ O sistema todo roda num único arquivo, `index.html`, sem servidor e sem instala
 
 Os links de venda dos colaboradores passam a usar automaticamente esse endereço.
 
+**EasyPanel (Docker):** o `Dockerfile`, o `nginx.conf` e o `.dockerignore` ficam na raiz do repositório.
+1. Crie um serviço *App* com fonte GitHub apontando para este repositório, branch `main`, caminho `/`.
+2. Em *Construção*, escolha **Dockerfile** (arquivo `Dockerfile`).
+3. Em *Domínios*, aponte o domínio para a porta **80**.
+
+A imagem roda o `build.py` de novo, então o que vai para o ar sai sempre de `src/` + `assets/web/`. O nginx serve o `index.html` com gzip, cabeçalhos de segurança (CSP liberando só Google Fonts e cdnjs) e `noindex`, e responde em `/healthz` para o teste de saúde. Se colocar um serviço externo novo (Pixel, GA4, Supabase), libere o domínio na CSP do `nginx.conf`.
+
 ## Acessos de demonstração
 
 | Quem | PIN |
