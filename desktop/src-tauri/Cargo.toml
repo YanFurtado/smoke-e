@@ -1,0 +1,28 @@
+[package]
+name = "smoke-house-gestao"
+version = "0.1.0"
+description = "Smoke House Gestão: frente de caixa e retaguarda (app instalado)"
+edition = "2021"
+publish = false
+
+[lib]
+# nome diferente do binário (exigência do Tauri 2 no Windows)
+name = "smoke_house_gestao_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Impressora em porta COM. Sem libudev (só Linux precisaria).
+serialport = { version = "4", default-features = false }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

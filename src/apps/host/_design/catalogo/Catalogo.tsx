@@ -9,6 +9,7 @@ import {
   Bobina,
   Botao,
   Campo,
+  CampoCombo,
   CampoSelecao,
   Chave,
   CupomTela,
@@ -189,6 +190,7 @@ export default function Catalogo() {
   const [chave, setChave] = useState(true)
   const [busca, setBusca] = useState('')
   const [menu, setMenu] = useState('clientes')
+  const [operador, setOperador] = useState('Arthur')
   const valor = useRef<HTMLInputElement>(null)
 
   const registrar = (t: string) => () => setTecla(t)
@@ -219,6 +221,12 @@ export default function Catalogo() {
             <span className="font-mono text-tinta">{tamanho}</span> · última tecla: <span className="font-mono text-tinta">{tecla}</span>
           </p>
         </header>
+
+        <Secao titulo="Barra superior" descricao="Com apps, só os aplicativos liberados para o usuário aparecem (ex.: operador de caixa vê DAV e NFC-e). No celular os aplicativos vão para o menu ☰.">
+          <div className="overflow-hidden rounded-cartao border border-linha">
+            <BarraSuperior app="dav" usuario="Ana" subtitulo="Terminal 02" apps={['dav', 'nfce']} />
+          </div>
+        </Secao>
 
         <Secao titulo="Cor de cada aplicativo" descricao="A cor muda com data-app na moldura e aparece só no botão principal, no foco, na aba ativa e no ponto do topo.">
           <Abas
@@ -289,6 +297,20 @@ export default function Catalogo() {
             <Campo rotulo="Usuário do terminal" defaultValue="Arthur" readOnly ajuda="Fixo do terminal 01" />
             <Campo rotulo="Buscar cliente" icone="busca" placeholder="CPF, CNPJ, telefone ou nome" />
             <Campo rotulo="Valor recebido" grande mono defaultValue="45,00" />
+            <CampoCombo
+              rotulo="Operador (com sugestões)"
+              texto={operador}
+              opcoes={[
+                { login: 'arthur', nome: 'Arthur' },
+                { login: 'ana', nome: 'Ana' },
+                { login: 'carla', nome: 'Carla' },
+              ]}
+              chaveDe={(u) => u.login}
+              rotuloDe={(u) => u.nome}
+              detalheDe={(u) => u.login}
+              aoMudar={(t) => setOperador(t)}
+              rotuloBotao="Escolher operador"
+            />
           </div>
           <div className="flex flex-wrap items-start gap-x-8 gap-y-2">
             <Chave ligada={chave} aoMudar={setChave} rotulo="Venda a prazo" sub={chave ? 'Ligada, a forma PRAZO aparece no caixa' : 'Desligada, a forma PRAZO some do caixa'} />
