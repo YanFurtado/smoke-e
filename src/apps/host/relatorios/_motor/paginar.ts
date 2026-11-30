@@ -3,7 +3,7 @@
 // passa da folha, nem com nome comprido. A mesma lista de desenho vai para a tela, a impressão e o PDF.
 
 import { descreverFiltros } from './filtros'
-import { descreverCnpj, formatarDataHora } from './formatos'
+import { descreverLocal, formatarDataHora } from './formatos'
 import { caber, quebrar, type Medidor } from './metricas'
 import { NUMERICOS, alinhamentoDe } from './montar'
 import type { BlocoPagina, ColunaDef, Elemento, ElementoTexto, Fonte, LinhaModelo, ModeloRelatorio, Pagina, SecaoModelo } from './tipos'
@@ -264,7 +264,7 @@ function cabecalhoPrimeira(m: ModeloRelatorio, g: Geometria, medir: Medidor): Ca
   const x = MEDIDAS.margemLateral
   const y0 = MEDIDAS.margemTopo
   const { empresa, usuario, emitidoEm } = m.contexto
-  const local = `Loja ${empresa.loja} · ${empresa.cidade}-${empresa.uf} · ${descreverCnpj(empresa.cnpj)}`
+  const local = descreverLocal(empresa)
   const filtros = descreverFiltros(m.filtros, m.definicao.filtros)
   const emitido = `Emitido por ${usuario} em ${formatarDataHora(emitidoEm)}`
   const [wE, wD] = duasColunas(

@@ -2,18 +2,21 @@
 // Lê a hora do servidor, confere o período (fim antes do início e data futura são recusados),
 // carrega os dados (só leitura) e abre a pré-visualização. Esc volta para a tela anterior.
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { HREF_APPS } from '@/apps/host/_moldura/constantes'
+import { caminhoEntrar, useSessao, type Sessao } from '@/lib/sessao'
 import { Aviso, BarraSuperior, Botao, cx, useTamanho, useTeclas, type AppPdv } from '@/ui'
 import { acharRelatorio, RELATORIO_PADRAO, type RelatorioDoCatalogo } from '../_motor/catalogo'
 import { FiltroPeriodoOperador } from '../_motor/FiltroPeriodoOperador'
 import { enderecoDoRelatorio, lerEndereco, periodoDoAtalho, validarFiltros, type ErrosFiltro } from '../_motor/filtros'
 import { dataNaLoja } from '../_motor/formatos'
-import { agoraDoServidor, contextoDaEmissao, listarOperadores, type Operador } from '../_motor/stub-rpc'
+import { agoraDoServidor, empresaDaLoja, listarOperadores, type Operador } from '../_motor/stub-rpc'
 import type { ContextoEmissao, DadosRelatorio, FiltrosRelatorio } from '../_motor/tipos'
 import { PreVisualizacao } from './PreVisualizacao'
 
 export const VOLTAR_PADRAO = '/host/relatorios'
+export const PERMISSOES_H24 = ['host.acessar', 'relatorios.ver'] as const
 
 type Estado =
   | { fase: 'carregando' }
@@ -21,12 +24,22 @@ type Estado =
   | { fase: 'invalido'; relatorio: RelatorioDoCatalogo; hoje: string; filtros: FiltrosRelatorio; erros: ErrosFiltro; operadores: Operador[] }
   | { fase: 'pronto'; relatorio: RelatorioDoCatalogo; dados: DadosRelatorio; contexto: ContextoEmissao; filtros: FiltrosRelatorio }
 
+// A H24 fica fora da moldura (largura toda), então ela mesma exige login e a permissão de relatórios.
 export default function Tela() {
+  const { situacao, sessao, temPermissao } = useSessao()
+  const local = useLocation()
+  if (situacao === 'carregando') return <div data-app="host" className="min-h-dvh bg-fundo" aria-busy="true" />
+  if (!sessao) return <Navigate to={caminhoEntrar(local.pathname, local.search, '/host/entrar')} replace />
+  return <TelaComSessao sessao={sessao} liberado={PERMISSOES_H24.every((p) => temPermissao(p))} />
+}
+
+function TelaComSessao({ sessao, liberado }: { sessao: Sessao; liberado: boolean }) {
   const local = useLocation()
   const navegar = useNavigate()
-  const [estado, setEstado] = useState<Estado>({ fase: 'carregando' })
-  const [emissao, setEmissao] = useState<Omit<ContextoEmissao, 'emitidoEm'> | null>(null)
+  const [estado, setEstado] = useState<Estado>(liberado ? { fase: 'carregando' } : { fase: 'erro', mensagem: 'Relatórios não liberados para o seu usuário' })
   const [tentativa, setTentativa] = useState(0)
+  const loja = sessao.loja
+  const usuario = sessao.usuario.nome
 
   const voltar = useCallback(() => {
     // Sem tela anterior no histórico (endereço aberto direto), volta para Relatórios.
@@ -35,6 +48,7 @@ export default function Tela() {
   }, [local.key, navegar])
 
   useEffect(() => {
+    if (!liberado) return
     let vivo = true
     setEstado({ fase: 'carregando' })
     ;(async () => {
@@ -53,9 +67,8 @@ export default function Tela() {
       const hoje = dataNaLoja(agora)
       if (!hoje) return vivo && setEstado({ fase: 'erro', mensagem: 'Hora do servidor inválida' })
 
-      const [operadores, emissao] = await Promise.all([listarOperadores(), contextoDaEmissao()])
+      const [operadores, empresa] = await Promise.all([listarOperadores(), empresaDaLoja(loja)])
       if (!vivo) return
-      setEmissao(emissao)
       const base: FiltrosRelatorio = daUrl ?? { ...periodoDoAtalho('este-mes', hoje), operadorId: null }
       const op = operadores.find((o) => o.id === base.operadorId)
       const filtros: FiltrosRelatorio = { ...base, operadorNome: op?.nome ?? (base.operadorId ? 'Operador' : null) }
@@ -67,7 +80,7 @@ export default function Tela() {
 
       try {
         const dados = await relatorio.carregar(filtros)
-        if (vivo) setEstado({ fase: 'pronto', relatorio, dados, contexto: { ...emissao, emitidoEm: agora }, filtros })
+        if (vivo) setEstado({ fase: 'pronto', relatorio, dados, contexto: { empresa, usuario, emitidoEm: agora }, filtros })
       } catch {
         if (vivo) setEstado({ fase: 'erro', mensagem: 'Não foi possível ler os dados do relatório', detalhe: undefined })
       }
@@ -75,18 +88,18 @@ export default function Tela() {
     return () => {
       vivo = false
     }
-  }, [local.search, tentativa])
+    // a loja e o usuário entram no cabeçalho: trocou, recarrega
+  }, [local.search, tentativa, liberado, loja.id, usuario]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const trocarApp = (app: AppPdv) => navegar(app === 'host' ? '/host' : '/caixa')
+  const trocarApp = (app: AppPdv, e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+    e.preventDefault()
+    navegar(HREF_APPS[app])
+  }
 
   return (
     <div data-app="host" className={cx('flex min-h-dvh flex-col text-tinta', estado.fase === 'pronto' ? 'bg-faixa' : 'bg-fundo')}>
-      <BarraSuperior
-        app="host"
-        usuario={emissao?.usuario ?? ''}
-        subtitulo={emissao ? `Retaguarda · Loja ${emissao.empresa.loja}` : 'Retaguarda'}
-        aoTrocarApp={trocarApp}
-      />
+      <BarraSuperior app="host" usuario={usuario} subtitulo={`Retaguarda · Loja ${loja.sigla}`} hrefApps={HREF_APPS} aoTrocarApp={trocarApp} />
       {estado.fase === 'pronto' ? (
         <PreVisualizacao
           definicao={estado.relatorio.definicao}
@@ -107,7 +120,7 @@ export default function Tela() {
             tom="erro"
             titulo={estado.mensagem}
             acao={
-              estado.mensagem !== 'Relatório não encontrado' ? (
+              liberado && estado.mensagem !== 'Relatório não encontrado' ? (
                 <Botao tamanho="compacto" onClick={() => setTentativa((n) => n + 1)}>
                   Tentar de novo
                 </Botao>

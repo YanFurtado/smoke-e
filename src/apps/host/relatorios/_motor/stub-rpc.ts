@@ -1,10 +1,11 @@
-// STUB tipado (convenção da Onda 0): o que o motor de relatórios precisa do banco e da sessão
-// e ainda não existe em src/lib/rpc/ e src/lib/sessao/. Trocar na junção. Pedidos no relatório do RL-01.
+// O que o motor de relatórios lê do banco. Parte já é real (hora do servidor, dados da loja);
+// o que ainda não existe no banco é STUB tipado com dados de exemplo (convenção da Onda 0), trocado na junção.
+// Pedidos no relatório do RL-01.
 //
 // Tudo aqui é LEITURA. Abrir um relatório não grava nada (as consultas reais devem ser funções
 // `stable`, que o Postgres impede de alterar dados).
 
-import type { ContextoEmissao, DadosRelatorio, FiltrosRelatorio } from './tipos'
+import type { DadosRelatorio, EmpresaEmissora, FiltrosRelatorio } from './tipos'
 import { dataNaLoja } from './formatos'
 import { OPERADORES_EXEMPLO, VENDAS_EXEMPLO, formasDasVendas } from './definicoes/vendas-por-periodo.exemplo'
 
@@ -13,38 +14,53 @@ export interface Operador {
   nome: string
 }
 
-/**
- * Hora do servidor. A RPC `agora()` já existe (0001_base, liberada para anon e authenticated);
- * falta o wrapper em src/lib/rpc/ (pedido: `agora(): Promise<string>`). Nunca usa o relógio do computador.
- */
-export async function agoraDoServidor(): Promise<string> {
-  const { supabase } = await import('@/lib/supabase/cliente')
-  const { data, error } = await supabase.rpc('agora')
-  if (error || typeof data !== 'string') throw new Error('Sem a hora do servidor')
-  return data
+/** Loja de trabalho da sessão (src/lib/sessao). */
+export interface LojaDaSessao {
+  id: string
+  sigla: string
+  nome: string
+  uf: string
+  cidade: string | null
 }
 
 /**
- * Usuários para o filtro Operador ("lista os usuários cadastrados").
- * Real: leitura de `usuarios` (id, nome), liberada por RLS a todo usuário logado. Stub até a sessão existir.
+ * Hora do servidor: `agora()` pelo wrapper da sessão (pdv-retaguarda). Nunca o relógio do computador.
+ * Import tardio: o cliente do Supabase só carrega quando a tela abre.
+ */
+export async function agoraDoServidor(): Promise<string> {
+  const { agoraServidor } = await import('@/lib/sessao')
+  const agora = await agoraServidor()
+  if (typeof agora !== 'string' || !agora) throw new Error('Sem a hora do servidor')
+  return agora
+}
+
+/**
+ * Nome fantasia e CNPJ da loja para o cabeçalho (leitura de `lojas`, liberada por RLS às lojas visíveis).
+ * Sem a leitura, fica o nome curto da loja e "CNPJ a informar".
+ */
+export async function empresaDaLoja(loja: LojaDaSessao): Promise<EmpresaEmissora> {
+  const base: EmpresaEmissora = { nomeFantasia: loja.nome, loja: loja.sigla, cidade: loja.cidade ?? '', uf: loja.uf, cnpj: null }
+  try {
+    const { supabase } = await import('@/lib/supabase/cliente')
+    const { data, error } = await supabase.from('lojas').select('nome_fantasia, cnpj').eq('id', loja.id).limit(1)
+    const linha = !error && Array.isArray(data) ? (data[0] as { nome_fantasia?: string; cnpj?: string | null } | undefined) : undefined
+    return linha ? { ...base, nomeFantasia: linha.nome_fantasia || base.nomeFantasia, cnpj: linha.cnpj ?? null } : base
+  } catch {
+    return base
+  }
+}
+
+/**
+ * STUB. Usuários para o filtro Operador ("lista os usuários cadastrados").
+ * Real: leitura de `usuarios` (id, nome), liberada por RLS a todo usuário logado. Fica no exemplo enquanto
+ * os dados dos relatórios também são de exemplo (os ids precisam bater com as vendas de exemplo).
  */
 export async function listarOperadores(): Promise<Operador[]> {
   return OPERADORES_EXEMPLO.map((o) => ({ ...o }))
 }
 
 /**
- * Empresa (loja da sessão, tabela `lojas`) e usuário logado, para o cabeçalho.
- * Real: src/lib/sessao/ (pdv-retaguarda) + `lojas` (nome_fantasia, codigo, cidade, uf, cnpj).
- */
-export async function contextoDaEmissao(): Promise<Omit<ContextoEmissao, 'emitidoEm'>> {
-  return {
-    empresa: { nomeFantasia: 'Smoke House Tabacaria', loja: 'PNZ', cidade: 'Petrolina', uf: 'PE', cnpj: null },
-    usuario: 'Lucas',
-  }
-}
-
-/**
- * Vendas por período. Pedido ao pdv-banco (RL-02):
+ * STUB. Vendas por período. Pedido ao pdv-banco (RL-02):
  * `relatorio_vendas_periodo(p_inicio date, p_fim date, p_operador uuid default null)` stable,
  * retorna json `{ formas: [{forma, pagamentos, valor}], vendas: [{data, documento, cliente, operador, forma, total}] }`,
  * recusando fim antes do início e data futura pela hora do servidor.

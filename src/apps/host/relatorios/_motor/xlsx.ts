@@ -3,7 +3,7 @@
 // os mesmos totais do modelo, para bater com a pré-visualização e o PDF.
 
 import { descreverFiltros } from './filtros'
-import { descreverCnpj, formatarDataHora, lerDataIso, partesNaLoja } from './formatos'
+import { descreverLocal, formatarDataHora, lerDataIso, partesNaLoja } from './formatos'
 import type { CelulaModelo, ModeloRelatorio, SecaoModelo, TipoColuna } from './tipos'
 import { criarZip } from './zip'
 
@@ -175,7 +175,7 @@ function planilha(m: ModeloRelatorio, secao: SecaoModelo, estilos: Estilos): str
   linha([
     textoXml(
       `A${r + 1}`,
-      `Loja ${empresa.loja} · ${empresa.cidade}-${empresa.uf} · ${descreverCnpj(empresa.cnpj)} · Emitido por ${usuario} em ${formatarDataHora(emitidoEm)}`,
+      `${descreverLocal(empresa)} · Emitido por ${usuario} em ${formatarDataHora(emitidoEm)}`,
       estilos.id({ cinza: true }),
     ),
   ])

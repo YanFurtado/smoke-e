@@ -2,7 +2,7 @@
 // legíveis (o que identifica à esquerda, o valor à direita), quebrando o texto dentro da largura.
 
 import { descreverFiltros } from './filtros'
-import { descreverCnpj, formatarDataHora } from './formatos'
+import { descreverLocal, formatarDataHora } from './formatos'
 import type { BlocoPagina, LinhaModelo, ModeloRelatorio, Pagina } from './tipos'
 
 export interface FolhaCompactaProps {
@@ -60,9 +60,7 @@ export function FolhaCompacta({ pagina, modelo }: FolhaCompactaProps) {
       {pagina.numero === 1 ? (
         <header className="flex flex-col gap-0.5 border-b border-tinta pb-3">
           <p className="text-corpo font-medium text-tinta [overflow-wrap:anywhere]">{empresa.nomeFantasia}</p>
-          <p className="text-tecla text-apagado">
-            Loja {empresa.loja} · {empresa.cidade}-{empresa.uf} · {descreverCnpj(empresa.cnpj)}
-          </p>
+          <p className="text-tecla text-apagado">{descreverLocal(empresa)}</p>
           <p className="mt-2 text-corpo font-medium text-tinta">{def.titulo}</p>
           <p className="text-tecla text-secundario">{descreverFiltros(modelo.filtros, def.filtros, true)}</p>
           <p className="text-tecla text-apagado">

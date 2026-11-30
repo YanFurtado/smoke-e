@@ -1,7 +1,7 @@
 // Formatos dos relatórios (pt-BR). Dinheiro sempre em centavos inteiros para a soma bater.
 // Datas e horas vêm do servidor e são mostradas no fuso da loja (America/Recife).
 
-import type { ValorCelula } from './tipos'
+import type { EmpresaEmissora, ValorCelula } from './tipos'
 
 export const FUSO_LOJA = 'America/Recife'
 
@@ -161,4 +161,10 @@ export function somarDias(texto: string, dias: number): string {
 export function descreverCnpj(cnpj: string | null): string {
   if (!cnpj || !/^\d{14}$/.test(cnpj)) return 'CNPJ a informar'
   return `CNPJ ${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`
+}
+
+/** "Loja PNZ · Petrolina-PE · CNPJ a informar" (sem cidade, só a loja e o CNPJ). */
+export function descreverLocal(e: EmpresaEmissora): string {
+  const cidade = e.cidade ? ` · ${e.cidade}${e.uf ? `-${e.uf}` : ''}` : ''
+  return `Loja ${e.loja}${cidade} · ${descreverCnpj(e.cnpj)}`
 }
