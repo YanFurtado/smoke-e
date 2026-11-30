@@ -12,6 +12,8 @@ export interface RotaTela {
   titulo: string
   /** Chave de permissão exigida (contrato do pdv-banco). Sem valor = livre depois do login (ou público na loja). */
   permissao?: string
+  /** true = a tela fica fora da moldura do app (sem menu, sem exigir login da moldura). Ex.: H01 Entrar, catálogos. */
+  semMoldura?: boolean
   Componente: ComponentType | LazyExoticComponent<ComponentType>
 }
 
