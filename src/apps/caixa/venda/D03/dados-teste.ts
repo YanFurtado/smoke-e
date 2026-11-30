@@ -2,7 +2,7 @@
 // testes e as capturas não dependerem do banco. A regra de verdade é a do banco (0200_produtos_estoque.sql).
 import type { ProdutoBusca } from './busca'
 
-function produto(p: Partial<ProdutoBusca> & Pick<ProdutoBusca, 'codigo' | 'descricao' | 'codigo_barras' | 'preco_venda' | 'frente'>): ProdutoBusca & { ativo: boolean } {
+function produto(p: Partial<ProdutoBusca> & { ativo?: boolean } & Pick<ProdutoBusca, 'codigo' | 'descricao' | 'codigo_barras' | 'preco_venda' | 'frente'>): ProdutoBusca & { ativo: boolean } {
   return {
     id: `prod-${p.codigo}`,
     codigo_formatado: String(p.codigo).padStart(6, '0'),
