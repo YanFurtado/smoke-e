@@ -1,0 +1,15 @@
+// Motor de relatórios (RL-01). Ponto único de importação para a H23, a H24 e os relatórios da RL-02.
+
+export * from './tipos'
+export * from './formatos'
+export * from './filtros'
+export { criarMedidor, medidorPdf, larguraPdf, quebrar, caber, PILHA_SANS, PILHA_MONO, type Medidor } from './metricas'
+export { montarModelo, celula, calcularResumo } from './montar'
+export { paginar, geometria, larguraDasColunas, A4, CORES, MEDIDAS } from './paginar'
+export { gerarPdf, type InfoPdf } from './pdf'
+export { gerarXlsx, nomesDasPlanilhas } from './xlsx'
+export { baixarArquivo, nomeDoArquivo, TIPOS_ARQUIVO } from './baixar'
+export { CATALOGO, RELATORIO_PADRAO, acharRelatorio, type RelatorioDoCatalogo } from './catalogo'
+export { Folha } from './Folha'
+export { FolhaCompacta } from './FolhaCompacta'
+export { FiltroPeriodoOperador } from './FiltroPeriodoOperador'
