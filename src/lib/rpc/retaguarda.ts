@@ -1,0 +1,73 @@
+// Gerado por scripts/db/gerar-rpc.mjs a partir dos comentários das funções no banco. Não editar à mão.
+/* eslint-disable */
+import { chamar, primeira, ErroRpc, type Args, type Retorno } from './_base'
+import type { InicioHoje, Relatorio } from './tipos-retorno'
+
+void ErroRpc
+void primeira
+
+/** Abre chamado para um usuário ou perfil (vendedor → supervisor; supervisor → vendedor ou gerente).
+ * Telas: H20,D11 · situação: pronta */
+export async function abrirChamado(args: Args<'abrir_chamado'>): Promise<Retorno<'abrir_chamado'>> {
+  return await chamar('abrir_chamado', args)
+}
+
+/** Em andamento ou concluído, com resposta.
+ * Telas: H20 · situação: pronta */
+export async function atualizarChamado(args: Args<'atualizar_chamado'>): Promise<Retorno<'atualizar_chamado'>> {
+  return await chamar('atualizar_chamado', args)
+}
+
+/** Marca o fornecedor como excluído e tira dos produtos ligados.
+ * Telas: H21 · situação: pronta */
+export async function excluirFornecedor(args: Args<'excluir_fornecedor'>): Promise<Retorno<'excluir_fornecedor'>> {
+  return await chamar('excluir_fornecedor', args)
+}
+
+/** Gera o arquivo de backup sem as senhas (função de borda).
+ * Telas: H18 · NÃO IMPLEMENTADA (o banco responde nao_implementado) */
+export async function fazerBackup(): Promise<Retorno<'fazer_backup'>> {
+  return await chamar('fazer_backup', undefined)
+}
+
+/** Cartão Hoje (vendido, vendas, caixas abertos, produtos para repor), vendas por forma, chamados pendentes do usuário e pedidos do site abertos.
+ * Telas: H02 · situação: pronta */
+export async function inicioHoje(args: Args<'inicio_hoje'>): Promise<InicioHoje> {
+  return (await chamar('inicio_hoje', args)) as unknown as InicioHoje
+}
+
+/** Cada usuário vê só os chamados dele (abertos e em andamento, ou concluídos no período).
+ * Telas: H20,H01 · situação: pronta */
+export async function meusChamados(args?: Args<'meus_chamados'>): Promise<Retorno<'meus_chamados'>> {
+  return await chamar('meus_chamados', args)
+}
+
+/** Prontos: vendas_periodo (forma de cada venda; faturado e quantidade de pagamentos por forma), produtos_vendidos (margem), sangrias_suprimentos, entrada_saida_estoque, historico_custo, transferencias, precos_alterados. Fechamento usa resumo_caixa. Os demais devolvem nao_implementado.
+ * Telas: H23,H24 · situação: parcial */
+export async function relatorio(args: Args<'relatorio'>): Promise<Relatorio> {
+  return (await chamar('relatorio', args)) as unknown as Relatorio
+}
+
+/** Grava as regras da loja (só os campos enviados). Limites: vencimento 1-120, parcelas 1-3, multa até 2%, juros até 10%.
+ * Telas: H18,D11 · situação: pronta */
+export async function salvarConfiguracoes(args: Args<'salvar_configuracoes'>): Promise<Retorno<'salvar_configuracoes'>> {
+  return await chamar('salvar_configuracoes', args)
+}
+
+/** Razão social, fantasia, CNPJ (dígitos conferidos), IE, regime, IBPT e endereço da loja.
+ * Telas: H18 · situação: pronta */
+export async function salvarEmpresa(args: Args<'salvar_empresa'>): Promise<Retorno<'salvar_empresa'>> {
+  return await chamar('salvar_empresa', args)
+}
+
+/** Razão social, CNPJ (dígitos conferidos, sem repetir), contato, telefone, e-mail, cidade, UF.
+ * Telas: H21,H12 · situação: pronta */
+export async function salvarFornecedor(args: Args<'salvar_fornecedor'>): Promise<Retorno<'salvar_fornecedor'>> {
+  return await chamar('salvar_fornecedor', args)
+}
+
+/** Grava as opções do cartão (central_fornecedor, central_cliente, pix, contabilidade, backup_nuvem) e atualiza a situação. A conexão real fica com cada integração.
+ * Telas: H22 · situação: pronta */
+export async function salvarIntegracao(args: Args<'salvar_integracao'>): Promise<Retorno<'salvar_integracao'>> {
+  return await chamar('salvar_integracao', args)
+}

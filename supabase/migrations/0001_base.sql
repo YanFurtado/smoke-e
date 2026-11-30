@@ -12,10 +12,17 @@
 create extension if not exists pgcrypto with schema extensions;
 create extension if not exists unaccent with schema extensions;
 create extension if not exists pg_trgm with schema extensions;
-create extension if not exists pg_cron;
+-- pg_cron só existe no banco configurado em cron.database_name (postgres); no pdv_teste fica sem.
+do $do$
+begin
+  if current_database() = coalesce(nullif(current_setting('cron.database_name', true), ''), 'postgres') then
+    create extension if not exists pg_cron;
+  end if;
+end
+$do$;
 
 -- Fuso do banco (as regras de data usam America/Recife explicitamente; isto é para leitura humana).
-alter database postgres set timezone to 'America/Recife';
+do $do$ begin execute format('alter database %I set timezone to %L', current_database(), 'America/Recife'); end $do$;
 
 -- Esquema interno: funções auxiliares e tabelas que a API não expõe.
 create schema if not exists interno;

@@ -1,0 +1,13 @@
+// Gerado por scripts/db/gerar-rpc.mjs. Não editar à mão.
+export * from './_base'
+export type * from './tipos-retorno'
+export * from './acesso'
+export * from './caixa'
+export * from './clientes'
+export * from './estoque'
+export * from './financeiro'
+export * from './fiscal'
+export * from './loja'
+export * from './prazo'
+export * from './retaguarda'
+export * from './vendas'
