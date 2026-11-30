@@ -36,5 +36,7 @@ export function criarRoteador() {
     }
   })
   const raiz = import.meta.env.DEV ? <Mapa /> : <Navigate to="/loja" replace />
-  return createBrowserRouter([{ path: '/', element: raiz }, ...filhos])
+  return createBrowserRouter([{ path: '/', element: raiz }, ...filhos], {
+    future: { v7_relativeSplatPath: true, v7_fetcherPersist: true, v7_normalizeFormMethod: true, v7_partialHydration: true, v7_skipActionErrorRevalidation: true },
+  })
 }

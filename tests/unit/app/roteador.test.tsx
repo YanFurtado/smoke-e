@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { listarTelas } from '@/app/roteador'
 import { renderApp } from '../utilitarios/render'
 
@@ -9,9 +9,11 @@ import { renderApp } from '../utilitarios/render'
 const APPS = ['caixa', 'host', 'loja']
 
 describe('roteador do app', () => {
-  test('QA-01 · / redireciona para /loja', async () => {
+  // Em desenvolvimento a raiz mostra o índice das telas; no build de produção redireciona para /loja.
+  test('QA-01 · / mostra o índice em desenvolvimento', async () => {
     const { rotaAtual } = renderApp('/')
-    await waitFor(() => expect(rotaAtual()).toBe('/loja'))
+    await waitFor(() => expect(rotaAtual()).toBe('/'))
+    expect(await screen.findByText(/telas em montagem/i)).toBeInTheDocument()
   })
 
   test('QA-01 · toda tela registra código, app, caminho e título válidos', () => {

@@ -1,6 +1,6 @@
 # Convenções do código (contrato da Onda 0)
 
-Leia junto com `pdv/07-plano-paralelo.md` e `pdv/05-orquestracao.md`. Stack: React 18 + TypeScript + Vite 8 + Tailwind 4 + react-router 6 + supabase-js 2. Alias `@/` = `src/`.
+Leia junto com `pdv/07-plano-paralelo.md` e `pdv/05-orquestracao.md`. Stack: React 18 + TypeScript + Vite 8 + Tailwind 4 + react-router 6 + supabase-js 2. Alias `@/` = `src/` e `@testes/` = `tests/`.
 
 ## Pastas e donos
 
