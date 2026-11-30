@@ -1,0 +1,12 @@
+vendor/
+.phpunit.cache/
+.phpunit.result.cache
+# Segredos nunca entram no repositório
+*.pfx
+*.p12
+*.pem
+*.key
+*.senha
+*.csc
+segredos/
+.env

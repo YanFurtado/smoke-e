@@ -1,0 +1,82 @@
+{
+  "ambiente": 2,
+  "loja": "PNZ",
+  "emitente": {
+    "cnpj": "11222333000181",
+    "razao": "EMPRESA FICTICIA LTDA",
+    "fantasia": "LOJA FICTICIA",
+    "ie": "123456789",
+    "crt": 1,
+    "uf": "PE",
+    "endereco": {
+      "logradouro": "RUA FICTICIA",
+      "numero": "100",
+      "bairro": "CENTRO",
+      "codigo_municipio": "2611101",
+      "municipio": "PETROLINA",
+      "cep": "56300000"
+    }
+  },
+  "nota": {
+    "serie": 1,
+    "numero": 1,
+    "dh_emi": "2027-03-01T10:00:00-03:00",
+    "natureza": "VENDA AO CONSUMIDOR",
+    "contingencia": null,
+    "informacoes_complementares": "Venda 1 - Terminal 01"
+  },
+  "consumidor": null,
+  "ibscbs": {
+    "modo": "simples",
+    "simples": { "p_ibs": "0.50", "p_cbs": "2.00" },
+    "cativsn": "01",
+    "versao_tabelas": "V0074"
+  },
+  "icms_exigir_st_retido": false,
+  "ibpt_fonte": "26.2.A",
+  "itens": [
+    {
+      "codigo": "000101",
+      "ean": null,
+      "descricao": "CIGARRO FICTICIO MACO 20",
+      "ncm": "24022000",
+      "cest": "0400100",
+      "cfop": "5405",
+      "unidade": "UN",
+      "quantidade": "1",
+      "valor_unitario": "12.50",
+      "desconto": "0.00",
+      "icms": {
+        "origem": 0,
+        "csosn": "500",
+        "st_retido": { "vBCSTRet": "11.00", "pST": "20.50", "vICMSSTRet": "2.26" }
+      },
+      "ibscbs": {
+        "cst": "000",
+        "cclasstrib": "000001",
+        "conferir": { "vBC": "12.50", "vIBSSN": "0.06", "vCBSSN": "0.25" }
+      },
+      "ibpt": { "federal": "10.00", "estadual": "25.00", "municipal": "0.00" }
+    },
+    {
+      "codigo": "000202",
+      "ean": null,
+      "descricao": "SEDA FICTICIA 110MM",
+      "ncm": "48131000",
+      "cest": null,
+      "cfop": "5102",
+      "unidade": "UN",
+      "quantidade": "3",
+      "valor_unitario": "2.50",
+      "desconto": "0.50",
+      "icms": { "origem": 0, "csosn": "102" },
+      "ibscbs": { "cst": "000", "cclasstrib": "000001" },
+      "ibpt": { "federal": "10.00", "estadual": "18.00", "municipal": "0.00" }
+    }
+  ],
+  "pagamentos": [
+    { "tpag": "17", "valor": "10.00", "cartao": { "tp_integra": 2 } },
+    { "tpag": "01", "valor": "10.00" }
+  ],
+  "troco": "0.50"
+}
