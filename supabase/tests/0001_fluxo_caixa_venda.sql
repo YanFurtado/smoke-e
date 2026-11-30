@@ -25,6 +25,8 @@ begin
   returning id into sup;
   -- operador e supervisor sem conta no Auth: a senha conferida é a local (0995). A sessão do teste é a do admin.
   update public.terminais set usuario_fixo_id = op where id = t1;
+  update public.caixas set fechado_em = public.agora() where terminal_id = t1 and fechado_em is null;  -- caixa do seed, se houver
+  update public.vendas set situacao = 'cancelada' where terminal_id = t1 and situacao = 'aberta';
   -- segundo operador, com sessão (auth_id) e sem a permissão de desconto: é quem vende no teste
   insert into public.usuarios (auth_id, nome, login, perfil_id, loja_id) values (gen_random_uuid(), 'T Operador 2', 't.op2',
     (select id from public.perfis where codigo = 'operador_caixa'), pnz);

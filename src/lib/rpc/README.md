@@ -114,7 +114,7 @@ canal.subscribe(async (s) => { if (s === 'SUBSCRIBED') await canal.track({ termi
 | `loja.pedidos` | Pedidos do site | supervisor | Administrador, Gerente, Supervisor de caixa |
 | `loja.equipe` | Colaboradores, metas e comissões | administrador | Administrador, Gerente |
 
-## RPCs (138: 132 prontas)
+## RPCs (139: 133 prontas)
 
 Não implementadas (assinatura final, o banco responde `nao_implementado`): `cancelar_nfce`, `colaborador_venda_balcao`, `definir_senha_usuario`, `fazer_backup`, `inutilizar_numeracao`.
 
@@ -227,7 +227,8 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `registrar_acesso` | `registrarAcesso` | acesso | H01, todas-host | pronta | logado | Grava o acesso ao HOST (entrar, sair, tela). |
 | `registrar_devolucao` | `registrarDevolucao` | vendas | D19 | pronta | logado | Itens pelo valor pago de fato; prazo abate parcelas em aberto (mais nova primeiro, P10); o resto volta em dinheiro, crédito do cliente (pede cliente) ou outra forma. Grava operador e quem autorizou. |
 | `registrar_troca` | `registrarTroca` | vendas | D18, D07b | pronta | logado | P11: itens devolvidos pelo valor pago de fato viram crédito de troca na venda aberta. Prazo, ticket e senha conforme Configurações. Troca de venda a prazo ainda não implementada. |
-| `relatorio` | `relatorio` | relatorios | H23, H24 | parcial | logado | Prontos: vendas_periodo (com faturado por forma), produtos_vendidos (margem), sangrias_suprimentos, entrada_saida_estoque, historico_custo, transferencias, precos_alterados. Fechamento usa resumo_caixa. Os demais devolvem nao_implementado. |
+| `registrar_venda_offline` | `registrarVendaOffline` | vendas | fila-offline, D04, N01 | pronta | logado | Cria e finaliza a venda offline numa transação, idempotente por uuid_local (duplicada = true). Sem PRAZO, crédito do cliente ou de troca. Frente insuficiente: vende o que havia e grava a falta. Caixa fechado ou outra recusa: grava em vendas_offline_pendentes e devolve pendente = true com erro (não lança exceção, para a pendência ficar gravada). |
+| `relatorio` | `relatorio` | relatorios | H23, H24 | parcial | logado | Prontos: vendas_periodo (forma de cada venda; faturado e quantidade de pagamentos por forma), produtos_vendidos (margem), sangrias_suprimentos, entrada_saida_estoque, historico_custo, transferencias, precos_alterados. Fechamento usa resumo_caixa. Os demais devolvem nao_implementado. |
 | `resumo_caixa` | `resumoCaixa` | caixa | D22, H03, H24 | pronta | logado | Recebido por forma, vendido no DAV e no NFC-e, recebido de clientes, devoluções, sangrias, suprimentos, total, dinheiro na gaveta, divergências, vendas abertas e DAVs sem nota. |
 | `salvar_ajustes_loja` | `salvarAjustesLoja` | loja | O08 | pronta | logado | Comissão %, margem estimada, desconto Pix, 3 por 2, horários e prazo de entrega da loja. |
 | `salvar_bairro_entrega` | `salvarBairroEntrega` | loja | O08 | pronta | logado | Bairro atendido e taxa de entrega. |
