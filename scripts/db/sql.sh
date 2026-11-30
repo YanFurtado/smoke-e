@@ -3,13 +3,14 @@
 # Para testes, envolva o arquivo em begin; ... rollback;
 #
 # Uso:
-#   scripts/db/sql.sh arquivo.sql
-#   echo "select agora();" | scripts/db/sql.sh
+#   scripts/db/sql.sh arquivo.sql [opções do psql]
+#   echo "select agora();" | scripts/db/sql.sh [opções do psql]   (ex.: -At)
 
 source "$(dirname "$0")/_comum.sh"
 
-if [ $# -ge 1 ]; then
-  psql_remoto < "$1"
+if [ $# -ge 1 ] && [ -f "$1" ]; then
+  f="$1"; shift
+  psql_remoto "$@" < "$f"
 else
-  psql_remoto
+  psql_remoto "$@"
 fi
