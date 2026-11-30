@@ -36,7 +36,7 @@ No Mac de desenvolvimento não há Rust e o pedido foi não instalar toolchain d
 5. Rodar:
    - desenvolvimento: `cd desktop && npm run dev` (sobe o Vite da raiz na porta 1420 e abre a janela);
    - instalador: `cd desktop && npm run build` → `desktop/src-tauri/target/release/bundle/nsis/*.exe`;
-   - testes do Rust: `cd desktop && npm run testar-rust`.
+   - testes do Rust: `npm run build` na raiz antes (o `generate_context!` exige a pasta `dist`), depois `cd desktop && npm run testar-rust`.
 6. `.env.local` na raiz com `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` antes do build (o Vite grava os dois no pacote).
 
 ## Pontos para conferir na primeira compilação

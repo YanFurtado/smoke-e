@@ -2,7 +2,7 @@ import qrcode from 'qrcode-generator'
 import { describe, expect, it } from 'vitest'
 import { criarDocumento } from '../documento/documento'
 import { montarCupomDav } from '../modelos/cupom-dav'
-import { VENDA_EXEMPLO } from '../modelos/cupom-dav.test'
+import { VENDA_EXEMPLO } from '../modelos/venda-exemplo'
 import { escaparHtml, gerarHtml, svgCode128, svgQrCode } from './gerar-html'
 
 function montar(html: string): Document {
