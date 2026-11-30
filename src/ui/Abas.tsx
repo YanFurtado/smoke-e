@@ -43,7 +43,7 @@ export function Abas({ rotulo, itens, ativa, aoMudar, idPainel, className }: Aba
       onKeyDown={mover}
       className={cx('flex gap-7 overflow-x-auto border-b border-linha [scrollbar-width:none]', className)}
     >
-      {itens.map((a) => {
+      {itens.map((a, i) => {
         const ligada = a.id === ativa
         return (
           <button
@@ -52,7 +52,7 @@ export function Abas({ rotulo, itens, ativa, aoMudar, idPainel, className }: Aba
             role="tab"
             aria-selected={ligada}
             aria-controls={idPainel?.(a.id)}
-            tabIndex={ligada ? 0 : -1}
+            tabIndex={ligada || (i === 0 && !itens.some((x) => x.id === ativa)) ? 0 : -1}
             onClick={() => aoMudar(a.id)}
             className={cx(
               'relative inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap text-corpo transition-colors duration-150 ease-padrao',

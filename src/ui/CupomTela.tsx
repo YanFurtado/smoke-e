@@ -53,8 +53,14 @@ export function CupomTela({
     const el = lista.current
     if (!el) return
     const alvo = el.children[marcado] as HTMLElement | undefined
-    if (destacado == null) el.scrollTop = el.scrollHeight
-    else alvo?.scrollIntoView?.({ block: 'nearest' })
+    if (destacado == null || !alvo) {
+      el.scrollTop = el.scrollHeight
+      return
+    }
+    const topo = alvo.offsetTop
+    const base = topo + alvo.offsetHeight
+    if (topo < el.scrollTop) el.scrollTop = topo
+    else if (base > el.scrollTop + el.clientHeight) el.scrollTop = base - el.clientHeight
   }, [itens.length, marcado, destacado])
 
   return (
@@ -83,7 +89,7 @@ export function CupomTela({
             <span>Total</span>
           </div>
         </div>
-        <ol ref={lista} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <ol ref={lista} className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {itens.map((it, i) => {
             const marca = i === marcado
             const total = it.quantidade * it.unitario

@@ -39,7 +39,7 @@ export function Filtros({ rotulo, opcoes, ativo, aoMudar, className }: FiltrosPr
 
   return (
     <div ref={grupo} role="radiogroup" aria-label={rotulo} onKeyDown={mover} className={cx('flex flex-wrap gap-2', className)}>
-      {opcoes.map((o) => {
+      {opcoes.map((o, i) => {
         const ligado = o.id === ativo
         return (
           <button
@@ -47,7 +47,7 @@ export function Filtros({ rotulo, opcoes, ativo, aoMudar, className }: FiltrosPr
             type="button"
             role="radio"
             aria-checked={ligado}
-            tabIndex={ligado ? 0 : -1}
+            tabIndex={ligado || (i === 0 && !opcoes.some((x) => x.id === ativo)) ? 0 : -1}
             onClick={() => aoMudar(o.id)}
             className={cx(
               'relative inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full text-celula transition-colors duration-150 ease-padrao',

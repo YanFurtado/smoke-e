@@ -47,9 +47,9 @@ export const Botao = forwardRef<HTMLButtonElement, BotaoProps>(function Botao(
       aria-keyshortcuts={tecla}
       {...resto}
       className={cx(
-        'inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-controle text-corpo font-medium',
+        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-controle text-corpo font-medium',
         'transition-colors duration-150 ease-padrao disabled:cursor-not-allowed disabled:opacity-45',
-        sub ? 'flex-col gap-0.5' : '',
+        sub ? 'flex-col gap-0.5' : 'gap-2',
         VARIANTES[variante],
         TAMANHOS[tamanho],
         larguraTotal && 'w-full',

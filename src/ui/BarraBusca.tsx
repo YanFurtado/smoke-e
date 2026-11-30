@@ -22,12 +22,13 @@ export const BarraBusca = forwardRef<HTMLInputElement, BarraBuscaProps>(function
         <Icone nome="busca" className="pointer-events-none absolute left-3.5 text-apagado" />
         <input
           ref={ref}
-          type="search"
+          type="text"
+          enterKeyHint="search"
           aria-label={rotulo}
           autoComplete="off"
           spellCheck={false}
           {...resto}
-          className="h-full w-full min-w-0 rounded-controle bg-transparent pl-10 pr-3 text-lg text-tinta outline-none placeholder:text-apagado focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+          className="h-full w-full min-w-0 rounded-controle bg-transparent pl-10 pr-3 text-lg text-tinta outline-none placeholder:text-apagado focus-visible:outline-none"
         />
       </div>
       {aoMenu && (

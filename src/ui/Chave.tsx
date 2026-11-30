@@ -29,13 +29,13 @@ export function Chave({ ligada, aoMudar, rotulo, sub, desativada, className }: C
         aria-hidden
         className={cx(
           'relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors duration-150 ease-padrao',
-          ligada ? 'bg-app' : 'border border-tecla-borda bg-campo',
+          ligada ? 'bg-app' : 'bg-campo shadow-[inset_0_0_0_1px_var(--color-tecla-borda)]',
         )}
       >
         <span
           className={cx(
-            'absolute top-0.5 size-4 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform duration-150 ease-padrao',
-            ligada ? 'left-0.5 translate-x-4' : 'left-[1px]',
+            'absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform duration-150 ease-padrao',
+            ligada ? 'translate-x-4' : 'translate-x-0',
           )}
         />
       </span>

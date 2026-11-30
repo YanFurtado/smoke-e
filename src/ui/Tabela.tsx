@@ -131,7 +131,12 @@ export function Tabela<T>({
     { ativo: capturarSetas, tambemEmCampo: true },
   )
 
+  const montou = useRef(false)
   useEffect(() => {
+    if (!montou.current) {
+      montou.current = true
+      return
+    }
     if (sel == null) return
     const el = document.getElementById(idLinha(sel))
     el?.scrollIntoView?.({ block: 'nearest' })
