@@ -1,6 +1,6 @@
 // D02 · Caixa livre: "CAIXA LIVRE" grande, relógio com segundos (hora do servidor) e, acima,
 // "Operador nome · data". Dicas e Fechar caixa à direita. Barra de busca sem texto de exemplo.
-import { lazy, Suspense, useState, type ComponentType } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BarraBusca } from '@/ui'
 import {
@@ -25,6 +25,15 @@ export default function CaixaLivre() {
   const navegar = useNavigate()
   const [texto, setTexto] = useState('')
   const [dicasAberta, setDicasAberta] = useState(false)
+  const busca = useRef<HTMLInputElement>(null)
+
+  // Ao fechar uma janela, o foco volta para a busca (não para o botão que abriu): o próximo produto
+  // bipado cai no lugar certo. Roda depois de a janela devolver o foco ao que estava antes.
+  const dicasAntes = useRef(false)
+  useEffect(() => {
+    if (dicasAntes.current && !dicasAberta) busca.current?.focus()
+    dicasAntes.current = dicasAberta
+  }, [dicasAberta])
 
   // As ações chegam com os cartões seguintes: F1 Cliente (D13), F3 e F6 sem venda não abrem,
   // F7 não abre venda nova com a atual vazia, F8 Trocar venda (D04), F9 Observação, F10 (D12), F11 Menu (D11).
@@ -45,7 +54,7 @@ export default function CaixaLivre() {
 
   return (
     <div className="relative h-full min-h-[480px] px-4 pt-3 tablet:min-h-[520px] tablet:px-5 tablet:pt-4 computador:px-6">
-      <BarraBusca autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} aoMenu={abrirMenu} />
+      <BarraBusca ref={busca} autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} aoMenu={abrirMenu} />
 
       <div className="mt-4 hidden justify-end gap-2 tablet:flex">
         <BotaoPequeno icone="dica" onClick={() => setDicasAberta(true)}>

@@ -116,7 +116,9 @@ describe('D02 · Caixa livre', () => {
     montar()
     await andar(0)
     const busca = screen.getByRole('textbox', { name: 'Buscar produto' })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Dicas' })[0])
+    const botaoDicas = screen.getAllByRole('button', { name: 'Dicas' })[0]
+    botaoDicas.focus() // como chegaria pelo Tab
+    fireEvent.click(botaoDicas)
     await andar(0)
     const dicas = screen.getByRole('dialog', { name: 'Dicas' })
     expect(dicas).toHaveTextContent('Identificar cliente')
