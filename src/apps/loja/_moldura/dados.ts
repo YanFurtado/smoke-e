@@ -1,13 +1,13 @@
 /*
   Dados públicos da loja no formato das telas: lojas (E02, topo, rodapé) e categorias (topo, E07).
-  Lê lojaLojas() e lojaCategorias() (src/lib/rpc/loja.ts; hoje pelo stub-rpc.ts, com a mesma assinatura)
+  Lê lojaLojas() e lojaCategorias() (src/lib/rpc/loja.ts, ECO-01)
   e completa o que o banco ainda não devolve. Pedido ao pdv-banco (via orquestrador): acrescentar em
   loja_lojas() a nota e as avaliações do Google, a descrição curta da vitrine, o link do mapa e o CNPJ
   (público: a loja virtual tem de mostrar o CNPJ, Decreto 7.962/2013), para tirar o COMPLEMENTO daqui.
 */
 import type { Retorno } from '@/lib/rpc/_base'
 import { slugDe } from './slug'
-import { lojaCategorias, lojaLojas } from './stub-rpc'
+import { lojaCategorias, lojaLojas } from '@/lib/rpc'
 
 type LinhaLojaLojas = Retorno<'loja_lojas'>[number]
 

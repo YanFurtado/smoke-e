@@ -144,7 +144,9 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
   const [lojasCarregando, setLojasCarregando] = useState(true)
   const [lojasErro, setLojasErro] = useState<string | null>(null)
   const [tentativa, setTentativa] = useState(0)
+  // só depois do 18+: antes disso nenhuma tela da vitrine aparece e o site não consulta o banco
   useEffect(() => {
+    if (!idadeConfirmada) return
     let vivo = true
     setLojasCarregando(true)
     setLojasErro(null)
@@ -155,7 +157,7 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
     return () => {
       vivo = false
     }
-  }, [tentativa])
+  }, [tentativa, idadeConfirmada])
   const recarregarLojas = useCallback(() => setTentativa((t) => t + 1), [])
   const loja = useMemo(() => (sigla ? lojas.find((l) => l.sigla === sigla) ?? null : null), [lojas, sigla])
 
@@ -196,7 +198,7 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
   // categorias da loja atual
   const [categoriasPorLoja, setCategoriasPorLoja] = useState<Partial<Record<Sigla, CategoriaVitrine[]>>>({})
   useEffect(() => {
-    if (!sigla || categoriasPorLoja[sigla]) return
+    if (!idadeConfirmada || !sigla || categoriasPorLoja[sigla]) return
     let vivo = true
     vitrineCategorias(sigla)
       .then((c) => vivo && setCategoriasPorLoja((atual) => ({ ...atual, [sigla]: c })))
@@ -206,7 +208,7 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
     return () => {
       vivo = false
     }
-  }, [sigla, categoriasPorLoja])
+  }, [idadeConfirmada, sigla, categoriasPorLoja])
   const categorias = useMemo(() => (sigla ? categoriasPorLoja[sigla] ?? [] : []), [sigla, categoriasPorLoja])
 
   // carrinho, um por loja
