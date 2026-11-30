@@ -1,24 +1,26 @@
-// Sim/Não chamado de qualquer tela do caixa:
+// Sim/Não chamado de qualquer tela do caixa, sem cada tela guardar o estado da janela:
 //
 //   const confirmar = useConfirmar()
 //   if (await confirmar({ pergunta: 'Cancelar o cupom?', perigo: true })) { ... }
+//
+// Usa o SimNao de src/ui (S ou Enter confirma; N ou Esc volta).
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
-import { SimNao, type SimNaoProps } from './componentes/SimNao'
+import { SimNao, type SimNaoProps } from '@/ui'
 
-export type PedidoConfirmacao = Omit<SimNaoProps, 'aoResponder'>
+export type PedidoConfirmacao = Pick<SimNaoProps, 'pergunta' | 'detalhe' | 'titulo' | 'rotuloSim' | 'rotuloNao' | 'perigo'>
 
 type Confirmar = (pedido: PedidoConfirmacao) => Promise<boolean>
 
 const ConfirmarContext = createContext<Confirmar | null>(null)
 
 export function ProvedorConfirmar({ children }: { children: ReactNode }) {
-  const [aberto, setAberto] = useState<PedidoConfirmacao | null>(null)
+  const [pedido, setPedido] = useState<PedidoConfirmacao | null>(null)
   const resolver = useRef<((sim: boolean) => void) | null>(null)
 
-  const confirmar = useCallback<Confirmar>((pedido) => {
-    // Um Sim/Não por vez: se já havia um aberto, ele conta como "Não".
+  const confirmar = useCallback<Confirmar>((novo) => {
+    // Um Sim/Não por vez: o que estava aberto conta como "Não".
     resolver.current?.(false)
-    setAberto(pedido)
+    setPedido(novo)
     return new Promise<boolean>((res) => {
       resolver.current = res
     })
@@ -27,14 +29,14 @@ export function ProvedorConfirmar({ children }: { children: ReactNode }) {
   const responder = (sim: boolean) => {
     const r = resolver.current
     resolver.current = null
-    setAberto(null)
+    setPedido(null)
     r?.(sim)
   }
 
   return (
     <ConfirmarContext.Provider value={confirmar}>
       {children}
-      {aberto && <SimNao {...aberto} aoResponder={responder} />}
+      {pedido && <SimNao aberta {...pedido} aoSim={() => responder(true)} aoNao={() => responder(false)} />}
     </ConfirmarContext.Provider>
   )
 }

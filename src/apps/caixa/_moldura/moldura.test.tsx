@@ -37,13 +37,14 @@ describe('VE-01 · moldura do caixa', () => {
     montar('/caixa')
     await esperar()
     const topo = screen.getByRole('banner')
-    expect(within(topo).getByRole('img', { name: 'Smoke House' })).toBeInTheDocument()
+    const logos = topo.querySelectorAll('img')
+    expect(logos).toHaveLength(1) // só o logo: sem avatar
+    expect(logos[0].getAttribute('src')).toMatch(/logo-verde/)
     expect(within(topo).getByText('Smoke House')).toBeInTheDocument()
     expect(within(topo).getByText('Terminal 01')).toBeInTheDocument()
     expect(within(topo).getByText('Usuário: Arthur')).toBeInTheDocument()
-    // sem avatar, sem "caixa aberto", sem número do caixa
+    // sem "caixa aberto" e sem número do caixa
     expect(topo).not.toHaveTextContent(/caixa aberto|Caixa \d/i)
-    expect(within(topo).getAllByRole('img')).toHaveLength(1)
   })
 
   it('navegação DAV / NFC-e / HOST no topo, com o aplicativo atual marcado', async () => {
@@ -62,24 +63,34 @@ describe('VE-01 · moldura do caixa', () => {
   it('abas da frente de caixa; no NFC-e a cor e as abas mudam', async () => {
     const { container, unmount } = montar('/caixa/fechamento')
     await esperar()
-    const abas = screen.getByRole('navigation', { name: 'Abas do caixa' })
-    expect(within(abas).getAllByRole('link').map((l) => l.textContent)).toEqual([
+    const abas = screen.getByRole('tablist', { name: 'Abas do caixa' })
+    expect(within(abas).getAllByRole('tab').map((l) => l.textContent)).toEqual([
       'Venda',
       'DAVs emitidos',
       'Fechamento de caixa',
     ])
-    expect(within(abas).getByRole('link', { name: 'Fechamento de caixa' })).toHaveAttribute('aria-current', 'page')
-    expect(container.querySelector('.caixa-raiz')).toHaveAttribute('data-modo', 'dav')
+    expect(within(abas).getByRole('tab', { name: 'Fechamento de caixa' })).toHaveAttribute('aria-selected', 'true')
+    expect(container.querySelector('[data-app]')).toHaveAttribute('data-app', 'dav')
+
+    fireEvent.click(within(abas).getByRole('tab', { name: 'Venda' }))
+    expect(screen.getByTestId('endereco')).toHaveTextContent(/^\/caixa$/)
     unmount()
 
     const nfce = montar('/caixa/nfce')
     await esperar()
-    expect(within(screen.getByRole('navigation', { name: 'Abas do caixa' })).getAllByRole('link').map((l) => l.textContent)).toEqual([
+    expect(within(screen.getByRole('tablist', { name: 'Abas do caixa' })).getAllByRole('tab').map((l) => l.textContent)).toEqual([
       'Venda',
       'Notas emitidas',
     ])
-    expect(nfce.container.querySelector('.caixa-raiz')).toHaveAttribute('data-modo', 'nfce')
+    expect(nfce.container.querySelector('[data-app]')).toHaveAttribute('data-app', 'nfce')
     expect(screen.getByRole('link', { name: 'Cupom fiscal' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('trocar de aplicativo pelo topo navega sem recarregar', async () => {
+    montar('/caixa')
+    await esperar()
+    fireEvent.click(screen.getByRole('link', { name: 'Cupom fiscal' }))
+    expect(screen.getByTestId('endereco')).toHaveTextContent('/caixa/nfce')
   })
 
   it('rodapé só com as teclas da tela e a situação do servidor', async () => {

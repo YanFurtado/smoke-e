@@ -1,16 +1,14 @@
-// Teclas do caixa: um só ouvinte de teclado para o app inteiro.
+// Teclas do caixa, por cima do useTeclas de src/ui (camadas: Janela, SimNao e folha de baixo seguram
+// as teclas da tela enquanto abertas).
 //
-// Camadas, de baixo para cima:
-//   1. Tela   — useTeclasDaTela(): F1…F12 e Esc da tela aberta. As que têm rótulo aparecem no rodapé.
-//   2. Janela — useCamadaDeTeclas(): cada janela empilha a sua. Janela modal (padrão) segura tudo:
-//               com ela aberta, as teclas da tela não disparam. Não modal (ex.: lista da busca) só
-//               pega as teclas que declarou e deixa o resto descer.
-// A tecla vai para a camada de cima que a declarou. Esc sem dono fora da Venda volta para a Venda.
-//
-// F1 a F11 nunca chegam ao navegador dentro do caixa (F1 ajuda, F3 localizar, F5 recarregar, F6
-// barra de endereço, F7 cursor, F10 menu). F2, F4 e F5 não fazem nada na venda: ninguém declara.
-// F12 só é bloqueada se a tela declarar (fica livre para as ferramentas do navegador).
-// No navegador o F11 pode abrir a tela cheia antes de chegar aqui; por isso existe o botão ☰.
+// O que a moldura acrescenta:
+//   - useTeclasDaTela(): a tela declara as suas teclas uma vez; as que têm rótulo vão para o rodapé
+//     (clique ou toque no rodapé faz o mesmo que a tecla). Tecla segurada não repete a ação.
+//   - Guarda: F1 a F11 nunca chegam ao navegador dentro do caixa (F1 ajuda, F3 localizar, F5 recarregar,
+//     F6 barra de endereço, F7 cursor, F10 menu), mesmo sem dono e com janela aberta. F2, F4 e F5 não
+//     fazem nada na venda: ninguém declara. No navegador o F11 pode abrir a tela cheia antes de chegar
+//     aqui; por isso existe o botão ☰ ao lado da busca.
+//   - Esc sem dono (nenhuma janela nem tela tratou) fora da Venda volta para a Venda.
 
 import {
   createContext,
@@ -23,173 +21,85 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-
-/** Valor de KeyboardEvent.key: 'F1'…'F12', 'Escape', 'Enter', 'Tab', ou uma letra ('s', 'n'). */
-export type NomeTecla = string
+import { normalizarTecla, useTeclas, type MapaTeclas } from '@/ui'
 
 export interface TeclaDaTela {
-  tecla: NomeTecla
-  /** Texto no rodapé ("Cliente", "Pagamento"). Sem rótulo, a tecla funciona mas não aparece. */
+  /** 'F1'…'F12' ou 'Esc'. */
+  tecla: string
+  /** Texto no rodapé ("Cliente", "Pagamento"). Sem rótulo, a tecla funciona mas não aparece no rodapé. */
   rotulo?: string
   acao: () => void
   /** Aparece apagada no rodapé e não dispara. */
   desativada?: boolean
 }
 
-/** Tecla como aparece no rodapé. */
 export interface TeclaNoRodape {
-  tecla: NomeTecla
+  tecla: string
   rotulo: string
   desativada: boolean
 }
 
-export type MapaDeTeclas = Partial<Record<NomeTecla, (e: KeyboardEvent) => void>>
+const TECLA_F_DO_NAVEGADOR = /^F([1-9]|1[01])$/
 
-interface EntradaTela {
-  id: number
-  ler: () => TeclaDaTela[]
-  forma: TeclaNoRodape[]
-}
-
-interface Camada {
-  id: number
-  ler: () => MapaDeTeclas
-  modal: boolean
-}
-
-const TECLA_F = /^F([1-9]|1[0-2])$/
-
-/** Letras viram minúsculas ('S' e 's' são a mesma tecla); o resto fica como o navegador manda. */
-export function normalizarTecla(key: string): string {
-  return key.length === 1 ? key.toLowerCase() : key === 'Esc' ? 'Escape' : key
-}
-
-export class RegistroDeTeclas {
-  private telas: EntradaTela[] = []
-  private camadas: Camada[] = []
+/** Rodapé da tela aberta: guarda o que cada tela declarou e avisa o rodapé quando muda. */
+export class RodapeDoCaixa {
+  private telas: { id: number; forma: TeclaNoRodape[]; ler: () => TeclaDaTela[] }[] = []
   private ouvintes = new Set<() => void>()
+  private atual: TeclaNoRodape[] = []
   private seq = 0
-  private rodapeAtual: TeclaNoRodape[] = []
 
-  /** Chamado quando Esc não tem dono em nenhuma camada. */
-  escSemDono: (() => boolean) | null = null
-
-  registrarTela(ler: () => TeclaDaTela[]): number {
+  registrar(ler: () => TeclaDaTela[]): number {
     const id = ++this.seq
-    this.telas.push({ id, ler, forma: [] })
+    this.telas.push({ id, forma: [], ler })
     return id
   }
 
-  atualizarForma(id: number, forma: TeclaNoRodape[]) {
-    const e = this.telas.find((t) => t.id === id)
-    if (!e) return
-    e.forma = forma
-    this.recalcularRodape()
+  atualizar(id: number, forma: TeclaNoRodape[]) {
+    const t = this.telas.find((x) => x.id === id)
+    if (!t) return
+    t.forma = forma
+    this.recalcular()
   }
 
-  removerTela(id: number) {
-    this.telas = this.telas.filter((t) => t.id !== id)
-    this.recalcularRodape()
+  remover(id: number) {
+    this.telas = this.telas.filter((x) => x.id !== id)
+    this.recalcular()
   }
 
-  empilharCamada(ler: () => MapaDeTeclas, modal: boolean): number {
-    const id = ++this.seq
-    this.camadas.push({ id, ler, modal })
-    return id
-  }
-
-  removerCamada(id: number) {
-    this.camadas = this.camadas.filter((c) => c.id !== id)
-  }
-
-  temJanelaModal(): boolean {
-    return this.camadas.some((c) => c.modal)
+  /** Clique ou toque numa tecla do rodapé. */
+  acionar(tecla: string) {
+    const nome = normalizarTecla(tecla)
+    for (let i = this.telas.length - 1; i >= 0; i--) {
+      const d = this.telas[i].ler().find((t) => normalizarTecla(t.tecla) === nome)
+      if (d) {
+        if (!d.desativada) d.acao()
+        return
+      }
+    }
   }
 
   assinar = (fn: () => void) => {
     this.ouvintes.add(fn)
-    return () => this.ouvintes.delete(fn)
+    return () => {
+      this.ouvintes.delete(fn)
+    }
   }
 
-  rodape = (): TeclaNoRodape[] => this.rodapeAtual
+  teclas = () => this.atual
 
-  private recalcularRodape() {
+  private recalcular() {
     const porTecla = new Map<string, TeclaNoRodape>()
-    for (const t of this.telas) for (const f of t.forma) porTecla.set(f.tecla, f)
-    this.rodapeAtual = [...porTecla.values()]
+    for (const t of this.telas) for (const f of t.forma) porTecla.set(normalizarTecla(f.tecla), f)
+    this.atual = [...porTecla.values()]
     this.ouvintes.forEach((fn) => fn())
   }
-
-  /** Declaração da tela para a tecla (a última tela registrada ganha). */
-  private daTela(tecla: string): TeclaDaTela | undefined {
-    for (let i = this.telas.length - 1; i >= 0; i--) {
-      const d = this.telas[i].ler().find((t) => normalizarTecla(t.tecla) === tecla)
-      if (d) return d
-    }
-    return undefined
-  }
-
-  /** Clique ou toque numa tecla do rodapé: mesmo efeito da tecla, se nenhuma janela estiver aberta. */
-  acionar(tecla: NomeTecla): boolean {
-    if (this.temJanelaModal()) return false
-    const d = this.daTela(normalizarTecla(tecla))
-    if (!d || d.desativada) return false
-    d.acao()
-    return true
-  }
-
-  /** Ouvinte único de teclado (fase de captura na window). Devolve true se a tecla foi tratada. */
-  tratar(e: KeyboardEvent): boolean {
-    if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false
-    const tecla = normalizarTecla(e.key)
-    const ehF = TECLA_F.test(tecla)
-    if (ehF && tecla !== 'F12') e.preventDefault()
-
-    const consumir = (fn?: () => void) => {
-      e.preventDefault()
-      e.stopPropagation()
-      // Tecla segurada não repete a ação (F7 segurado não abre quatro vendas).
-      if (fn && !e.repeat) fn()
-      return true
-    }
-
-    for (let i = this.camadas.length - 1; i >= 0; i--) {
-      const c = this.camadas[i]
-      const fn = c.ler()[tecla]
-      if (fn) return consumir(() => fn(e))
-      if (c.modal) return ehF ? consumir() : false
-    }
-
-    // Janela de fora deste registro (ex.: componente de outra biblioteca) cuida das próprias teclas.
-    if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return false
-
-    const d = this.daTela(tecla)
-    if (d) return consumir(d.desativada ? undefined : d.acao)
-
-    if (tecla === 'Escape' && !e.repeat && this.escSemDono?.()) return consumir()
-    return false
-  }
 }
 
-const TeclasContext = createContext<RegistroDeTeclas | null>(null)
+const RodapeContext = createContext<RodapeDoCaixa | null>(null)
 
-function useRegistro(): RegistroDeTeclas {
-  const r = useContext(TeclasContext)
-  if (!r) throw new Error('Use as teclas do caixa dentro da moldura do caixa (ProvedorTeclas).')
-  return r
-}
-
-export function ProvedorTeclas({ children, escSemDono }: { children: ReactNode; escSemDono?: () => boolean }) {
-  const registro = useMemo(() => new RegistroDeTeclas(), [])
-  registro.escSemDono = escSemDono ?? null
-
-  useEffect(() => {
-    const ouvir = (e: KeyboardEvent) => void registro.tratar(e)
-    window.addEventListener('keydown', ouvir, true)
-    return () => window.removeEventListener('keydown', ouvir, true)
-  }, [registro])
-
-  return <TeclasContext.Provider value={registro}>{children}</TeclasContext.Provider>
+export function ProvedorRodape({ children }: { children: ReactNode }) {
+  const rodape = useMemo(() => new RodapeDoCaixa(), [])
+  return <RodapeContext.Provider value={rodape}>{children}</RodapeContext.Provider>
 }
 
 /**
@@ -200,63 +110,77 @@ export function ProvedorTeclas({ children, escSemDono }: { children: ReactNode; 
  *     { tecla: 'F9', acao: abrirObservacao },          // funciona, mas não aparece no rodapé
  *   ])
  *
- * As funções podem mudar a cada render (lidas na hora da tecla); o rodapé só atualiza
- * quando muda tecla, rótulo ou desativada.
+ * As funções podem mudar a cada render (são lidas na hora da tecla). Fora da moldura (ex.: renderTela
+ * nos testes) as teclas funcionam e só não há rodapé.
  */
 export function useTeclasDaTela(teclas: TeclaDaTela[]) {
-  const registro = useRegistro()
+  const rodape = useContext(RodapeContext)
   const atual = useRef(teclas)
   atual.current = teclas
-  const id = useRef<number | null>(null)
 
+  const mapa: MapaTeclas = {}
+  for (const t of teclas) {
+    mapa[t.tecla] = (e: KeyboardEvent) => {
+      // devolve undefined: o useTeclas dá preventDefault mesmo desativada ou segurada
+      if (e.repeat) return
+      const d = atual.current.find((x) => x.tecla === t.tecla)
+      if (d && !d.desativada) d.acao()
+    }
+  }
+  useTeclas(mapa)
+
+  const id = useRef<number | null>(null)
   useLayoutEffect(() => {
-    const novo = registro.registrarTela(() => atual.current)
+    if (!rodape) return
+    const novo = rodape.registrar(() => atual.current)
     id.current = novo
     return () => {
-      registro.removerTela(novo)
+      rodape.remover(novo)
       id.current = null
     }
-  }, [registro])
+  }, [rodape])
 
-  const forma = teclas
-    .filter((t) => t.rotulo)
-    .map((t) => ({ tecla: t.tecla, rotulo: t.rotulo as string, desativada: !!t.desativada }))
-  const chave = JSON.stringify(forma)
+  const chave = JSON.stringify(
+    teclas.filter((t) => t.rotulo).map((t) => ({ tecla: t.tecla, rotulo: t.rotulo, desativada: !!t.desativada })),
+  )
   useLayoutEffect(() => {
-    if (id.current != null) registro.atualizarForma(id.current, JSON.parse(chave) as TeclaNoRodape[])
-  }, [registro, chave])
+    if (rodape && id.current != null) rodape.atualizar(id.current, JSON.parse(chave) as TeclaNoRodape[])
+  }, [rodape, chave])
+}
+
+/** Teclas do rodapé e a ação de cada uma (para o RodapeTeclas da moldura). */
+export function useTeclasDoRodape(): { teclas: TeclaNoRodape[]; acionar: (tecla: string) => void } {
+  const rodape = useContext(RodapeContext)
+  if (!rodape) throw new Error('useTeclasDoRodape só funciona dentro da moldura do caixa.')
+  const teclas = useSyncExternalStore(rodape.assinar, rodape.teclas, rodape.teclas)
+  const acionar = useCallback((tecla: string) => rodape.acionar(tecla), [rodape])
+  return { teclas, acionar }
 }
 
 /**
- * Empilha uma camada de teclas enquanto `ativa` (padrão true). Para janelas:
- *
- *   useCamadaDeTeclas({ Escape: fechar })                         // modal: segura F1…F11 da tela
- *   useCamadaDeTeclas({ Escape: fecharLista }, { modal: false })  // só pega o Esc
- *
- * A janela aberta por último fica por cima.
+ * Guarda das teclas do caixa (usado pela moldura). Ouve depois do useTeclas (mesma fase, registrado
+ * depois), então só vê o que ninguém tratou: bloqueia F1 a F11 no navegador e dá o Esc sem dono.
  */
-export function useCamadaDeTeclas(teclas: MapaDeTeclas, opcoes: { ativa?: boolean; modal?: boolean } = {}) {
-  const { ativa = true, modal = true } = opcoes
-  const registro = useRegistro()
-  const atual = useRef(teclas)
-  atual.current = teclas
+export function useGuardaDeTeclas(escSemDono: () => boolean) {
+  // Mantém o ouvinte do useTeclas ligado enquanto a moldura existir, sempre antes do da guarda.
+  useTeclas({})
+  const esc = useRef(escSemDono)
+  esc.current = escSemDono
 
-  useLayoutEffect(() => {
-    if (!ativa) return
-    const normal = () => {
-      const m: MapaDeTeclas = {}
-      for (const [k, fn] of Object.entries(atual.current)) m[normalizarTecla(k)] = fn
-      return m
+  useEffect(() => {
+    const guardar = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return
+      if (TECLA_F_DO_NAVEGADOR.test(e.key)) {
+        e.preventDefault()
+        return
+      }
+      if (e.key === 'Escape' && !e.repeat) {
+        // janela de outra origem aberta: ela cuida do próprio Esc
+        if (document.querySelector('[aria-modal="true"]')) return
+        if (esc.current()) e.preventDefault()
+      }
     }
-    const id = registro.empilharCamada(normal, modal)
-    return () => registro.removerCamada(id)
-  }, [registro, ativa, modal])
-}
-
-/** Teclas do rodapé (para o componente Rodapé da moldura). */
-export function useTeclasDoRodape(): { teclas: TeclaNoRodape[]; acionar: (tecla: NomeTecla) => void } {
-  const registro = useRegistro()
-  const teclas = useSyncExternalStore(registro.assinar, registro.rodape, registro.rodape)
-  const acionar = useCallback((tecla: NomeTecla) => void registro.acionar(tecla), [registro])
-  return { teclas, acionar }
+    window.addEventListener('keydown', guardar)
+    return () => window.removeEventListener('keydown', guardar)
+  }, [])
 }

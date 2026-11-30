@@ -129,6 +129,6 @@ describe('D02 · Caixa livre', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Fechar caixa' })[0])
     expect(screen.getByTestId('endereco')).toHaveTextContent('/caixa/fechamento')
     expect(screen.getByText('Fechamento de caixa (D22)')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Fechamento de caixa' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('tab', { name: 'Fechamento de caixa' })).toHaveAttribute('aria-selected', 'true')
   })
 })

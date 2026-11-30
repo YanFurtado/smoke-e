@@ -41,7 +41,7 @@ export function ProvedorServidor({
   fonte = agoraDoBanco,
   monotonico = monotonicoPadrao,
   intervaloMs = 30_000,
-  intervaloSemConexaoMs = 10_000,
+  intervaloSemConexaoMs = 3_000,
 }: ProvedorServidorProps) {
   const [situacao, setSituacao] = useState<SituacaoServidor>('conectando')
   const [sincronizado, setSincronizado] = useState(false)
