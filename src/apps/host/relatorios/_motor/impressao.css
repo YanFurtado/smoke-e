@@ -1,0 +1,36 @@
+/* Impressão das folhas A4 do motor de relatórios (RL-01).
+   A camada .rl-impressao fica no <body>, fora do app; na impressão só ela aparece, uma folha por página. */
+
+@media screen {
+  .rl-impressao {
+    display: none;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body > *:not(.rl-impressao) {
+    display: none !important;
+  }
+  .rl-impressao {
+    display: block;
+  }
+  .rl-impressao .rl-folha {
+    break-after: page;
+    page-break-after: always;
+    box-shadow: none !important;
+  }
+  .rl-impressao .rl-folha:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  .rl-impressao * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
