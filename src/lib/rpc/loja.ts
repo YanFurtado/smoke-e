@@ -152,7 +152,7 @@ export async function lojaCriarPedido(args: Args<'loja_criar_pedido'>): Promise<
   return primeira(await chamar('loja_criar_pedido', args)) as unknown as PedidoCriado
 }
 
-/** Público (anon): sigla, nome, cidade/UF, endereço, WhatsApp, horários, prazo, aberta agora (hora do servidor), desconto Pix, 3 por 2, bairros com taxa e se os dados ainda são provisórios. Sem CNPJ, IE ou CSC.
+/** Público (anon): sigla, nome, nome fantasia, razão social e CNPJ (nulos = "a informar"; Decreto 7.962/2013), cidade/UF, endereço, WhatsApp, descrição, mapa, nota e avaliações do Google, horários, prazo, aberta agora, Pix, 3 por 2, bairros com taxa e se os dados ainda são provisórios. Sem IE e CSC.
  * Telas: E02,E03,E10,E13,E15 · situação: pronta · público (anon) */
 export async function lojaLojas(): Promise<Retorno<'loja_lojas'>> {
   return await chamar('loja_lojas', undefined)
@@ -180,6 +180,12 @@ export async function salvarBairroEntrega(args: Args<'salvar_bairro_entrega'>): 
  * Telas: O06,O08 · situação: pronta */
 export async function salvarColaborador(args: Args<'salvar_colaborador'>): Promise<Retorno<'salvar_colaborador'>> {
   return await chamar('salvar_colaborador', args)
+}
+
+/** Descrição curta, link do mapa, nota e avaliações do Google. CNPJ e razão social ficam em salvar_empresa.
+ * Telas: H18,O08 · situação: pronta */
+export async function salvarDadosPublicosLoja(args: Args<'salvar_dados_publicos_loja'>): Promise<Retorno<'salvar_dados_publicos_loja'>> {
+  return await chamar('salvar_dados_publicos_loja', args)
 }
 
 /** Novo compromisso ou edição: titulo, tipo, data, hora, loja (PNZ, LEM, ALL), responsável.
