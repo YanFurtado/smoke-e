@@ -261,3 +261,28 @@ describe('moldura da loja: dados de loja_lojas()', () => {
     expect(cats[0]).toMatchObject({ nome: 'Sedas', quantidade: 13 })
   })
 })
+
+describe('moldura da loja: aviso de cookies', () => {
+  test('moldura-loja · aviso de cookies aparece na vitrine e a escolha fica guardada', async () => {
+    preparar({ sigla: 'pnz' })
+    renderApp('/loja/pnz/x')
+    const aviso = await screen.findByRole('region', { name: 'Aviso de cookies' })
+    expect(within(aviso).getByRole('link', { name: 'Política de privacidade' })).toHaveAttribute('href', '/loja/pnz/ajuda/privacidade')
+    fireEvent.click(within(aviso).getByRole('button', { name: 'Só os essenciais' }))
+    expect(screen.queryByRole('region', { name: 'Aviso de cookies' })).toBeNull()
+    expect(JSON.parse(localStorage.getItem(CHAVES.cookies)!)).toBe('essenciais')
+  })
+
+  test('moldura-loja · evento loja:rever-cookies (E13) abre o aviso de novo', async () => {
+    preparar({ sigla: 'pnz' })
+    localStorage.setItem(CHAVES.cookies, JSON.stringify('todos'))
+    renderApp('/loja/pnz/x')
+    await screen.findByRole('banner')
+    expect(screen.queryByRole('region', { name: 'Aviso de cookies' })).toBeNull()
+    act(() => {
+      window.dispatchEvent(new CustomEvent('loja:rever-cookies'))
+    })
+    expect(await screen.findByRole('region', { name: 'Aviso de cookies' })).toBeInTheDocument()
+    expect(localStorage.getItem(CHAVES.cookies)).toBeNull()
+  })
+})

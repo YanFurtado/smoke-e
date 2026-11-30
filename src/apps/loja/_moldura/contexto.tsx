@@ -11,7 +11,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { limparAtribuicao, useColaboradorDoLink, type Atribuicao } from '../vitrine/E15'
-import { CHAVES, gravarJson, lerJson } from './armazenamento'
+import { apagar, CHAVES, gravarJson, lerJson } from './armazenamento'
 import { destinoDoHashAntigo, lerHashAntigo, siglaDoCaminho } from './caminhos'
 import { ehSigla, vitrineCategorias, vitrineLojas, type CategoriaVitrine, type LojaPublica, type Sigla } from './dados'
 import type { IdPainel } from './paineis'
@@ -92,7 +92,18 @@ export interface ContextoLoja {
   aviso: Aviso | null
   /** Mostra um aviso curto embaixo da tela (some sozinho). */
   avisar: (texto: string) => void
+
+  /** Escolha do aviso de cookies (LGPD): null = ainda não escolheu (o aviso aparece na vitrine). */
+  cookies: EscolhaCookies | null
+  escolherCookies: (escolha: EscolhaCookies) => void
+  /** Abre o aviso de novo. A E13 (Privacidade) pede pelo evento window 'loja:rever-cookies'. */
+  reverCookies: () => void
 }
+
+export type EscolhaCookies = 'todos' | 'essenciais'
+
+/** Evento que qualquer tela dispara para abrir de novo o aviso de cookies. */
+export const EVENTO_REVER_COOKIES = 'loja:rever-cookies'
 
 const Contexto = createContext<ContextoLoja | null>(null)
 
@@ -252,6 +263,24 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
     if (/^\/loja\/[^/]+\/busca\/?$/.test(local.pathname)) definirBusca(new URLSearchParams(local.search).get('q') ?? '')
   }, [local.pathname, local.search])
 
+  // aviso de cookies (LGPD)
+  const [cookies, setCookies] = useState<EscolhaCookies | null>(() => {
+    const c = lerJson<string>(CHAVES.cookies)
+    return c === 'todos' || c === 'essenciais' ? c : null
+  })
+  const escolherCookies = useCallback((escolha: EscolhaCookies) => {
+    gravarJson(CHAVES.cookies, escolha)
+    setCookies(escolha)
+  }, [])
+  const reverCookies = useCallback(() => {
+    apagar(CHAVES.cookies)
+    setCookies(null)
+  }, [])
+  useEffect(() => {
+    window.addEventListener(EVENTO_REVER_COOKIES, reverCookies)
+    return () => window.removeEventListener(EVENTO_REVER_COOKIES, reverCookies)
+  }, [reverCookies])
+
   // aviso rápido
   const [aviso, setAviso] = useState<Aviso | null>(null)
   const relogio = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -286,6 +315,9 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
       definirBusca,
       aviso,
       avisar,
+      cookies,
+      escolherCookies,
+      reverCookies,
     }),
     [
       idadeConfirmada,
@@ -309,6 +341,9 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
       busca,
       aviso,
       avisar,
+      cookies,
+      escolherCookies,
+      reverCookies,
     ],
   )
 

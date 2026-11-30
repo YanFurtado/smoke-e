@@ -6,6 +6,7 @@
     test.beforeEach(async ({ page }) => {
       await prepararLoja(page)                    // 18+ confirmado
       await prepararLoja(page, { sigla: 'pnz' })  // e a PNZ como loja escolhida (/loja vai direto para ela)
+      // o aviso de cookies já vem respondido ('essenciais'); { cookies: null } deixa o aviso aparecer
       await page.goto('/loja/pnz/ajuda/trocas')
     })
 
@@ -16,14 +17,15 @@ import type { Page } from '@playwright/test'
 import { simularRpc } from '@testes/e2e/utilitarios/teste'
 import { CATEGORIAS_EXEMPLO, LOJAS_EXEMPLO } from './stub-rpc'
 
-export async function prepararLoja(page: Page, opcoes: { idade?: boolean; sigla?: 'pnz' | 'lem' } = {}) {
-  const { idade = true, sigla } = opcoes
+export async function prepararLoja(page: Page, opcoes: { idade?: boolean; sigla?: 'pnz' | 'lem'; cookies?: 'todos' | 'essenciais' | null } = {}) {
+  const { idade = true, sigla, cookies = 'essenciais' } = opcoes
   await page.addInitScript(
-    ([idade, sigla]) => {
+    ([idade, sigla, cookies]) => {
       if (idade) localStorage.setItem('smokehouse.loja.idade', JSON.stringify({ confirmadaEm: '2026-11-30T12:00:00.000Z' }))
       if (sigla) localStorage.setItem('smokehouse.loja.sigla', JSON.stringify(sigla))
+      if (cookies) localStorage.setItem('smokehouse.loja.cookies', JSON.stringify(cookies))
     },
-    [idade, sigla ?? null] as const,
+    [idade, sigla ?? null, cookies] as const,
   )
   await simularRpc(page, 'loja_lojas', LOJAS_EXEMPLO)
   await simularRpc(page, 'loja_categorias', CATEGORIAS_EXEMPLO)

@@ -11,7 +11,8 @@
   Como as telas usam isto: README.md desta pasta.
 */
 import { Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { Navigate, Outlet, useLocation, useMatches } from 'react-router-dom'
+import { Link, Navigate, Outlet, useLocation, useMatches } from 'react-router-dom'
+import { BotaoLoja } from '@/ui/loja'
 import rotaIdade from '../vitrine/E01/rota'
 import { BarraInferior } from './BarraInferior'
 import { Cabecalho, FaixaAvisos } from './Cabecalho'
@@ -150,6 +151,36 @@ function AvisoRapido({ acimaDaBarra }: { acimaDaBarra: boolean }) {
   )
 }
 
+function AvisoCookies({ acimaDaBarra }: { acimaDaBarra: boolean }) {
+  const { sigla, cookies, escolherCookies } = useLojaAtual()
+  if (cookies) return null
+  return (
+    <section
+      role="region"
+      aria-label="Aviso de cookies"
+      className={`loja-escuro fixed inset-x-3 z-40 mx-auto max-w-[720px] rounded-cartao bg-loja-preto-2 p-4 text-[13px] leading-relaxed text-white/85 shadow-[0_12px_32px_rgb(0_0_0/0.35)] tablet:flex tablet:items-center tablet:gap-4 ${
+        acimaDaBarra ? 'bottom-[calc(76px+env(safe-area-inset-bottom))]' : 'bottom-4'
+      }`}
+    >
+      <p className="tablet:flex-1">
+        Usamos cookies essenciais para o site funcionar e, com a sua permissão, cookies de medição para entender como você navega e
+        melhorar as ofertas.{' '}
+        <Link to={caminhoLoja.ajuda(sigla, 'privacidade')} className="font-semibold text-white underline decoration-loja-amarelo decoration-2 underline-offset-4">
+          Política de privacidade
+        </Link>
+      </p>
+      <div className="mt-3 flex gap-2 tablet:mt-0 tablet:shrink-0">
+        <BotaoLoja variante="verde" onClick={() => escolherCookies('todos')}>
+          Aceitar todos
+        </BotaoLoja>
+        <BotaoLoja variante="contorno" onClick={() => escolherCookies('essenciais')} className="border-white/35! bg-transparent! text-white! hover:bg-white/8!">
+          Só os essenciais
+        </BotaoLoja>
+      </div>
+    </section>
+  )
+}
+
 function Vitrine({ children }: { children: ReactNode }) {
   const { loja, painel, fecharPainel } = useLojaAtual()
   const celular = useTamanho() === 'celular'
@@ -198,6 +229,7 @@ function Vitrine({ children }: { children: ReactNode }) {
           <Painel fechar={fecharPainel} />
         </Suspense>
       )}
+      <AvisoCookies acimaDaBarra={celular} />
       <AvisoRapido acimaDaBarra={celular} />
     </div>
   )

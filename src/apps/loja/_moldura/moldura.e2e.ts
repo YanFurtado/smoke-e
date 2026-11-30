@@ -68,3 +68,32 @@ test('moldura-loja · captura do rodapé', { tag: '@captura' }, async ({ page },
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   await capturarTela(page, 'LOJA-moldura-rodape', testInfo, { paginaInteira: false })
 })
+
+test.describe('aviso de cookies', () => {
+  test.beforeEach(async ({ page }) => {
+    // o beforeEach de fora responde o aviso; aqui ele volta a valer só no primeiro carregamento
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('cookies-limpos')) return
+      sessionStorage.setItem('cookies-limpos', '1')
+      localStorage.removeItem('smokehouse.loja.cookies')
+    })
+    await page.goto('/loja/pnz/vitrine')
+  })
+
+  test('moldura-loja · aviso de cookies: "Aceitar todos" guarda e some', async ({ page }, testInfo) => {
+    const aviso = page.getByRole('region', { name: 'Aviso de cookies' })
+    await expect(aviso).toBeInViewport()
+    const botao = aviso.getByRole('button', { name: 'Aceitar todos' })
+    if (testInfo.project.use.hasTouch) await botao.tap()
+    else await botao.click()
+    await expect(aviso).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByRole('banner')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Aviso de cookies' })).toHaveCount(0)
+  })
+
+  test('moldura-loja · captura do aviso de cookies', { tag: '@captura' }, async ({ page }, testInfo) => {
+    await expect(page.getByRole('region', { name: 'Aviso de cookies' })).toBeVisible()
+    await capturarTela(page, 'LOJA-moldura-cookies', testInfo, { paginaInteira: false })
+  })
+})
