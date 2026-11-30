@@ -1,6 +1,8 @@
-// H01 · Entrar no HOST. Login por usuário (ou e-mail) e senha, pelo Supabase Auth.
+// H01 · Entrar no HOST. Login por usuário (ou e-mail) e senha, pelo Supabase Auth. Fora da moldura (semMoldura).
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
+import { Aviso, Botao, Campo, Situacao, type TomAviso } from '@/ui'
+import logo from '@/ui/assets/logo-verde.png'
 import {
   agoraServidor,
   ErroSessao,
@@ -13,11 +15,7 @@ import {
 } from '@/lib/sessao'
 import { textoLoja, VERSAO_SISTEMA } from '../../_moldura/constantes'
 import { PERMISSAO_HOST } from '../../_moldura/menu'
-import logo from '../../_moldura/marca/logo-verde.png'
 import { CampoUsuario } from './CampoUsuario'
-import { Tecla } from './Tecla'
-
-const FOCO = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#134a52]'
 
 /** Só volta para dentro do HOST (evita redirecionar para fora). */
 export function destinoDepoisDeEntrar(volta: string | null): string {
@@ -27,6 +25,7 @@ export function destinoDepoisDeEntrar(volta: string | null): string {
 
 type SituacaoServidor = 'verificando' | 'conectado' | 'desconectado'
 
+/** Pergunta a hora ao servidor (RPC agora, liberada ao anon) para mostrar se ele responde. */
 function useServidor(): SituacaoServidor {
   const [s, setS] = useState<SituacaoServidor>('verificando')
   useEffect(() => {
@@ -63,21 +62,6 @@ interface Erros {
   usuario?: string
   senha?: string
   geral?: string
-}
-
-function Aviso({ titulo, texto, tom }: { titulo: string; texto?: string; tom: 'aviso' | 'erro' }) {
-  const cor = tom === 'erro' ? '#b4332f' : '#9a6400'
-  return (
-    <div
-      role={tom === 'erro' ? 'alert' : 'status'}
-      className="relative mb-5 overflow-hidden rounded-lg border bg-white py-[10px] pl-4 pr-3"
-      style={{ borderColor: `${cor}59` }}
-    >
-      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px]" style={{ backgroundColor: cor }} />
-      <p className="text-[14px] font-medium leading-5 text-[#1c1b18]">{titulo}</p>
-      {texto && <p className="mt-[2px] text-[13px] leading-5 text-[#55534d]">{texto}</p>}
-    </div>
-  )
 }
 
 export default function TelaEntrar() {
@@ -133,7 +117,7 @@ export default function TelaEntrar() {
       }
       usuariosLembrados.lembrar({ login: s.usuario.login, nome: s.usuario.nome })
       await registrarAcesso('H01', 'entrar')
-      setEnviando(false) // re-render leva para a tela pedida
+      setEnviando(false) // o próximo render leva para a tela pedida
     } catch (err) {
       const erro = err instanceof ErroSessao ? err : new ErroSessao('desconhecido', 'Não foi possível entrar. Tente de novo')
       setSenha('')
@@ -145,54 +129,54 @@ export default function TelaEntrar() {
     }
   }
 
-  const aviso = erros.geral
-    ? { titulo: erros.geral, tom: 'erro' as const }
+  const aviso: { titulo: string; texto?: string; tom: TomAviso } | null = erros.geral
+    ? { titulo: erros.geral, tom: 'erro' }
     : semAcesso && sessao
-      ? { titulo: 'Sem acesso à Retaguarda', texto: `${sessao.usuario.nome} não tem permissão para entrar aqui. Entre com outro usuário.`, tom: 'aviso' as const }
+      ? { titulo: 'Sem acesso à Retaguarda', texto: `${sessao.usuario.nome} não tem permissão para entrar aqui. Entre com outro usuário.`, tom: 'aviso' }
       : veioSemAcesso && !sessao
-        ? { titulo: 'Sem acesso à Retaguarda', texto: 'Entre com um usuário que tenha acesso.', tom: 'aviso' as const }
+        ? { titulo: 'Sem acesso à Retaguarda', texto: 'Entre com um usuário que tenha acesso.', tom: 'aviso' }
         : erroSessao
-          ? { titulo: erroSessao.message, texto: 'Entre com outro usuário.', tom: 'erro' as const }
+          ? { titulo: erroSessao.message, texto: 'Entre com outro usuário.', tom: 'erro' }
           : null
 
-  const autoFocoSenha = !!escolhido
-
   return (
-    <div className="flex min-h-dvh flex-col items-center bg-[#f4f3ef] px-4 font-['Inter',system-ui,sans-serif] text-[14px] leading-5 text-[#1c1b18] antialiased">
-      <main className="mt-[72px] w-full max-w-[400px] md:my-auto md:pt-10">
+    <div data-app="host" className="flex min-h-dvh flex-col items-center bg-fundo px-4 text-tinta">
+      <main className="mt-[72px] w-full max-w-[400px] tablet:my-auto tablet:pt-10">
         <form
           noValidate
           onSubmit={enviar}
           aria-labelledby="h01-titulo"
-          className="rounded-xl border border-[#1c1b18]/10 bg-white p-6 md:rounded-2xl md:p-8"
+          className="rounded-cartao border border-linha bg-cartao p-6 tablet:rounded-janela tablet:p-8"
         >
           <div className="flex items-center gap-[13px]">
             <img src={logo} alt="" width={55} height={48} className="h-12 w-[55px] object-contain" />
-            <div>
-              <div className="text-[15px] font-medium leading-5">Smoke House</div>
-              <div className="mt-[2px] flex items-center gap-[6px] text-[13px] leading-[18px] text-[#55534d]">
-                <span aria-hidden="true" className="size-2 rounded-full bg-[#134a52]" />
+            <div className="flex flex-col">
+              <span className="text-destaque font-medium leading-5">Smoke House</span>
+              <span className="mt-0.5 inline-flex items-center gap-1.5 text-celula leading-[18px] text-secundario">
+                <span aria-hidden className="size-2 rounded-full bg-app" />
                 Retaguarda
-              </div>
+              </span>
             </div>
           </div>
 
-          <h1 id="h01-titulo" className="mb-4 mt-8 text-[20px] font-medium leading-8 md:text-[24px]">
+          <h1 id="h01-titulo" className="mb-4 mt-8 text-pagina-celular font-medium tablet:text-pagina">
             Entrar
           </h1>
 
-          {aviso && <Aviso {...aviso} />}
+          {aviso && (
+            <Aviso tom={aviso.tom} titulo={aviso.titulo} className="mb-5">
+              {aviso.texto}
+            </Aviso>
+          )}
 
-          <label htmlFor="h01-usuario" className="mb-1 block text-[13px] leading-4 text-[#55534d]">
-            Usuário
-          </label>
           <CampoUsuario
             id="h01-usuario"
+            rotulo="Usuário"
             texto={texto}
             lembrados={lembrados}
             erro={erros.usuario}
             desativado={enviando}
-            autoFocus={!autoFocoSenha}
+            autoFocus={!escolhido}
             aoMudar={(t, u) => {
               setTexto(t)
               setEscolhido(u)
@@ -201,57 +185,40 @@ export default function TelaEntrar() {
             aoEscolher={() => senhaRef.current?.focus()}
           />
 
-          <label htmlFor="h01-senha" className="mb-1 mt-4 block text-[13px] leading-4 text-[#55534d]">
-            Senha
-          </label>
-          <input
+          <Campo
             ref={senhaRef}
             id="h01-senha"
+            className="mt-4"
+            rotulo="Senha"
             name="senha"
             type="password"
+            mono
             autoComplete="current-password"
-            autoFocus={autoFocoSenha}
+            autoFocus={!!escolhido}
             disabled={enviando}
             value={senha}
-            aria-invalid={!!erros.senha}
-            aria-describedby={erros.senha ? 'h01-senha-erro' : undefined}
+            erro={erros.senha}
             onChange={(e) => {
               setSenha(e.target.value)
               if (erros.senha || erros.geral) setErros({})
             }}
-            className={`h-10 w-full rounded-lg border bg-white px-3 font-['Menlo',ui-monospace,monospace] text-[14px] leading-5 text-[#1c1b18] outline-none transition-[border-color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus:border-[#134a52] focus:shadow-[0_0_0_1px_#134a52] disabled:opacity-60 ${
-              erros.senha ? 'border-[#b4332f]' : 'border-[#1c1b18]/16'
-            }`}
           />
-          {erros.senha && (
-            <p id="h01-senha-erro" role="alert" className="mt-1 text-[12px] leading-4 text-[#b4332f]">
-              {erros.senha}
-            </p>
-          )}
 
-          <button
-            type="submit"
-            disabled={enviando}
-            aria-busy={enviando}
-            className={`mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#134a52] text-[14px] font-medium leading-5 text-white transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[#0f3d44] disabled:opacity-45 ${FOCO}`}
-          >
+          <Botao type="submit" variante="principal" tecla="Enter" larguraTotal disabled={enviando} aria-busy={enviando} className="mt-6 h-11">
             {enviando ? 'Entrando' : 'Entrar'}
-            <Tecla escura>Enter</Tecla>
-          </button>
+          </Botao>
 
-          <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#1c1b18]/10 pt-4 text-[12px] leading-4 text-[#77746c]">
+          <div className="mt-6 flex items-center justify-between gap-3 border-t border-linha pt-4 text-meta text-apagado">
             <span className="truncate">{loja ? textoLoja(loja, true) : ''}</span>
-            <span className="shrink-0 font-['Menlo',ui-monospace,monospace]">Versão {VERSAO_SISTEMA}</span>
+            <span className="shrink-0 font-mono">Versão {VERSAO_SISTEMA}</span>
           </div>
         </form>
       </main>
 
-      <footer className="hidden h-20 shrink-0 items-center justify-center gap-[6px] text-[12px] leading-4 text-[#55534d] md:flex" aria-live="polite">
-        <span
-          aria-hidden="true"
-          className={`size-2 rounded-full ${servidor === 'conectado' ? 'bg-[#256d45]' : servidor === 'desconectado' ? 'bg-[#b4332f]' : 'bg-[#77746c]'}`}
-        />
-        {servidor === 'conectado' ? 'Servidor conectado' : servidor === 'desconectado' ? 'Sem conexão com o servidor' : 'Verificando o servidor'}
+      <footer aria-live="polite" className="hidden h-20 shrink-0 items-center justify-center tablet:flex">
+        <Situacao tom={servidor === 'conectado' ? 'positivo' : servidor === 'desconectado' ? 'erro' : 'apagado'} className="text-meta text-secundario">
+          {servidor === 'conectado' ? 'Servidor conectado' : servidor === 'desconectado' ? 'Sem conexão com o servidor' : 'Verificando o servidor'}
+        </Situacao>
       </footer>
     </div>
   )

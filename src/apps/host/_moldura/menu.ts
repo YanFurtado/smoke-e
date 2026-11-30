@@ -2,12 +2,13 @@
 // Um item só aparece se a tela já tem rota (listarTelas) e o usuário tem a permissão dela.
 // Tela nova que precisa entrar no menu: peça ao pdv-retaguarda para pôr o código aqui.
 import type { RotaTela } from '@/app/tipos'
-import type { NomeIcone } from './icones'
+import type { NomeIcone } from '@/ui'
 
 export const BASE_HOST = '/host'
 /** Permissão para entrar no HOST (catálogo do pdv-banco). */
 export const PERMISSAO_HOST = 'host.acessar'
-export const CODIGO_ENTRAR = 'H01'
+/** Tela de entrar do HOST (H01, semMoldura). */
+export const URL_ENTRAR = '/host/entrar'
 
 export interface ItemMenuConfig {
   rotulo: string
@@ -30,11 +31,11 @@ export const MENU: GrupoMenuConfig[] = [
       { rotulo: 'Início', icone: 'grafico', codigos: ['H02'] },
       { rotulo: 'Caixas', icone: 'caixa', codigos: ['H03'] },
       { rotulo: 'Clientes', icone: 'pessoas', codigos: ['H04'] },
-      { rotulo: 'Estoque', icone: 'estoque', codigos: ['H06'] },
+      { rotulo: 'Estoque', icone: 'pacote', codigos: ['H06'] },
       { rotulo: 'Contas a receber', icone: 'moeda', codigos: ['H13'] },
       { rotulo: 'Contas a pagar', icone: 'carteira', codigos: [], titulos: ['Contas a pagar'] },
-      { rotulo: 'Relatórios', icone: 'documento', codigos: ['H23'] },
-      { rotulo: 'Chamados', icone: 'conversa', codigos: ['H20'] },
+      { rotulo: 'Relatórios', icone: 'doc', codigos: ['H23'] },
+      { rotulo: 'Chamados', icone: 'chat', codigos: ['H20'] },
     ],
   },
   {
@@ -74,7 +75,8 @@ export function urlDaTela(caminho: string): string {
 }
 
 function acharTela(telas: RotaTela[], item: ItemMenuConfig): RotaTela | undefined {
-  const doHost = telas.filter((t) => t.app === 'host' && !t.caminho.includes(':'))
+  // Só telas dentro da moldura e sem parâmetro no caminho (subtelas como clientes/:id não entram no menu).
+  const doHost = telas.filter((t) => t.app === 'host' && !t.semMoldura && !t.caminho.includes(':'))
   for (const c of item.codigos) {
     const t = doHost.find((x) => x.codigo === c)
     if (t) return t
@@ -113,7 +115,7 @@ export function itemAtivo(grupos: GrupoMenu[], pathname: string): ItemMenu | und
  * o Início, se existir e for liberado; senão o primeiro item do menu; senão nenhum.
  */
 export function destinoInicial(telas: RotaTela[], tem: (chave?: string | null) => boolean): string | null {
-  const indice = telas.find((t) => t.app === 'host' && t.caminho === '')
+  const indice = telas.find((t) => t.app === 'host' && t.caminho === '' && !t.semMoldura)
   if (indice && tem(indice.permissao)) return BASE_HOST
   const primeiro = montarMenu(telas, tem)[0]?.itens[0]
   return primeiro ? primeiro.para : null

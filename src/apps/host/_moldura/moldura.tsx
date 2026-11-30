@@ -1,12 +1,13 @@
 // Moldura do HOST (Retaguarda): login obrigatório, menu só com as telas liberadas e registro de acessos.
 // Dono: pdv-retaguarda. As telas do HOST renderizam dentro do <Outlet /> e já recebem o espaço com as bordas.
+// Telas com semMoldura (H01 Entrar, catálogo) ficam fora daqui: o roteador as monta soltas.
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { Navigate, Outlet, useLocation, useMatches } from 'react-router-dom'
 import { listarTelas } from '@/app/roteador'
 import type { RotaTela } from '@/app/tipos'
 import { caminhoEntrar, registrarAcesso, useSessao } from '@/lib/sessao'
 import { Casca } from './casca'
-import { CODIGO_ENTRAR, destinoInicial, itemAtivo, montarMenu, PERMISSAO_HOST } from './menu'
+import { destinoInicial, itemAtivo, montarMenu, PERMISSAO_HOST, URL_ENTRAR } from './menu'
 
 interface HandleTela {
   codigo: string
@@ -25,7 +26,7 @@ function useTelaAtual(): HandleTela | undefined {
 
 function Carregando() {
   return (
-    <div className="min-h-dvh bg-[#f4f3ef]" aria-busy="true">
+    <div data-app="host" className="min-h-dvh bg-fundo" aria-busy="true">
       <span className="sr-only">Carregando</span>
     </div>
   )
@@ -33,9 +34,9 @@ function Carregando() {
 
 function SemTelas() {
   return (
-    <div className="max-w-[520px] pt-2 md:pt-0">
-      <h1 className="text-[20px] font-medium leading-7 md:text-[24px] md:leading-8">Nenhuma tela liberada</h1>
-      <p className="mt-2 text-[14px] leading-5 text-[#55534d]">
+    <div className="max-w-[520px]">
+      <h1 className="text-pagina-celular font-medium tablet:text-pagina">Nenhuma tela liberada</h1>
+      <p className="mt-2 text-corpo text-secundario">
         O seu usuário entrou na Retaguarda, mas ainda não tem nenhuma tela liberada. Peça ao administrador para liberar em
         Usuários e permissões.
       </p>
@@ -53,29 +54,24 @@ export function MolduraHost({ telas }: { telas: RotaTela[] }) {
   const atual = useTelaAtual()
   const local = useLocation()
   const { situacao, sessao, temPermissao, trocarLoja, sair } = useSessao()
-  const ehEntrar = atual?.codigo === CODIGO_ENTRAR
   const liberadoHost = !!sessao && temPermissao(PERMISSAO_HOST)
   const liberadaTela = liberadoHost && !!atual && temPermissao(atual.permissao)
 
   const menu = useMemo(() => (sessao ? montarMenu(telas, temPermissao) : []), [telas, sessao]) // eslint-disable-line react-hooks/exhaustive-deps
   const ativo = itemAtivo(menu, local.pathname)
 
-  // Registro de acessos: cada tela aberta (entrar e sair são gravados no H01 e no Sair).
+  // Registro de acessos: cada tela aberta (entrar é gravado no H01; sair, no botão Sair).
   useEffect(() => {
-    if (!ehEntrar && liberadaTela && atual && sessao) void registrarAcesso(atual.codigo, 'tela', sessao.usuario.id)
-  }, [ehEntrar, liberadaTela, atual?.codigo, sessao?.usuario.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (liberadaTela && atual && sessao) void registrarAcesso(atual.codigo, 'tela', sessao.usuario.id)
+  }, [liberadaTela, atual?.codigo, sessao?.usuario.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (ehEntrar) return
     document.title = atual && liberadaTela ? `${atual.titulo} · Retaguarda · Smoke House` : 'Retaguarda · Smoke House'
-  }, [ehEntrar, atual?.titulo, liberadaTela]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // H01 Entrar: sem moldura e sem login.
-  if (ehEntrar) return <Outlet />
+  }, [atual?.titulo, liberadaTela]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (situacao === 'carregando') return <Carregando />
-  if (!sessao) return <Navigate to={caminhoEntrar(local.pathname, local.search, '/host/entrar')} replace />
-  if (!liberadoHost) return <Navigate to="/host/entrar" replace state={{ semAcesso: true }} />
+  if (!sessao) return <Navigate to={caminhoEntrar(local.pathname, local.search, URL_ENTRAR)} replace />
+  if (!liberadoHost) return <Navigate to={URL_ENTRAR} replace state={{ semAcesso: true }} />
 
   const aoSair = async () => {
     await registrarAcesso(null, 'sair')
@@ -88,7 +84,6 @@ export function MolduraHost({ telas }: { telas: RotaTela[] }) {
       menu={menu}
       ativo={ativo}
       tituloAtual={titulo}
-      temPermissao={temPermissao}
       aoTrocarLoja={(id) => trocarLoja(id)}
       aoSair={() => void aoSair()}
     >
@@ -96,7 +91,7 @@ export function MolduraHost({ telas }: { telas: RotaTela[] }) {
     </Casca>
   )
 
-  // Sem tela nesta URL (ex.: /host antes do Início existir) ou tela sem permissão: vai para o Início ou o primeiro item liberado.
+  // Sem tela nesta URL (ex.: /host antes do Início existir) ou tela sem permissão: Início ou o primeiro item liberado.
   if (!atual || !liberadaTela) {
     const destino = destinoInicial(telas, temPermissao)
     if (destino && destino !== local.pathname) return <Navigate to={destino} replace />

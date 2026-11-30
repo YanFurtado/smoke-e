@@ -49,9 +49,9 @@ beforeEach(() => {
   localStorage.clear()
 })
 
-describe('H01 · Entrar no HOST', () => {
-  it('rota livre em /host/entrar', () => {
-    expect(rota).toMatchObject({ codigo: 'H01', app: 'host', caminho: 'entrar' })
+describe('RT-01 · H01 · login por usuário', () => {
+  it('rota livre em /host/entrar, fora da moldura', () => {
+    expect(rota).toMatchObject({ codigo: 'H01', app: 'host', caminho: 'entrar', semMoldura: true })
     expect(rota.permissao).toBeUndefined()
   })
 

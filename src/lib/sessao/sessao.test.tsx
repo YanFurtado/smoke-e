@@ -35,7 +35,7 @@ beforeEach(() => {
   localStorage.clear()
 })
 
-describe('sessão · montarSessao', () => {
+describe('RT-01 · sessão · montarSessao', () => {
   it('usa a loja do usuário quando ele é de uma loja só, com a cidade', () => {
     const s = montarSessao(
       { bruta: minhaSessaoFalsa({ lojaId: 'loja-lem', lojas: [LEM] }), lojas: linhasLoja, terminais },
@@ -78,7 +78,7 @@ describe('sessão · montarSessao', () => {
   })
 })
 
-describe('sessão · temPermissao', () => {
+describe('RT-01 · sessão · temPermissao', () => {
   it('sem chave é livre; principal tem tudo; sem sessão nada', () => {
     const s = criarSessaoTeste({ permissoes: ['host.acessar'] })
     expect(temPermissaoEm(s, undefined)).toBe(true)
@@ -95,7 +95,7 @@ describe('sessão · temPermissao', () => {
   })
 })
 
-describe('sessão · entrar e sair (Auth falso)', () => {
+describe('RT-01 · sessão · entrar e sair (Auth falso)', () => {
   function prepararBanco(permissoes = ['host.acessar']) {
     fake().contas.push({ email: 'lucas@exemplo.test', senha: '123456', authId: 'auth-1' })
     fake().rpcs.set('email_do_login', (a) => ({ data: String(a?.p_login).toLowerCase() === 'lucas' ? 'lucas@exemplo.test' : null, error: null }))
@@ -166,7 +166,7 @@ describe('sessão · entrar e sair (Auth falso)', () => {
   })
 })
 
-describe('sessão · acessos', () => {
+describe('RT-01 · sessão · acessos', () => {
   it('não grava a mesma tela duas vezes seguidas; entrar zera', async () => {
     await registrarAcesso('H03', 'tela', 'u-1')
     await registrarAcesso('H03', 'tela', 'u-1')
@@ -190,7 +190,7 @@ describe('sessão · acessos', () => {
   })
 })
 
-describe('sessão · usuários lembrados no aparelho', () => {
+describe('RT-01 · sessão · usuários lembrados no aparelho', () => {
   it('guarda só login e nome, o último primeiro, sem repetir', () => {
     usuariosLembrados.lembrar({ login: 'ana', nome: 'Ana' })
     usuariosLembrados.lembrar({ login: 'lucas', nome: 'Lucas' })
@@ -202,7 +202,7 @@ describe('sessão · usuários lembrados no aparelho', () => {
   })
 })
 
-describe('sessão · ExigeLogin e ExigePermissao', () => {
+describe('RT-01 · sessão · ExigeLogin e ExigePermissao', () => {
   function montar(elemento: React.ReactNode, inicio = '/host/caixas?dia=2026-11-30') {
     const router = createMemoryRouter(
       [
