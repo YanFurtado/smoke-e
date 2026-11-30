@@ -7,69 +7,23 @@
 //   D01 ou D23 com o caixa já aberto    → D02
 //
 // As outras abas (DAVs emitidos, Fechamento) não passam pelo portão da situação: cada tela trata.
-// A situação vem do useSituacaoCaixa() do D01 (pdv-caixa) quando ele estiver juntado; até lá, do
-// useSituacaoCaixaLocal() abaixo (mesmos valores). Regra de verdade é do banco: o portão só escolhe a tela.
+// A situação vem do useSituacaoCaixa() do D01 (pdv-caixa; tempo real da tabela caixas). O portão não confere
+// permissão: basta estar logado (a regra do D01 confere a do usuário fixo do terminal no banco).
+// Regra de verdade é do banco: o portão só escolhe a tela.
 import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { caminhoEntrar, useSessao } from '@/lib/sessao'
+import { useSituacaoCaixa, type SituacaoCaixa } from '@/apps/caixa/movimentos/D01'
 import { caminhoDaTela, ehCaminhoDaVenda, modoDoCaminho, telaExiste } from './navegacao'
 import { useSessaoCaixa } from './sessao'
 
-export type SituacaoCaixa = 'carregando' | 'aberto' | 'fechado' | 'sem_caixa' | 'sem_terminal' | 'erro'
-
-type HookSituacao = () => { situacao: SituacaoCaixa }
-
-// D01 (pdv-caixa) expõe useSituacaoCaixa() em src/apps/caixa/movimentos/D01/index.ts.
-const doD01 = Object.values(
-  import.meta.glob<{ useSituacaoCaixa?: HookSituacao }>('../movimentos/D01/index.ts', { eager: true }),
-)[0]
-
-/** Leitura própria da situação do caixa enquanto o D01 não está juntado. */
-export function useSituacaoCaixaLocal(): { situacao: SituacaoCaixa } {
-  const terminalId = useSessaoCaixa().terminal?.id ?? null
-  const { pathname } = useLocation()
-  const [situacao, setSituacao] = useState<SituacaoCaixa>('carregando')
-
-  useEffect(() => {
-    if (!terminalId) {
-      setSituacao('sem_terminal')
-      return
-    }
-    let vivo = true
-    void lerSituacaoDoBanco(terminalId)
-      .then((s) => vivo && setSituacao(s))
-      .catch(() => vivo && setSituacao((atual) => (atual === 'carregando' ? 'erro' : atual)))
-    return () => {
-      vivo = false
-    }
-    // relê a cada troca de tela (o D01 abre o caixa e navega; o D22 fecha e navega)
-  }, [terminalId, pathname])
-
-  return { situacao }
-}
-
-async function lerSituacaoDoBanco(terminalId: string): Promise<SituacaoCaixa> {
-  const { terminalInfo } = await import('@/lib/rpc')
-  const info = await terminalInfo({ p_terminal_id: terminalId })
-  if (info.caixa) return 'aberto'
-  const { supabase } = await import('@/lib/supabase/cliente')
-  const { data, error } = await supabase
-    .from('caixas')
-    .select('id')
-    .eq('terminal_id', terminalId)
-    .not('fechado_em', 'is', null)
-    .limit(1)
-  if (error) throw error
-  return data && data.length > 0 ? 'fechado' : 'sem_caixa'
-}
-
-const useSituacao: HookSituacao = doD01?.useSituacaoCaixa ?? useSituacaoCaixaLocal
+export type { SituacaoCaixa }
 
 // Terminal de verdade tem id uuid. Sessão de teste (term-pnz-01) não vai ao banco: o portão deixa passar.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function FonteSituacao({ aoMudar }: { aoMudar: (s: SituacaoCaixa) => void }) {
-  const { situacao } = useSituacao()
+  const { situacao } = useSituacaoCaixa()
   useEffect(() => aoMudar(situacao), [situacao, aoMudar])
   return null
 }

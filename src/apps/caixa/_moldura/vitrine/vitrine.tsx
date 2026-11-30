@@ -4,7 +4,8 @@
 //
 //   /src/apps/caixa/_moldura/vitrine/index.html?url=/caixa
 //   ...&usuario=Ana&terminal=2
-//   ...&caixa=fechado | sem_caixa | aberto (padrão): situação do caixa fixa para o portão (não vai ao banco)
+//   ...&caixa=aberto | fechado | sem_caixa: situação do caixa fixa para o portão (não vai ao banco). Sem o
+//   parâmetro o portão deixa passar (o terminal da vitrine não é um terminal do banco).
 import '@/ui/estilos.css'
 import React, { Suspense } from 'react'
 import ReactDOM from 'react-dom/client'
@@ -31,7 +32,7 @@ definirSessaoTeste({
     serieNfce: numeroTerminal,
   },
 })
-const situacaoCaixa = (busca.get('caixa') ?? 'aberto') as SituacaoCaixa
+const situacaoCaixa = (busca.get('caixa') ?? undefined) as SituacaoCaixa | undefined
 
 const telas = listarTelas().filter((t) => t.app === 'caixa' && !t.semMoldura)
 

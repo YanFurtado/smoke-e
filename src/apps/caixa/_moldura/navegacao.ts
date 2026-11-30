@@ -17,10 +17,12 @@ export const APLICATIVOS: Record<AppPdv, string> = {
 const rotas = import.meta.glob<{ default: RotaTela }>('../**/rota.tsx', { eager: true })
 
 const CAMINHO_COMBINADO: Record<string, string> = {
+  D01: 'abrir', // Abrir caixa (pdv-caixa)
   D02: '', // Caixa livre (Venda do DAV)
   D04: 'venda', // Venda em andamento (pdv-venda)
   D16: 'davs', // DAVs emitidos (pdv-caixa)
   D22: 'fechamento', // Fechamento de caixa (pdv-caixa)
+  D23: 'fechado', // Caixa fechado (pdv-caixa)
   N01: 'nfce', // Venda no cupom fiscal (pdv-fiscal + pdv-venda)
   N04: 'nfce/notas', // Notas emitidas (pdv-fiscal)
 }

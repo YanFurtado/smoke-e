@@ -4,18 +4,20 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
 import MolduraCaixa from './moldura'
 import type { SituacaoCaixa } from './portao'
+import { _zerarSituacaoCaixa } from '@/apps/caixa/movimentos/D01/situacao'
 
 const rpc = vi.hoisted(() => ({
   terminalInfo: vi.fn(),
   vendasAbertas: vi.fn(),
 }))
 vi.mock('@/lib/rpc', () => rpc)
-const caixasFechados = vi.hoisted(() => ({ linhas: [] as { id: string }[] }))
+const caixasFechados = vi.hoisted(() => ({ linhas: [] as Record<string, unknown>[] }))
 vi.mock('@/lib/supabase/cliente', () => {
   const consulta = {
     select: () => consulta,
     eq: () => consulta,
     not: () => consulta,
+    order: () => consulta,
     limit: () => Promise.resolve({ data: caixasFechados.linhas, error: null }),
   }
   return { supabase: { from: () => consulta, rpc: vi.fn(), channel: vi.fn(), removeChannel: vi.fn() } }
@@ -56,6 +58,7 @@ describe('VE-01 · portão do caixa', () => {
     rpc.terminalInfo.mockReset()
     rpc.vendasAbertas.mockReset().mockResolvedValue([])
     caixasFechados.linhas = []
+    _zerarSituacaoCaixa()
   })
   afterEach(() => reiniciarSessaoTeste())
 
@@ -90,25 +93,26 @@ describe('VE-01 · portão do caixa', () => {
     expect(screen.getByTestId('endereco')).toHaveTextContent(/^\/caixa$/)
   })
 
-  it('terminal sem caixa nenhum: D01 Abrir caixa (aviso enquanto a D01 não está juntada)', async () => {
+  it('terminal sem caixa nenhum: D01 Abrir caixa', async () => {
     definirSessaoTeste({ nome: 'Arthur', terminal: TERMINAL_REAL, permissoes: ['caixa.vender'] })
     rpc.terminalInfo.mockResolvedValue({ caixa: null })
     montar('/caixa')
     await esperar()
     await esperar()
-    expect(screen.getByText('Aqui abriria o D01 Abrir caixa')).toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: 'Buscar produto' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('endereco')).toHaveTextContent(/^\/caixa\/abrir$/)
   })
 
   it('último caixa fechado: D23 Caixa fechado, também na D04', async () => {
     definirSessaoTeste({ nome: 'Arthur', terminal: TERMINAL_REAL, permissoes: ['caixa.vender'] })
     rpc.terminalInfo.mockResolvedValue({ caixa: null })
-    caixasFechados.linhas = [{ id: 'cx0' }]
+    caixasFechados.linhas = [
+      { id: 'cx0', aberto_em: '2026-11-30T11:00:00Z', fechado_em: '2026-11-30T21:00:00Z', fechado_automaticamente: false, usuario: { nome: 'Arthur' } },
+    ]
     montar('/caixa/venda')
     await esperar()
     await esperar()
-    expect(screen.getByRole('heading', { name: 'CAIXA FECHADO' })).toBeInTheDocument()
-    expect(screen.queryByText('venda em andamento')).not.toBeInTheDocument()
+    await esperar()
+    expect(screen.getByTestId('endereco')).toHaveTextContent(/^\/caixa\/fechado$/)
   })
 
   it('as outras abas não passam pela situação do caixa', async () => {
@@ -125,7 +129,7 @@ describe('VE-01 · portão do caixa', () => {
     montar('/caixa', 'fechado')
     await esperar()
     expect(rpc.terminalInfo).not.toHaveBeenCalled()
-    expect(screen.getByRole('heading', { name: 'CAIXA FECHADO' })).toBeInTheDocument()
+    expect(screen.getByTestId('endereco')).toHaveTextContent(/^\/caixa\/fechado$/)
   })
 
   it('aparelho sem terminal não vende', async () => {
