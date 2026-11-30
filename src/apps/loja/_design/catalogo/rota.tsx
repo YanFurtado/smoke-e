@@ -7,6 +7,7 @@ const rota: RotaTela = {
   app: 'loja',
   caminho: 'catalogo',
   titulo: 'Catálogo de componentes da loja',
+  semMoldura: true,
   Componente: lazy(() => import('./Catalogo')),
 }
 export default rota
