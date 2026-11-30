@@ -67,7 +67,7 @@ export async function emailDoLogin(login: string): Promise<string | null> {
 
 /** public.registrar_acesso(p_tela, p_acao): log de acessos do HOST. */
 export async function registrarAcessoRpc(tela: string | null, acao: AcaoAcesso): Promise<void> {
-  const { error } = await supabase.rpc('registrar_acesso', { p_tela: tela ?? undefined, p_acao: acao })
+  const { error } = await supabase.rpc('registrar_acesso', { p_tela: tela as unknown as string, p_acao: acao })
   if (error) falhar(error)
 }
 
