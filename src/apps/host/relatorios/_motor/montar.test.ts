@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { CONTEXTO, DEF_ESTOQUE, FILTROS, congelar, dadosEstoque } from './apoio.testes'
-import { vendasPorPeriodo } from './definicoes/vendas-por-periodo'
+import { deRelatorioRpc, vendasPorPeriodo } from './definicoes/vendas-por-periodo'
 import { VENDAS_EXEMPLO } from './definicoes/vendas-por-periodo.exemplo'
 import { centavos } from './formatos'
 import { montarModelo } from './montar'
@@ -87,5 +87,24 @@ describe('RL-01 · modelo do relatório (totais e agrupamentos)', () => {
     expect(JSON.stringify(m1.secoes)).toBe(JSON.stringify(m2.secoes))
     expect(JSON.stringify(await relatorioVendasPorPeriodo(FILTROS))).toBe(copia)
     expect(JSON.stringify(VENDAS_EXEMPLO)).toBe(antes)
+  })
+
+  test('RL-01 · resposta da RPC relatorio(vendas_periodo) entra na mesma definição e o total bate com totais.total', () => {
+    const rpc = {
+      linhas: [
+        { data: '2026-11-01T11:12:00Z', tipo: 'dav', numero: 4902, cliente: null, operador: 'Arthur', desconto: 0, total: 37 },
+        { data: '2026-11-01T11:31:00Z', tipo: 'nfce', numero: 1104, cliente: 'Mariana Albuquerque', operador: 'Arthur', desconto: 0, total: '289.00' },
+      ],
+      totais: { vendas: 2, total: 326 },
+      por_forma: [{ forma: 'Crédito', valor: 289 }, { forma: 'PIX', valor: 37 }],
+    }
+    const m = montarModelo(vendasPorPeriodo, deRelatorioRpc(rpc), FILTROS, CONTEXTO)
+    const vendas = m.secoes[1].linhas.filter((l) => l.tipo === 'dados') as LinhaTabela[]
+    expect(vendas.map((l) => [l.celulas[1].texto, l.celulas[2].texto])).toEqual([
+      ['DAV 004902', 'Consumidor'],
+      ['NFC-e 1.104', 'Mariana Albuquerque'],
+    ])
+    expect(centavos(totalDe(m.secoes[1].linhas).celulas[5].valor)).toBe(rpc.totais.total * 100)
+    expect(centavos(totalDe(m.secoes[0].linhas).celulas[2].valor)).toBe(rpc.totais.total * 100)
   })
 })

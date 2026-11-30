@@ -1,14 +1,21 @@
 import { readFileSync } from 'node:fs'
 import { test, expect, capturarTela, fixarHora } from '../../../../../tests/e2e/utilitarios/teste'
 
+// A H24 fica fora da moldura e exige login: os testes abrem a tela de verdade pela vitrine (sessão falsa).
+const VITRINE = '/src/apps/host/relatorios/H24/vitrine/index.html'
+const naVitrine = (rota: string, extra = '') => `${VITRINE}?url=${encodeURIComponent(rota)}${extra}`
 const URL_OK = '/host/relatorios/visualizar?r=vendas-por-periodo&de=2026-11-01&ate=2026-11-24'
 
 test.beforeEach(async ({ page }) => {
   await fixarHora(page, '2026-11-24T14:40:00-03:00', { parado: true })
+  // nome fantasia e CNPJ da loja (leitura de lojas): ainda sem CNPJ (P3)
+  await page.route('**/rest/v1/lojas?**', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ nome_fantasia: 'Smoke House Tabacaria', cnpj: null }]) }),
+  )
 })
 
-async function abrir(page: import('@playwright/test').Page, url = URL_OK) {
-  await page.goto(url)
+async function abrir(page: import('@playwright/test').Page, rota = URL_OK) {
+  await page.goto(naVitrine(rota))
   await expect(page.getByTestId('indicador-pagina')).toHaveText('1 de 3')
 }
 
@@ -60,7 +67,7 @@ test('RL-01 · teclado: setas trocam a folha, + e - mudam o zoom, Esc volta', as
   await expect(page.getByTestId('indicador-zoom')).toHaveText('75%')
   expect(await conferirFolhaAtual(page)).toEqual([])
   await page.keyboard.press('Escape')
-  await expect(page).toHaveURL(/\/host\/relatorios$/)
+  await expect(page.getByText('Relatórios (H23)')).toBeVisible()
 })
 
 test('RL-01 · toque: próxima folha e fechar', async ({ page }, testInfo) => {
@@ -70,7 +77,7 @@ test('RL-01 · toque: próxima folha e fechar', async ({ page }, testInfo) => {
   await expect(page.getByTestId('indicador-pagina')).toHaveText('2 de 3')
   expect(await conferirFolhaAtual(page)).toEqual([])
   await page.getByRole('button', { name: 'Fechar' }).tap()
-  await expect(page).toHaveURL(/\/host\/relatorios$/)
+  await expect(page.getByText('Relatórios (H23)')).toBeVisible()
 })
 
 test('RL-01 · PDF e Excel baixam arquivos válidos', async ({ page }, testInfo) => {
@@ -118,10 +125,17 @@ test('RL-01 · Imprimir sai em 3 folhas A4, só o relatório', async ({ page }, 
 })
 
 test('RL-01 · data futura é recusada (pela hora do servidor)', async ({ page }) => {
-  await page.goto('/host/relatorios/visualizar?r=vendas-por-periodo&de=2026-11-01&ate=2026-11-25')
+  await page.goto(naVitrine('/host/relatorios/visualizar?r=vendas-por-periodo&de=2026-11-01&ate=2026-11-25'))
   await expect(page.getByText('Período inválido')).toBeVisible()
   await expect(page.getByText('Data futura', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
+})
+
+test('RL-01 · sem login vai para Entrar; sem a permissão não abre', async ({ page }) => {
+  await page.goto(naVitrine(URL_OK, '&anonimo=1'))
+  await expect(page.getByText('Aqui abriria o H01 Entrar')).toBeVisible()
+  await page.goto(naVitrine(URL_OK, '&permissoes=host.acessar'))
+  await expect(page.getByText('Relatórios não liberados para o seu usuário')).toBeVisible()
 })
 
 test('RL-01 · captura da H24', { tag: '@captura' }, async ({ page }, testInfo) => {
@@ -130,7 +144,7 @@ test('RL-01 · captura da H24', { tag: '@captura' }, async ({ page }, testInfo) 
 })
 
 test('RL-01 · captura do período inválido', { tag: '@captura' }, async ({ page }, testInfo) => {
-  await page.goto('/host/relatorios/visualizar?r=vendas-por-periodo&de=2026-11-20&ate=2026-11-10')
+  await page.goto(naVitrine('/host/relatorios/visualizar?r=vendas-por-periodo&de=2026-11-20&ate=2026-11-10'))
   await expect(page.getByText('Período inválido')).toBeVisible()
   await capturarTela(page, 'H24-periodo-invalido', testInfo)
 })

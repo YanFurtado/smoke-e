@@ -79,7 +79,7 @@ function TelaComSessao({ sessao, liberado }: { sessao: Sessao; liberado: boolean
       if (Object.keys(erros).length) return setEstado({ fase: 'invalido', relatorio, hoje, filtros, erros, operadores })
 
       try {
-        const dados = await relatorio.carregar(filtros)
+        const dados = await relatorio.carregar(filtros, { lojaId: loja.id })
         if (vivo) setEstado({ fase: 'pronto', relatorio, dados, contexto: { empresa, usuario, emitidoEm: agora }, filtros })
       } catch {
         if (vivo) setEstado({ fase: 'erro', mensagem: 'Não foi possível ler os dados do relatório', detalhe: undefined })

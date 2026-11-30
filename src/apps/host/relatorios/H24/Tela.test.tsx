@@ -1,23 +1,40 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
-import { renderTela } from '@testes/unit/utilitarios/render'
-import * as stub from '../_motor/stub-rpc'
-import rota from './rota'
+import type { SupabaseFalso } from '@/lib/sessao/supabase-falso'
 
+const f = vi.hoisted(() => ({ atual: null as null | SupabaseFalso }))
+vi.mock('@/lib/supabase/cliente', async () => {
+  const { criarSupabaseFalso } = await import('@/lib/sessao/supabase-falso')
+  f.atual = criarSupabaseFalso()
+  return { supabase: f.atual.supabase }
+})
 vi.mock('../_motor/stub-rpc', async (original) => {
   const real = await original<typeof import('../_motor/stub-rpc')>()
   return {
     ...real,
     agoraDoServidor: vi.fn(async () => '2026-11-24T14:40:00-03:00'),
+    empresaDaLoja: vi.fn(async (l: { sigla: string; cidade: string | null; uf: string }) => ({
+      nomeFantasia: 'Smoke House Tabacaria',
+      loja: l.sigla,
+      cidade: l.cidade ?? '',
+      uf: l.uf,
+      cnpj: null,
+    })),
     relatorioVendasPorPeriodo: vi.fn(real.relatorioVendasPorPeriodo),
   }
 })
 
+import { definirSessaoTeste, LOJA_PNZ } from '@/lib/sessao/testes'
+import { renderTela } from '@testes/unit/utilitarios/render'
+import * as stub from '../_motor/stub-rpc'
+import rota from './rota'
+
 const URL_OK = '/host/relatorios/visualizar?r=vendas-por-periodo&de=2026-11-01&ate=2026-11-24'
 const anterior = { path: '/host/relatorios', element: <p>Lista de relatórios</p> }
+const entrar = { path: '/host/entrar', element: <p>Tela de entrar</p> }
 
 function abrir(url: string | string[] = URL_OK) {
-  return renderTela(rota, { url, rotas: [anterior] })
+  return renderTela(rota, { url, rotas: [anterior, entrar] })
 }
 
 const tecla = (key: string, extra: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key, ...extra })
@@ -28,6 +45,7 @@ beforeAll(async () => {
 }, 30_000)
 
 beforeEach(() => {
+  definirSessaoTeste({ nome: 'Lucas', perfil: 'gerente', permissoes: ['host.acessar', 'relatorios.ver'], loja: LOJA_PNZ })
   vi.mocked(stub.agoraDoServidor).mockResolvedValue('2026-11-24T14:40:00-03:00')
   vi.mocked(stub.relatorioVendasPorPeriodo).mockClear()
 })
@@ -160,5 +178,28 @@ describe('RL-01 · H24 Pré-visualizar relatório', () => {
     })
     expect(document.querySelector('.rl-impressao')).toBeNull()
     vi.unstubAllGlobals()
+  })
+
+  test('RL-01 · sem login vai para Entrar e guarda a volta', async () => {
+    definirSessaoTeste({ situacao: 'anonimo' })
+    const { rotaAtual } = abrir()
+    await waitFor(() => expect(rotaAtual()).toBe(`/host/entrar?volta=${encodeURIComponent(URL_OK)}`))
+    expect(stub.relatorioVendasPorPeriodo).not.toHaveBeenCalled()
+  })
+
+  test('RL-01 · sem a permissão Relatórios não lê nada', async () => {
+    definirSessaoTeste({ permissoes: ['host.acessar'] })
+    abrir()
+    expect(await screen.findByText('Relatórios não liberados para o seu usuário')).toBeInTheDocument()
+    expect(stub.agoraDoServidor).not.toHaveBeenCalled()
+    expect(stub.relatorioVendasPorPeriodo).not.toHaveBeenCalled()
+  })
+
+  test('RL-01 · o cabeçalho leva a loja e o usuário da sessão; a leitura recebe a loja', async () => {
+    abrir()
+    const folha = await screen.findByRole('document', { name: 'Página 1 de 3' })
+    expect(within(folha).getByText('Loja PNZ · Petrolina-PE · CNPJ a informar')).toBeInTheDocument()
+    expect(screen.getByText('Usuário: Lucas')).toBeInTheDocument()
+    expect(stub.relatorioVendasPorPeriodo).toHaveBeenCalledWith(expect.objectContaining({ inicio: '2026-11-01', fim: '2026-11-24' }), { lojaId: LOJA_PNZ.id })
   })
 })
