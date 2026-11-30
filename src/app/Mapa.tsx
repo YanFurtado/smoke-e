@@ -22,7 +22,11 @@ export default function Mapa() {
               <ul style={{ marginTop: 8, lineHeight: 1.9 }}>
                 {doApp.map((t) => (
                   <li key={t.codigo + t.caminho}>
-                    <Link to={`/${app}/${t.caminho}`}>{t.codigo} · {t.titulo}</Link>{' '}
+                    {t.caminho.includes(':') ? (
+                      <strong style={{ fontWeight: 500 }}>{t.codigo} · {t.titulo}</strong>
+                    ) : (
+                      <Link to={`/${app}/${t.caminho}`}>{t.codigo} · {t.titulo}</Link>
+                    )}{' '}
                     <span style={{ color: '#888' }}>/{app}/{t.caminho}{t.permissao ? ` · ${t.permissao}` : ''}</span>
                   </li>
                 ))}
