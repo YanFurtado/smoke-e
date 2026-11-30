@@ -247,6 +247,8 @@ describe('moldura da loja: dados de loja_lojas()', () => {
       aberta_agora: true,
       desconto_pix_pct: 5,
       promo_3por2: true,
+      bairros: [],
+      provisorio: false,
     }
     expect(paraLojaPublica(base)?.horario).toEqual({ semana: [8, 23], domingo: [10, 22] })
     expect(paraLojaPublica(base)?.whatsappRotulo).toBe('(87) 98825-7595')

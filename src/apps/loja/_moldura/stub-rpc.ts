@@ -1,18 +1,17 @@
 /*
-  Stub das RPCs públicas da loja que a moldura lê (ECO-01, 0900_loja.sql do pdv-banco, já no banco):
-    public.loja_lojas()                  lojas com endereço, WhatsApp, horários, prazo, aberta agora, Pix e 3 por 2
-    public.loja_categorias(p_loja text)  categorias visíveis no site com a contagem de produtos
-  Mesmas assinaturas e tipos de src/lib/supabase/tipos.ts. Os wrappers tipados de src/lib/rpc/ ainda não
-  existem; na junção, o orquestrador troca este arquivo por eles (dados.ts não muda).
-  Valores: os mesmos do banco (0100_empresa_acesso.sql e 0900_loja.sql) e as categorias do site de hoje.
+  Stub de lojaLojas() e lojaCategorias() de src/lib/rpc/loja.ts (public.loja_lojas e public.loja_categorias,
+  ECO-01, 0900_loja.sql e 0910_loja_publico.sql), com as mesmas assinaturas e os mesmos tipos.
+  Para trocar pelo banco: em dados.ts, importar de '@/lib/rpc' em vez de './stub-rpc' (mais nada muda).
+  Os testes de ponta a ponta então precisam de 'loja_lojas' e 'loja_categorias' em rpcsDeLeitura ou de
+  simularRpc (prepararLoja em preparar-e2e.ts já simula as duas).
+  Valores: os do banco (0100_empresa_acesso.sql, 0900_loja.sql) e as categorias do site de hoje.
 */
-import type { Database } from '@/lib/supabase/tipos'
+import type { Args, Retorno } from '@/lib/rpc/_base'
 
-type Funcoes = Database['public']['Functions']
-export type LinhaLojaLojas = Funcoes['loja_lojas']['Returns'][number]
-export type LinhaLojaCategorias = Funcoes['loja_categorias']['Returns'][number]
+export type LinhaLojaLojas = Retorno<'loja_lojas'>[number]
+export type LinhaLojaCategorias = Retorno<'loja_categorias'>[number]
 
-const LOJAS: LinhaLojaLojas[] = [
+export const LOJAS_EXEMPLO: LinhaLojaLojas[] = [
   {
     codigo: 'LEM',
     nome: 'Smoke House LEM',
@@ -29,6 +28,8 @@ const LOJAS: LinhaLojaLojas[] = [
     aberta_agora: true,
     desconto_pix_pct: 5,
     promo_3por2: true,
+    bairros: [],
+    provisorio: true,
   },
   {
     codigo: 'PNZ',
@@ -46,11 +47,16 @@ const LOJAS: LinhaLojaLojas[] = [
     aberta_agora: true,
     desconto_pix_pct: 5,
     promo_3por2: true,
+    bairros: [
+      { nome: 'Centro', taxa: 5 },
+      { nome: 'Areia Branca', taxa: 7 },
+    ],
+    provisorio: true,
   },
 ]
 
 // CATS de smokehouse-ecommerce/src/app.js e a contagem de produtos de lá
-const CATEGORIAS: Array<[string, number]> = [
+export const CATEGORIAS_EXEMPLO: LinhaLojaCategorias[] = [
   ['Sedas', 13],
   ['Piteiras', 2],
   ['Isqueiros', 3],
@@ -59,20 +65,19 @@ const CATEGORIAS: Array<[string, number]> = [
   ['Vinhos', 2],
   ['Presentes', 2],
   ['Atacado', 4],
-]
+].map(([nome, produtos], i) => ({
+  id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+  nome: nome as string,
+  ordem: i + 1,
+  produtos: produtos as number,
+}))
 
-/** Stub de public.loja_lojas(). */
-export async function lojaLojas(): Promise<LinhaLojaLojas[]> {
-  return LOJAS.map((l) => ({ ...l }))
+/** Stub de lojaLojas() (public.loja_lojas). */
+export async function lojaLojas(): Promise<Retorno<'loja_lojas'>> {
+  return LOJAS_EXEMPLO.map((l) => ({ ...l }))
 }
 
-/** Stub de public.loja_categorias(p_loja). */
-export async function lojaCategorias(p_loja?: string): Promise<LinhaLojaCategorias[]> {
-  const prefixo = (p_loja ?? 'x').toLowerCase()
-  return CATEGORIAS.map(([nome, produtos], i) => ({
-    id: `00000000-0000-4000-8000-${prefixo === 'pnz' ? '1' : '2'}${String(i + 1).padStart(11, '0')}`,
-    nome,
-    ordem: i + 1,
-    produtos,
-  }))
+/** Stub de lojaCategorias({ p_loja }) (public.loja_categorias). */
+export async function lojaCategorias(_args?: Args<'loja_categorias'>): Promise<Retorno<'loja_categorias'>> {
+  return CATEGORIAS_EXEMPLO.map((c) => ({ ...c }))
 }

@@ -8,8 +8,13 @@
       await prepararLoja(page, { sigla: 'pnz' })  // e a PNZ como loja escolhida (/loja vai direto para ela)
       await page.goto('/loja/pnz/ajuda/trocas')
     })
+
+  Também responde loja_lojas e loja_categorias sem ir ao banco (para quando dados.ts passar do stub para
+  src/lib/rpc). O localStorage é regravado a cada carregamento de página.
 */
 import type { Page } from '@playwright/test'
+import { simularRpc } from '@testes/e2e/utilitarios/teste'
+import { CATEGORIAS_EXEMPLO, LOJAS_EXEMPLO } from './stub-rpc'
 
 export async function prepararLoja(page: Page, opcoes: { idade?: boolean; sigla?: 'pnz' | 'lem' } = {}) {
   const { idade = true, sigla } = opcoes
@@ -20,4 +25,6 @@ export async function prepararLoja(page: Page, opcoes: { idade?: boolean; sigla?
     },
     [idade, sigla ?? null] as const,
   )
+  await simularRpc(page, 'loja_lojas', LOJAS_EXEMPLO)
+  await simularRpc(page, 'loja_categorias', CATEGORIAS_EXEMPLO)
 }

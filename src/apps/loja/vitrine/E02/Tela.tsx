@@ -78,8 +78,7 @@ export default function EscolhaDaLoja() {
       <CenaStickers quadro={cena.quadro} stickers={cena.stickers} />
       <div className="relative z-10 mx-auto grid max-w-[824px] justify-items-center text-center">
         <img src={logoBranco} alt="Smoke House Tabacaria" className="w-[130px] tablet:w-[160px] computador:w-[170px]" />
-        {/* promover: tamanho "capa" no TituloPincel (34/50/52 aqui); até lá, o tamanho vai com ! */}
-        <TituloPincel como="h1" claro className="mt-4 text-[34px]! tablet:mt-8 tablet:text-[50px]! computador:text-[52px]!">
+        <TituloPincel como="h1" tamanho="pagina" claro className="mt-4 tablet:mt-8">
           <span id="e02-titulo">
             Escolha a sua <em>loja</em>
           </span>

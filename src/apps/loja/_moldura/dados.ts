@@ -1,12 +1,15 @@
 /*
   Dados públicos da loja no formato das telas: lojas (E02, topo, rodapé) e categorias (topo, E07).
-  Lê public.loja_lojas() e public.loja_categorias() (hoje pelo stub-rpc.ts) e completa o que o banco
-  ainda não devolve. Pedido ao pdv-banco (via orquestrador): acrescentar em loja_lojas() a nota e as
-  avaliações do Google, a descrição curta da vitrine, o link do mapa e o CNPJ (loja_config / lojas),
-  para tirar o COMPLEMENTO abaixo daqui.
+  Lê lojaLojas() e lojaCategorias() (src/lib/rpc/loja.ts; hoje pelo stub-rpc.ts, com a mesma assinatura)
+  e completa o que o banco ainda não devolve. Pedido ao pdv-banco (via orquestrador): acrescentar em
+  loja_lojas() a nota e as avaliações do Google, a descrição curta da vitrine, o link do mapa e o CNPJ
+  (público: a loja virtual tem de mostrar o CNPJ, Decreto 7.962/2013), para tirar o COMPLEMENTO daqui.
 */
+import type { Retorno } from '@/lib/rpc/_base'
 import { slugDe } from './slug'
-import { lojaCategorias, lojaLojas, type LinhaLojaLojas } from './stub-rpc'
+import { lojaCategorias, lojaLojas } from './stub-rpc'
+
+type LinhaLojaLojas = Retorno<'loja_lojas'>[number]
 
 export type Sigla = 'pnz' | 'lem'
 
@@ -52,6 +55,8 @@ export interface LojaPublica {
   descontoPixPct: number
   /** Leve 3, pague 2 em sedas ligado na loja. */
   promo3por2: boolean
+  /** Dados da loja ainda não confirmados pelo cliente (endereço, horário, bairros). */
+  provisorio: boolean
 }
 
 export interface CategoriaVitrine {
@@ -129,6 +134,7 @@ export function paraLojaPublica(l: LinhaLojaLojas): LojaPublica | null {
     prazoEntrega: l.eta || 'a combinar com a loja',
     descontoPixPct: Number(l.desconto_pix_pct) || 0,
     promo3por2: !!l.promo_3por2,
+    provisorio: !!l.provisorio,
     ...extra,
   }
 }
@@ -142,7 +148,7 @@ export async function vitrineLojas(): Promise<LojaPublica[]> {
 
 /** Categorias visíveis no site da loja, na ordem do banco. */
 export async function vitrineCategorias(sigla: Sigla): Promise<CategoriaVitrine[]> {
-  const linhas = await lojaCategorias(sigla.toUpperCase())
+  const linhas = await lojaCategorias({ p_loja: sigla.toUpperCase() })
   return linhas
     .map((c) => ({ id: c.id, nome: c.nome, slug: slugDe(c.nome), ordem: c.ordem, quantidade: Number(c.produtos) }))
     .sort((a, b) => a.ordem - b.ordem)
