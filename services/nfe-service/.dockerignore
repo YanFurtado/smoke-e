@@ -1,0 +1,12 @@
+vendor
+.phpunit.cache
+.env
+*.pfx
+*.p12
+*.pem
+*.key
+*.senha
+*.csc
+segredos
+docs
+scripts

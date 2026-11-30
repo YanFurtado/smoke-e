@@ -1,0 +1,51 @@
+# EXEMPLO. Não é aplicado por nenhum script; serve de referência para criar o serviço no Easypanel
+# da VPS quando o pdv-orquestrador liberar (homologação primeiro).
+#
+# - Sem "ports": o serviço só existe na rede interna do Docker. A Edge Function chama
+#   http://nfe-service:8100 (NFE_SERVICE_URL nos segredos das functions).
+# - Raiz somente leitura e /tmp em tmpfs: a sped-common grava o PEM do certificado em /tmp durante
+#   a chamada SOAP; em memória ele some quando o contêiner para.
+services:
+  nfe-service:
+    build: .
+    image: smokehouse/nfe-service:homologacao
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    environment:
+      NFE_TRANSMISSAO: homologacao
+      NFE_SERVICE_TOKEN_FILE: /run/secrets/nfe_token
+      NFE_CERT_CHAVE_FILE: /run/secrets/nfe_cert_chave
+      NFE_RESP_TEC_CNPJ: ${NFE_RESP_TEC_CNPJ}
+      NFE_RESP_TEC_CONTATO: ${NFE_RESP_TEC_CONTATO}
+      NFE_RESP_TEC_EMAIL: ${NFE_RESP_TEC_EMAIL}
+      NFE_RESP_TEC_FONE: ${NFE_RESP_TEC_FONE}
+      TZ: America/Recife
+    secrets:
+      - nfe_token
+      - nfe_cert_chave
+    networks:
+      - interna
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # A partir de 2027 (ou já, para gabarito dos testes): calculadora da Receita, versão fixa,
+  # também só na rede interna. Java 25; o banco SQLite é gerado no build (flyway). Ver docs/ibs-cbs.md.
+  # calculadora-rtc:
+  #   image: smokehouse/calculadora-rtc-regime-regular:1.7.3
+  #   environment:
+  #     SPRING_PROFILES_ACTIVE: offline
+  #   networks: [interna]
+
+secrets:
+  nfe_token:
+    file: ./segredos/nfe_token
+  nfe_cert_chave:
+    file: ./segredos/nfe_cert_chave
+
+networks:
+  interna:
+    internal: true

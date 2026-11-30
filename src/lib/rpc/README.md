@@ -114,7 +114,7 @@ canal.subscribe(async (s) => { if (s === 'SUBSCRIBED') await canal.track({ termi
 | `loja.pedidos` | Pedidos do site | supervisor | Administrador, Gerente, Supervisor de caixa |
 | `loja.equipe` | Colaboradores, metas e comissões | administrador | Administrador, Gerente |
 
-## RPCs (139: 133 prontas)
+## RPCs (140: 134 prontas)
 
 Não implementadas (assinatura final, o banco responde `nao_implementado`): `cancelar_nfce`, `colaborador_venda_balcao`, `definir_senha_usuario`, `fazer_backup`, `inutilizar_numeracao`.
 
@@ -208,7 +208,7 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `loja_categorias` | `lojaCategorias` | loja | E03, E04, E07 | pronta | público (anon) | Público (anon): categorias visíveis no site com a contagem de produtos. |
 | `loja_colaborador_link` | `lojaColaboradorLink` | loja | E15, E09 | pronta | público (anon) | Público (anon): resolve o link do colaborador (#pnz-vendedor-carla) para o nome a mostrar. |
 | `loja_criar_pedido` | `lojaCriarPedido` | loja | E08, E09, E10, E11, E12, E15 | pronta | público (anon) | Público (anon): registra o pedido como venda aberta com reserva da Frente (P6). Valida 18+, WhatsApp, bairro, estoque; calcula 3 por 2, 5% no Pix e taxa no servidor; sem boleto (P7). Colaborador do link pelo slug ou login (validado de novo aqui). Devolve código e a mensagem do WhatsApp. |
-| `loja_lojas` | `lojaLojas` | loja | E02, E03, E10, E13, E15 | pronta | público (anon) | Público (anon): sigla, nome, cidade/UF, endereço, WhatsApp, horários, prazo, aberta agora (hora do servidor), desconto Pix, 3 por 2, bairros com taxa e se os dados ainda são provisórios. Sem CNPJ, IE ou CSC. |
+| `loja_lojas` | `lojaLojas` | loja | E02, E03, E10, E13, E15 | pronta | público (anon) | Público (anon): sigla, nome, nome fantasia, razão social e CNPJ (nulos = "a informar"; Decreto 7.962/2013), cidade/UF, endereço, WhatsApp, descrição, mapa, nota e avaliações do Google, horários, prazo, aberta agora, Pix, 3 por 2, bairros com taxa e se os dados ainda são provisórios. Sem IE e CSC. |
 | `meus_chamados` | `meusChamados` | retaguarda | H20, H01 | pronta | logado | Cada usuário vê só os chamados dele (abertos e em andamento, ou concluídos no período). |
 | `minha_sessao` | `minhaSessao` | acesso | todas | pronta | logado | Usuário logado, perfil, lojas visíveis (com cidade e UF), terminal fixo e permissões efetivas. |
 | `nfce_atualizar` | `nfceAtualizar` | fiscal | servico-fiscal | pronta | só serviço | Só service_role: grava o retorno da SEFAZ (autorizada, contingência, rejeitada…). |
@@ -238,6 +238,7 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `salvar_config_fiscal` | `salvarConfigFiscal` | fiscal | H25 | pronta | logado | Ambiente (1 produção, 2 homologação), CSC e id, opção IBS/CBS (dentro_das, por_fora). O certificado A1 vai pelo serviço fiscal. |
 | `salvar_configuracoes` | `salvarConfiguracoes` | retaguarda | H18, D11 | pronta | logado | Grava as regras da loja (só os campos enviados). Limites: vencimento 1-120, parcelas 1-3, multa até 2%, juros até 10%. |
 | `salvar_conta_pagar` | `salvarContaPagar` | financeiro | O03, H23 | pronta | logado | Nova conta a pagar ou edição (descrição, categoria, fornecedor, documento, valor, vencimento). |
+| `salvar_dados_publicos_loja` | `salvarDadosPublicosLoja` | loja | H18, O08 | pronta | logado | Descrição curta, link do mapa, nota e avaliações do Google. CNPJ e razão social ficam em salvar_empresa. |
 | `salvar_empresa` | `salvarEmpresa` | retaguarda | H18 | pronta | logado | Razão social, fantasia, CNPJ (dígitos conferidos), IE, regime, IBPT e endereço da loja. |
 | `salvar_evento_agenda` | `salvarEventoAgenda` | loja | O07 | pronta | logado | Novo compromisso ou edição: titulo, tipo, data, hora, loja (PNZ, LEM, ALL), responsável. |
 | `salvar_forma_pagamento` | `salvarFormaPagamento` | financeiro | H17 | pronta | logado | Tipo (credito, debito, pix, dinheiro, vale, outro), nome no caixa, maquininha ou conta (obrigatória em crédito/débito/PIX), taxa 0-30%, recebe em, troco, parcelamento, ativa. Nome + conta sem repetir. PRAZO e Crédito do cliente só ligam/desligam. |

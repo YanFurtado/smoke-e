@@ -33,6 +33,21 @@ const CP1252_ESPECIAIS: Record<number, number> = {
 // Parecidos que a cp1252 não tem.
 const TROCAS: Record<number, number> = { 0x2212: 0x2d, 0x2010: 0x2d, 0x2011: 0x2d, 0x00a0: 0x20, 0x202f: 0x20, 0x2009: 0x20 }
 
+// Sinais que a cp1252 não tem e viram dois caracteres no PDF (a medida usa o mesmo texto trocado).
+const SUBSTITUICOES: Array<[RegExp, string]> = [
+  [/\u2192/g, '->'],
+  [/\u2190/g, '<-'],
+  [/\u2264/g, '<='],
+  [/\u2265/g, '>='],
+]
+
+/** Texto como o PDF escreve (NFC e sinais sem equivalente na cp1252 trocados). */
+export function textoParaPdf(texto: string): string {
+  let t = texto.normalize('NFC')
+  for (const [re, por] of SUBSTITUICOES) t = t.replace(re, por)
+  return t
+}
+
 /** Byte da cp1252 para um código Unicode; '?' (0x3f) quando não existe. */
 export function byteCp1252(codigo: number): number {
   if (TROCAS[codigo] !== undefined) return TROCAS[codigo]
@@ -43,7 +58,7 @@ export function byteCp1252(codigo: number): number {
 /** Bytes da cp1252 que o PDF escreve para o texto (NFC; o que a cp1252 não tem vira '?'). */
 export function bytesCp1252(texto: string): number[] {
   const r: number[] = []
-  for (const ch of texto.normalize('NFC')) {
+  for (const ch of textoParaPdf(texto)) {
     const cp = ch.codePointAt(0) ?? 0x3f
     r.push(cp === 0x09 || cp === 0x0a || cp === 0x0d ? 0x20 : byteCp1252(cp))
   }
@@ -53,7 +68,7 @@ export function bytesCp1252(texto: string): number[] {
 /** Largura no PDF (Helvetica ou Courier), em pontos. */
 export function larguraPdf(texto: string, fonte: Fonte): number {
   let u = 0
-  for (const ch of texto.normalize('NFC')) {
+  for (const ch of textoParaPdf(texto)) {
     if (fonte.familia === 'mono') {
       u += COURIER
       continue
