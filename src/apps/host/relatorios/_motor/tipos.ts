@@ -28,6 +28,8 @@ export interface ColunaDef {
   total?: 'soma' | 'contagem' | 'nenhum'
   /** Só em 'percentual': participação da linha na soma de outra coluna. O total mostra 100,0%. */
   participacaoDe?: string
+  /** Só em 'percentual': razão entre duas colunas (ex.: margem = lucro ÷ venda). No total, soma ÷ soma. */
+  razaoDe?: { numerador: string; denominador: string }
   /** Casas decimais de 'quantidade' (padrão 0) e de 'percentual' (padrão 1). */
   casas?: number
   /** Em 'data' e 'dataHora': esconde o ano quando o período filtrado inteiro está num ano só. */
@@ -70,6 +72,8 @@ export interface SecaoDef {
   resumo?: ResumoDef[]
   /** Texto quando a seção não tem linhas. */
   vazio?: string
+  /** Sem linhas, a seção nem aparece (ex.: Divergências no fechamento). */
+  ocultarSeVazia?: boolean
   /** Como a linha aparece no celular: colunas à esquerda (juntas) e a coluna de valor à direita. */
   celular?: { esquerda: string[]; direita?: string; separador?: string }
 }
@@ -85,6 +89,8 @@ export interface DefinicaoRelatorio {
   titulo: string
   categoria: string
   filtros: FiltrosAceitos
+  /** Permissão para ver este relatório, além de `relatorios.ver` (chave do catálogo do banco). */
+  permissao?: string
   orientacao?: 'retrato' | 'paisagem'
   secoes: SecaoDef[]
 }
