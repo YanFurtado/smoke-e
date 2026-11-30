@@ -184,18 +184,19 @@ export default function TelaUsuarios() {
 
   // ---------- Permissões por perfil ----------
 
-  function marcarPerfil(perfilId: string, chave: string, ligada: boolean) {
+  // Estáveis (useCallback) para a grade memorizada não redesenhar 62 × 5 marcações a cada mudança da tela.
+  const marcarPerfil = useCallback((perfilId: string, chave: string, ligada: boolean) => {
     setRascPerfis((r) => {
       const atual = r[perfilId] ?? { chaves: [], limite: '0' }
       const chaves = ligada ? [...new Set([...atual.chaves, chave])] : atual.chaves.filter((c) => c !== chave)
       return { ...r, [perfilId]: { ...atual, chaves } }
     })
-  }
+  }, [])
 
-  function mudarLimite(perfilId: string, valor: string) {
+  const mudarLimite = useCallback((perfilId: string, valor: string) => {
     setRascPerfis((r) => ({ ...r, [perfilId]: { ...(r[perfilId] ?? { chaves: [] }), limite: valor } }))
     setErrosLimite((e) => ({ ...e, [perfilId]: undefined }))
-  }
+  }, [])
 
   async function salvarPerfis() {
     if (!dados || salvando) return

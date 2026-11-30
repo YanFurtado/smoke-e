@@ -1,6 +1,6 @@
 // Permissões por perfil: limite de desconto e funções liberadas de cada perfil.
 // Tablet e computador: uma grade com os cinco perfis lado a lado. Celular: escolhe o perfil e liga/desliga.
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Campo, Chave, cx, Filtros, Marcacao, useTamanho } from '@/ui'
 import { agruparPorArea, textoLimite } from './regras'
 import type { DadosH19, PerfilH19 } from './tipos'
@@ -34,10 +34,10 @@ function useAreas(dados: DadosH19) {
   return { visiveis, filtros }
 }
 
-export function PermissoesPerfil(props: PermissoesPerfilProps) {
+export const PermissoesPerfil = memo(function PermissoesPerfil(props: PermissoesPerfilProps) {
   const tamanho = useTamanho()
   return tamanho === 'celular' ? <PerfilCelular {...props} /> : <PerfilGrade {...props} />
-}
+})
 
 function PerfilGrade({ dados, rascunho, errosLimite, aoMarcar, aoMudarLimite }: PermissoesPerfilProps) {
   const { visiveis, filtros } = useAreas(dados)
