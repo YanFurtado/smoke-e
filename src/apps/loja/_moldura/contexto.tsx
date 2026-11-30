@@ -2,7 +2,7 @@
   Contexto da loja: o que todas as telas da vitrine (E01–E15) compartilham.
   - confirmação de 18+ e loja escolhida (localStorage)
   - loja da URL (/loja/<sigla>/...) com os dados públicos dela e as categorias do site
-  - colaborador do link de venda (?colaborador=carla, ou o link antigo #pnz-vendedor-carla)
+  - colaborador do link de venda (atribuição da E15; o link antigo #pnz-vendedor-carla vai para a E15)
   - carrinho de cada loja, painel aberto (busca, categorias, carrinho) e o aviso rápido (toast)
 
   Uso numa tela: const { loja, carrinho, avisar } = useLoja()   (ou useLojaAtual() quando a loja é certa)
@@ -10,12 +10,14 @@
 */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { apagar, CHAVES, gravarJson, lerJson } from './armazenamento'
-import { caminhoLoja, lerHashAntigo, normalizarSlug, siglaDoCaminho } from './caminhos'
+import { limparAtribuicao, useColaboradorDoLink, type Atribuicao } from '../vitrine/E15'
+import { CHAVES, gravarJson, lerJson } from './armazenamento'
+import { destinoDoHashAntigo, lerHashAntigo, siglaDoCaminho } from './caminhos'
+import { ehSigla, vitrineCategorias, vitrineLojas, type CategoriaVitrine, type LojaPublica, type Sigla } from './dados'
 import type { IdPainel } from './paineis'
-import { ehSigla, vitrineCategorias, vitrineLojas, type CategoriaVitrine, type LojaPublica, type Sigla } from './stub-rpc'
 
-export type { CategoriaVitrine, LojaPublica, Sigla } from './stub-rpc'
+export type { CategoriaVitrine, HorarioLoja, LojaPublica, Sigla } from './dados'
+export type { Atribuicao } from '../vitrine/E15'
 
 /* O "/" do roteador redireciona para /loja e perde o hash. Os links do protótipo (index.html#pnz-vendedor-carla)
    chegam assim, então guardamos o hash com que a página abriu e lemos uma vez só. */
@@ -24,14 +26,6 @@ function consumirHashDeEntrada(): string {
   const h = hashDeEntrada
   hashDeEntrada = ''
   return h
-}
-
-export interface ColaboradorDoLink {
-  /** Como veio na URL, normalizado: 'carla'. O nome de verdade vem do banco (E15). */
-  slug: string
-  /** Loja do link. Trocar para outra loja esquece o colaborador. */
-  sigla: Sigla
-  recebidoEm: string
 }
 
 export interface ItemCarrinho {
@@ -80,7 +74,8 @@ export interface ContextoLoja {
   /** Categorias visíveis no site da loja atual, na ordem do banco. */
   categorias: CategoriaVitrine[]
 
-  colaborador: ColaboradorDoLink | null
+  /** Atribuição do link do colaborador (E15) que vale na loja da URL: { id, nome, sigla, em }. */
+  colaborador: Atribuicao | null
   esquecerColaborador: () => void
 
   carrinho: Carrinho
@@ -119,11 +114,6 @@ function itemValido(x: unknown): x is ItemCarrinho {
 function lerCarrinho(sigla: Sigla): ItemCarrinho[] {
   const salvo = lerJson<unknown>(CHAVES.carrinho(sigla))
   return Array.isArray(salvo) ? salvo.filter(itemValido) : []
-}
-
-function lerColaborador(): ColaboradorDoLink | null {
-  const c = lerJson<ColaboradorDoLink>(CHAVES.colaborador, 'sessao')
-  return c && ehSigla(c.sigla) && normalizarSlug(c.slug) ? c : null
 }
 
 export function ProvedorLoja({ children }: { children: ReactNode }) {
@@ -171,58 +161,25 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
     if (sigla && loja && sigla !== siglaSalva) salvarSigla(sigla)
   }, [sigla, loja, siglaSalva, salvarSigla])
 
-  // colaborador do link
-  const [colaborador, setColaborador] = useState<ColaboradorDoLink | null>(lerColaborador)
-  const guardarColaborador = useCallback((slug: string, s: Sigla) => {
-    setColaborador((atual) => {
-      if (atual && atual.slug === slug && atual.sigla === s) return atual
-      const novo = { slug, sigla: s, recebidoEm: new Date().toISOString() }
-      gravarJson(CHAVES.colaborador, novo, 'sessao')
-      return novo
-    })
-  }, [])
-  const esquecerColaborador = useCallback(() => {
-    apagar(CHAVES.colaborador, 'sessao')
-    setColaborador(null)
-  }, [])
+  // colaborador do link: quem guarda é a E15 (/loja/<sigla>/v/<colaborador>); aqui só se lê para a loja da URL
+  const colaborador = useColaboradorDoLink(sigla ?? undefined)
+  const esquecerColaborador = useCallback(() => limparAtribuicao(), [])
 
+  // links do protótipo (index.html#pnz-vendedor-carla) vão para o endereço novo
   const hashLido = useRef(false)
   useEffect(() => {
     const entrada = hashLido.current ? '' : consumirHashDeEntrada()
     hashLido.current = true
     const antigo = lerHashAntigo(local.hash || entrada)
-    if (antigo) {
-      if (antigo.tipo === 'area') {
-        navegar(antigo.para, { replace: true })
-      } else {
-        if (antigo.colaborador) guardarColaborador(antigo.colaborador, antigo.sigla)
-        navegar(antigo.colaborador ? caminhoLoja.linkColaborador(antigo.sigla, antigo.colaborador) : caminhoLoja.inicio(antigo.sigla), {
-          replace: true,
-        })
-      }
-      return
-    }
-    const slug = normalizarSlug(new URLSearchParams(local.search).get('colaborador'))
-    if (slug && sigla) {
-      guardarColaborador(slug, sigla)
-    } else if (sigla) {
-      // abrir outra loja esquece o colaborador da loja anterior (como no protótipo)
-      setColaborador((atual) => {
-        if (!atual || atual.sigla === sigla) return atual
-        apagar(CHAVES.colaborador, 'sessao')
-        return null
-      })
-    }
-  }, [local.pathname, local.search, local.hash, sigla, navegar, guardarColaborador])
+    if (antigo) navegar(destinoDoHashAntigo(antigo), { replace: true })
+  }, [local.hash, navegar])
 
   const escolherLoja = useCallback(
     (s: Sigla) => {
       salvarSigla(s)
-      const manter = colaborador && colaborador.sigla === s
-      if (colaborador && !manter) esquecerColaborador()
-      navegar(caminhoLoja.inicio(s))
+      navegar(`/loja/${s}`)
     },
-    [colaborador, esquecerColaborador, navegar, salvarSigla],
+    [navegar, salvarSigla],
   )
 
   // categorias da loja atual

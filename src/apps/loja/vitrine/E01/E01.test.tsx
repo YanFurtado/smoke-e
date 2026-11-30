@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '../../_moldura/armazenamento'
+import { CHAVE_ATRIBUICAO } from '../E15'
 
 beforeEach(() => {
   localStorage.clear()
@@ -11,7 +12,7 @@ beforeEach(() => {
 const pergunta = () => screen.findByRole('heading', { name: /Você tem 18 anos ou mais\?/i })
 
 describe('E01 · Confirmação de idade', () => {
-  test.each(['/loja', '/loja/pnz', '/loja/lem/categoria/sedas', '/loja/pnz?colaborador=carla'])(
+  test.each(['/loja', '/loja/pnz', '/loja/lem/categoria/sedas', '/loja/pnz/ajuda/trocas'])(
     'E01 · sem 18+ confirmado, %s mostra a pergunta e não muda a URL',
     async (url) => {
       const { rotaAtual } = renderApp(url)
@@ -28,12 +29,20 @@ describe('E01 · Confirmação de idade', () => {
     expect(JSON.parse(localStorage.getItem(CHAVES.idade)!).confirmadaEm).toBeTruthy()
   })
 
-  test('E01 · depois do Sim, o link pedido abre (loja e colaborador continuam valendo)', async () => {
-    const { rotaAtual } = renderApp('/loja/pnz/qualquer?colaborador=carla')
+  test('E01 · depois do Sim, o endereço pedido abre na loja dele', async () => {
+    const { rotaAtual } = renderApp('/loja/pnz/qualquer?x=1')
     fireEvent.click(await screen.findByRole('button', { name: 'Sim, tenho 18+' }))
     expect(await screen.findByRole('banner')).toBeInTheDocument()
-    expect(rotaAtual()).toBe('/loja/pnz/qualquer?colaborador=carla')
-    expect(JSON.parse(sessionStorage.getItem(CHAVES.colaborador)!)).toMatchObject({ slug: 'carla', sigla: 'pnz' })
+    expect(rotaAtual()).toBe('/loja/pnz/qualquer?x=1')
+  })
+
+  test('E01 · link do colaborador sem 18+: grava a atribuição, pede a idade e depois mostra a faixa', async () => {
+    const { rotaAtual } = renderApp('/loja/pnz/v/carla')
+    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz'))
+    expect(await pergunta()).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(CHAVE_ATRIBUICAO)!)).toMatchObject({ nome: 'Carla', sigla: 'pnz' })
+    fireEvent.click(screen.getByRole('button', { name: 'Sim, tenho 18+' }))
+    expect(await screen.findByRole('region', { name: 'Atendimento: Carla' })).toBeInTheDocument()
   })
 
   test('E01 · "Não" avisa que o acesso não é permitido e não libera a loja', async () => {

@@ -1,143 +1,78 @@
 /*
-  Stub tipado das leituras públicas da vitrine (ECO-01, faixa 0900 do pdv-banco).
-
-  O site é público (anon) e o anon não lê tabela nenhuma (0001_base: grants). As duas leituras abaixo
-  precisam virar RPCs 'publico' no banco. Pedido ao pdv-banco (via orquestrador):
-
-    public.vitrine_lojas()
-      returns table (sigla text, codigo text, cidade text, uf text, nome text, endereco text,
-                     endereco_curto text, whatsapp text, horario jsonb, nota_google numeric,
-                     avaliacoes_google integer, prazo_entrega text, descricao text, mapa_url text, cnpj text)
-      -- só lojas ativas que vendem no site; horario = {"semana":[8,23],"domingo":[10,22]} (24 = meia-noite)
-      -- faltam colunas em public.lojas (ou uma tabela lojas_site): horário, nota e avaliações do Google,
-      -- prazo de entrega, descrição curta da vitrine e link do mapa
-
-    public.vitrine_categorias(p_loja text)   -- p_loja = sigla ('pnz' | 'lem')
-      returns table (id uuid, nome text, slug text, ordem smallint, quantidade integer)
-      -- categorias ativas com visivel_site, na ordem; quantidade = produtos ativos visíveis no site
-
-  Dados copiados de smokehouse-ecommerce/src/app.js (STORES e CATS, conferidos no Google Maps em 06/11/2026).
-  Na junção, o orquestrador troca este arquivo pelos wrappers de src/lib/rpc/ com a mesma assinatura.
+  Stub das RPCs públicas da loja que a moldura lê (ECO-01, 0900_loja.sql do pdv-banco, já no banco):
+    public.loja_lojas()                  lojas com endereço, WhatsApp, horários, prazo, aberta agora, Pix e 3 por 2
+    public.loja_categorias(p_loja text)  categorias visíveis no site com a contagem de produtos
+  Mesmas assinaturas e tipos de src/lib/supabase/tipos.ts. Os wrappers tipados de src/lib/rpc/ ainda não
+  existem; na junção, o orquestrador troca este arquivo por eles (dados.ts não muda).
+  Valores: os mesmos do banco (0100_empresa_acesso.sql e 0900_loja.sql) e as categorias do site de hoje.
 */
+import type { Database } from '@/lib/supabase/tipos'
 
-export type Sigla = 'pnz' | 'lem'
+type Funcoes = Database['public']['Functions']
+export type LinhaLojaLojas = Funcoes['loja_lojas']['Returns'][number]
+export type LinhaLojaCategorias = Funcoes['loja_categorias']['Returns'][number]
 
-/** Ordem das lojas na escolha (E02), como no protótipo. */
-export const SIGLAS: readonly Sigla[] = ['lem', 'pnz']
-
-export function ehSigla(valor: unknown): valor is Sigla {
-  return valor === 'pnz' || valor === 'lem'
-}
-
-/** Horas inteiras do horário de funcionamento. 24 = meia-noite (fecha às 00h). */
-export interface HorarioLoja {
-  semana: [number, number]
-  domingo: [number, number]
-}
-
-export interface LojaPublica {
-  sigla: Sigla
-  /** Sigla em maiúsculas, como sai na tela: 'PNZ'. */
-  codigo: string
-  cidade: string
-  uf: string
-  /** 'Petrolina · PE' */
-  nome: string
-  /** Endereço completo (rodapé, páginas). */
-  endereco: string
-  /** Endereço curto do cartão da E02. */
-  enderecoCurto: string
-  /** Só dígitos, com 55 e DDD: '5587988257595'. */
-  whatsapp: string
-  whatsappRotulo: string
-  horario: HorarioLoja
-  /** Nota do Google já formatada: '4,6'. */
-  nota: string
-  notaValor: number
-  avaliacoes: number
-  prazoEntrega: string
-  /** Uma linha sobre a loja, no cartão da E02. */
-  descricao: string
-  mapa: string
-  cnpj: string | null
-}
-
-export interface CategoriaVitrine {
-  id: string
-  nome: string
-  /** Pedaço da URL: /loja/<sigla>/categoria/<slug> */
-  slug: string
-  ordem: number
-  /** Produtos visíveis no site (E07 mostra "13 produtos"). */
-  quantidade: number
-}
-
-const LOJAS: Record<Sigla, LojaPublica> = {
-  pnz: {
-    sigla: 'pnz',
-    codigo: 'PNZ',
-    cidade: 'Petrolina',
-    uf: 'PE',
-    nome: 'Petrolina · PE',
-    endereco: 'R. Joaquim Nabuco, 78 · Centro · Petrolina-PE · 56302-140',
-    enderecoCurto: 'R. Joaquim Nabuco, 78 · Centro',
-    whatsapp: '5587988257595',
-    whatsappRotulo: '(87) 98825-7595',
-    horario: { semana: [8, 23], domingo: [10, 22] },
-    nota: '4,6',
-    notaValor: 4.6,
-    avaliacoes: 88,
-    prazoEntrega: '20 a 60 min',
-    descricao: '13 anos no Centro · entrega em 20 a 60 min',
-    mapa: 'https://www.google.com/maps/search/?api=1&query=Tabacaria%20Smoke%20House&query_place_id=ChIJywkeWURwcwcRpd-Y7FuCcsg',
-    cnpj: null,
-  },
-  lem: {
-    sigla: 'lem',
+const LOJAS: LinhaLojaLojas[] = [
+  {
     codigo: 'LEM',
+    nome: 'Smoke House LEM',
     cidade: 'Luís Eduardo Magalhães',
     uf: 'BA',
-    nome: 'Luís Eduardo Magalhães · BA',
-    endereco:
-      "Av. Juscelino Kubitschek, 2063 · Lot. Mimoso D'Oeste I · Luís Eduardo Magalhães-BA · 47850-013 · ao lado da Clínica Minotto",
-    enderecoCurto: 'Av. Juscelino Kubitschek, 2063',
+    endereco: 'Av. Juscelino Kubitschek',
+    numero: '2063',
+    bairro: "Lot. Mimoso D'Oeste I",
+    cep: '47850013',
+    telefone: '77999879210',
     whatsapp: '5577999879210',
-    whatsappRotulo: '(77) 99987-9210',
-    horario: { semana: [8, 24], domingo: [10, 22] },
-    nota: '5,0',
-    notaValor: 5,
-    avaliacoes: 58,
-    prazoEntrega: 'no mesmo dia',
-    descricao: 'Tabacaria, vinhos e Tattoo Supply · retirada na loja',
-    mapa: 'https://www.google.com/maps/search/?api=1&query=Tabacaria%20Smoke%20House%20Lem&query_place_id=ChIJvbZQ37l3SpMRnX-nYZvazKI',
-    cnpj: null,
+    horarios: { semana: [8, 24], domingo: [10, 22] },
+    eta: 'no mesmo dia',
+    aberta_agora: true,
+    desconto_pix_pct: 5,
+    promo_3por2: true,
   },
-}
-
-// CATS de app.js; quantidade = produtos de P em cada categoria (iguais nas duas lojas no protótipo)
-const CATEGORIAS: Array<[string, string, number]> = [
-  ['Sedas', 'sedas', 13],
-  ['Piteiras', 'piteiras', 2],
-  ['Isqueiros', 'isqueiros', 3],
-  ['Acessórios', 'acessorios', 4],
-  ['Tattoo Supply', 'tattoo-supply', 4],
-  ['Vinhos', 'vinhos', 2],
-  ['Presentes', 'presentes', 2],
-  ['Atacado', 'atacado', 4],
+  {
+    codigo: 'PNZ',
+    nome: 'Smoke House PNZ',
+    cidade: 'Petrolina',
+    uf: 'PE',
+    endereco: 'R. Joaquim Nabuco',
+    numero: '78',
+    bairro: 'Centro',
+    cep: '56302140',
+    telefone: '87988257595',
+    whatsapp: '5587988257595',
+    horarios: { semana: [8, 23], domingo: [10, 22] },
+    eta: '20 a 60 min',
+    aberta_agora: true,
+    desconto_pix_pct: 5,
+    promo_3por2: true,
+  },
 ]
 
-/** Stub de public.vitrine_lojas(). */
-export async function vitrineLojas(): Promise<LojaPublica[]> {
-  return SIGLAS.map((s) => LOJAS[s])
+// CATS de smokehouse-ecommerce/src/app.js e a contagem de produtos de lá
+const CATEGORIAS: Array<[string, number]> = [
+  ['Sedas', 13],
+  ['Piteiras', 2],
+  ['Isqueiros', 3],
+  ['Acessórios', 4],
+  ['Tattoo Supply', 4],
+  ['Vinhos', 2],
+  ['Presentes', 2],
+  ['Atacado', 4],
+]
+
+/** Stub de public.loja_lojas(). */
+export async function lojaLojas(): Promise<LinhaLojaLojas[]> {
+  return LOJAS.map((l) => ({ ...l }))
 }
 
-/** Stub de public.vitrine_categorias(p_loja). */
-export async function vitrineCategorias(sigla: Sigla): Promise<CategoriaVitrine[]> {
-  return CATEGORIAS.map(([nome, slug, quantidade], i) => ({
-    id: `${sigla}-${slug}`,
+/** Stub de public.loja_categorias(p_loja). */
+export async function lojaCategorias(p_loja?: string): Promise<LinhaLojaCategorias[]> {
+  const prefixo = (p_loja ?? 'x').toLowerCase()
+  return CATEGORIAS.map(([nome, produtos], i) => ({
+    id: `00000000-0000-4000-8000-${prefixo === 'pnz' ? '1' : '2'}${String(i + 1).padStart(11, '0')}`,
     nome,
-    slug,
     ordem: i + 1,
-    quantidade,
+    produtos,
   }))
 }

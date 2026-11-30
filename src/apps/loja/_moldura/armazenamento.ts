@@ -6,15 +6,13 @@
     smokehouse.loja.idade             confirmação de 18+  { confirmadaEm: ISO }
     smokehouse.loja.sigla             última loja escolhida  'pnz' | 'lem'
     smokehouse.loja.carrinho.<sigla>  itens do carrinho de cada loja
-  sessionStorage (só a aba atual, como o link do protótipo):
-    smokehouse.loja.colaborador       colaborador do link  { slug, sigla, recebidoEm }
+  O colaborador do link é guardado pela E15 (loja.colaborador, ver vitrine/E15/atribuicao.ts).
 */
 
 export const CHAVES = {
   idade: 'smokehouse.loja.idade',
   sigla: 'smokehouse.loja.sigla',
   carrinho: (sigla: string) => `smokehouse.loja.carrinho.${sigla}`,
-  colaborador: 'smokehouse.loja.colaborador',
 } as const
 
 type Onde = 'local' | 'sessao'

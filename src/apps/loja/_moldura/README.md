@@ -10,7 +10,8 @@ O tipo sai do `codigo` do `rota.tsx`:
 |---|---|
 | `E01` | Só a tela (tela cheia, preta) |
 | `E02` | Só a tela, depois do 18+ |
-| `E03` a `E15` e a página não encontrada (`LOJA-404`) | 18+ obrigatório, loja válida na URL, **topo, barra de baixo no celular, rodapé, WhatsApp e painéis** |
+| `E03` a `E14` e a página não encontrada (`LOJA-404`) | 18+ obrigatório, loja válida na URL, **topo, faixa do colaborador (E15), barra de baixo no celular, rodapé, WhatsApp e painéis** |
+| `E15` (link do colaborador) e prévias de teste (código terminando em `-previa`) | Passam direto: a E15 só confere, grava e manda para `/loja/<sigla>`, que pede a idade |
 | `C..` e `O..` (colaborador, donos) | Só o contexto (`useLoja`), sem topo e sem pedir idade |
 
 - **Sem 18+ confirmado**, a moldura mostra a E01 no lugar da tela pedida e **não muda a URL**. Depois do "Sim", a tela pedida aparece (o link do colaborador e o link de um produto continuam valendo).
@@ -31,7 +32,7 @@ Use `caminhoLoja` (`./caminhos.ts`) em vez de montar a string. Parâmetro da sig
 | Resultado da busca (E04/E06) | `':sigla/busca'` | `/loja/pnz/busca?q=seda` (o campo do topo manda para cá) |
 | E13 Páginas | `':sigla/ajuda/:pagina'` | `/loja/pnz/ajuda/trocas` (entrega, trocas, pagamento, promocoes, privacidade, termos, sobre) |
 | E14 Guias | `':sigla/guias'` | `/loja/pnz/guias` |
-| E15 Link do colaborador | (qualquer tela) | `/loja/pnz?colaborador=carla` |
+| E15 Link do colaborador | `':sigla/v/:colaborador'` | `/loja/pnz/v/carla` (o link antigo `#pnz-vendedor-carla` vem para cá) |
 | C01… | `colaborador/...` | `/loja/colaborador` (o topo e o rodapé ligam para cá) |
 | O01… | `donos/...` | `/loja/donos` (o rodapé liga para cá) |
 
@@ -53,7 +54,7 @@ const { siglaSalva, colaborador } = useLoja()           // qualquer tela da loja
 | `siglaSalva`, `escolherLoja(s)` | Última loja escolhida (localStorage `smokehouse.loja.sigla`); `escolherLoja` salva e abre `/loja/<s>` |
 | `lojas`, `lojasCarregando`, `lojasErro`, `recarregarLojas()` | As duas lojas (E02, rodapé) |
 | `categorias` | Categorias visíveis no site da loja atual (`id`, `nome`, `slug`, `quantidade`), na ordem |
-| `colaborador`, `esquecerColaborador()` | Colaborador do link (`{ slug, sigla, recebidoEm }`). Vem de `?colaborador=<slug>` ou do link antigo `#pnz-vendedor-carla`. Fica na aba (sessionStorage). Abrir outra loja esquece. O nome de verdade e a faixa "Atendimento: Carla" são da E15 |
+| `colaborador`, `esquecerColaborador()` | Atribuição do link do colaborador que vale na loja da URL (`{ id, nome, sigla, em }`). Quem grava é a E15 (`vitrine/E15/atribuicao.ts`: localStorage `loja.colaborador`, 7 dias, só na loja do link); a moldura só lê e mostra a `FaixaColaborador` da E15 abaixo do topo |
 | `carrinho` | `itens`, `quantidade`, `subtotal`, `adicionar(item, qtd)`, `alterar(id, qtd)`, `remover(id)`, `limpar()`. Um por loja (localStorage `smokehouse.loja.carrinho.<sigla>`). `preco` é o do cartão; promoção, Pix, entrega e limite de estoque são regras da E08 e do checkout |
 | `painel`, `abrirPainel(id)`, `fecharPainel()`, `alternarPainel(id)` | Painel aberto: `busca`, `categorias`, `carrinho`. Trocar de rota fecha |
 | `busca`, `definirBusca(t)` | Texto do campo de busca do topo |
@@ -65,7 +66,7 @@ Fora da moldura (teste de uma tela solta), envolva com `<ProvedorLoja>` dentro d
 renderComRoteador(<ProvedorLoja><MinhaTela /></ProvedorLoja>, { url: '/loja/pnz', caminho: '/loja/:sigla' })
 ```
 
-## Painéis por cima da vitrine (E06, E07, E08, E15)
+## Painéis por cima da vitrine (E06, E07, E08)
 
 Cada tela exporta um `painel.tsx` na própria pasta; a moldura acha por glob (nenhuma tela edita a moldura). Ver `./paineis.ts`.
 
@@ -82,13 +83,13 @@ export default painel
 | `busca` | E06 | foco ou digitação no campo do topo; "Buscar" no celular | no fim da página (posicione com `fixed` e `top: var(--loja-topo)`). No celular o topo vira só a busca (voltar, campo, limpar) |
 | `categorias` | E07 | "Todas categorias" e "Categorias" da barra de baixo | idem |
 | `carrinho` | E08 | "Carrinho" do topo e da barra de baixo | idem |
-| `colaborador` | E15 | sempre que houver colaborador do link | logo abaixo do topo, no fluxo da página |
 
 O painel recebe `fechar()` e cuida do próprio véu e do Esc (use `Sobreposicao`, `FolhaDeBaixoLoja` e `useTeclas` de `src/ui`). `--loja-topo` é a distância do alto da janela até o fim do topo fixo, em px, atualizada na rolagem. Os campos e botões do topo já têm `aria-expanded` e `aria-controls` (`loja-painel-busca`, `loja-painel-categorias`): use esses `id` no painel.
 
 ## Dados do banco (stub)
 
-`./stub-rpc.ts` tem `vitrineLojas()` e `vitrineCategorias(sigla)` com os dados de `smokehouse-ecommerce/src/app.js`. Pedido ao `pdv-banco` (ECO-01, faixa 0900): `public.vitrine_lojas()` e `public.vitrine_categorias(p_loja text)`, ambas `publico` (anon). Assinaturas no topo do arquivo. Na junção, o orquestrador troca pelos wrappers de `src/lib/rpc/`.
+- `./stub-rpc.ts`: stubs de `public.loja_lojas()` e `public.loja_categorias(p_loja)` (ECO-01, `0900_loja.sql`, já no banco), com os tipos de `src/lib/supabase/tipos.ts`. Os wrappers de `src/lib/rpc/` ainda não existem; na junção, o orquestrador troca este arquivo por eles.
+- `./dados.ts`: `vitrineLojas()` e `vitrineCategorias(sigla)` montam `LojaPublica` e `CategoriaVitrine` a partir dessas linhas. O que `loja_lojas()` ainda não devolve (nota e avaliações do Google, descrição curta, link do mapa, CNPJ) fica num complemento local até o `pdv-banco` acrescentar.
 
 ## Marca
 
@@ -99,3 +100,13 @@ O painel recebe `fechar()` e cuida do próprio véu e do Esc (use `Sobreposicao`
 ## Testes
 
 `moldura.test.tsx` (Vitest) e `moldura.e2e.ts` (Playwright, 390/1180/1440). Nome dos testes: `moldura-loja · ...`. As telas E01 e E02 têm os seus na própria pasta.
+
+**Ponta a ponta de qualquer tela da vitrine:** sem 18+ a moldura mostra a E01 no lugar da tela. Antes do `goto`:
+
+```ts
+import { prepararLoja } from '@/apps/loja/_moldura/preparar-e2e'
+test.beforeEach(async ({ page }) => { await prepararLoja(page) })            // 18+ confirmado
+// prepararLoja(page, { sigla: 'pnz' }) também deixa a PNZ como loja escolhida
+```
+
+Teste de teclado que sai do topo da página com Tab passa pelos links do topo (logo, loja, busca, conta, carrinho, categorias): use o primeiro Tab no "Pular para o conteúdo" e Enter, ou conte com mais paradas.

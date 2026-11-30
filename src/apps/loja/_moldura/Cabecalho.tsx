@@ -14,7 +14,7 @@ import { hora } from './horario'
 import { Icone } from '@/ui/Icone'
 import { logoBranco } from '@/ui/loja'
 import { listarPaineis } from './paineis'
-import type { LojaPublica } from './stub-rpc'
+import type { LojaPublica } from './dados'
 import { useTamanho, type Tamanho } from '@/ui/useTamanho'
 
 const PAINEIS = listarPaineis()

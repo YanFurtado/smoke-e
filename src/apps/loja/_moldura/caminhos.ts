@@ -3,7 +3,9 @@
   Use estas funções em vez de montar a string na tela: se um caminho mudar, muda aqui.
   Os caminhos de cada tela (rota.tsx) estão no README desta pasta.
 */
-import { ehSigla, type Sigla } from './stub-rpc'
+import { ehSigla, type Sigla } from './dados'
+
+export { slugDe } from './slug'
 
 export const caminhoLoja = {
   /** E02. Com trocar = true mostra a escolha mesmo com uma loja salva. */
@@ -18,8 +20,8 @@ export const caminhoLoja = {
   ajuda: (s: Sigla, slug: string) => `/loja/${s}/ajuda/${slug}`,
   /** E14 */
   guias: (s: Sigla) => `/loja/${s}/guias`,
-  /** Link de venda do colaborador (E15 / C06). */
-  linkColaborador: (s: Sigla, slug: string) => `/loja/${s}?colaborador=${encodeURIComponent(slug)}`,
+  /** E15: link de venda do colaborador (confere no banco, grava a atribuição e abre a vitrine). */
+  linkColaborador: (s: Sigla, slug: string) => `/loja/${s}/v/${encodeURIComponent(slug)}`,
   /** C01 em diante */
   colaborador: '/loja/colaborador',
   /** O01 em diante */
@@ -33,7 +35,7 @@ export function siglaDoCaminho(pathname: string): Sigla | null {
   return ehSigla(s) ? s : null
 }
 
-/** Nome do colaborador vindo da URL: minúsculas, sem acento, letras, números e hífen. */
+/** Identificador do colaborador no link: minúsculas, sem acento (mesmo formato que a E15 aceita). */
 export function normalizarSlug(bruto: string | null | undefined): string | null {
   if (!bruto) return null
   const s = bruto
@@ -41,12 +43,10 @@ export function normalizarSlug(bruto: string | null | undefined): string | null 
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .trim()
-  return /^[a-z0-9][a-z0-9-]{0,39}$/.test(s) ? s : null
+  return /^[a-z0-9._-]{2,40}$/.test(s) ? s : null
 }
 
-export type HashAntigo =
-  | { tipo: 'loja'; sigla: Sigla; colaborador: string | null }
-  | { tipo: 'area'; para: string }
+export type HashAntigo = { tipo: 'loja'; sigla: Sigla; colaborador: string | null } | { tipo: 'area'; para: string }
 
 /**
  * Links do protótipo (index.html#...): #pnz, #lem, #pnz-vendedor-carla, #colaborador, #donos.
@@ -56,17 +56,13 @@ export function lerHashAntigo(hash: string): HashAntigo | null {
   const h = hash.replace(/^#/, '').toLowerCase()
   if (h === 'colaborador') return { tipo: 'area', para: caminhoLoja.colaborador }
   if (h === 'donos') return { tipo: 'area', para: caminhoLoja.donos }
-  const m = /^(pnz|lem)(?:-vendedor-([a-z0-9-]+))?$/.exec(h)
+  const m = /^(pnz|lem)(?:-vendedor-([a-z0-9._-]+))?$/.exec(h)
   if (!m || !ehSigla(m[1])) return null
   return { tipo: 'loja', sigla: m[1], colaborador: normalizarSlug(m[2]) }
 }
 
-/** 'Tattoo Supply' → 'tattoo-supply', 'Acessórios' → 'acessorios'. */
-export function slugDe(nome: string): string {
-  return nome
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
+/** Para onde vai um link antigo do protótipo. */
+export function destinoDoHashAntigo(antigo: HashAntigo): string {
+  if (antigo.tipo === 'area') return antigo.para
+  return antigo.colaborador ? caminhoLoja.linkColaborador(antigo.sigla, antigo.colaborador) : caminhoLoja.inicio(antigo.sigla)
 }

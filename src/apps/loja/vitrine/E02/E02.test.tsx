@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '../../_moldura/armazenamento'
+import { CHAVE_ATRIBUICAO } from '../E15'
 
 beforeEach(() => {
   localStorage.clear()
@@ -53,23 +54,15 @@ describe('E02 · Escolha da loja', () => {
     await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz'))
   })
 
-  test('E02 · trocar para LEM esquece o colaborador do link da PNZ', async () => {
+  test('E02 · trocar para LEM tira a faixa do colaborador da PNZ', async () => {
     localStorage.setItem(CHAVES.sigla, JSON.stringify('pnz'))
-    sessionStorage.setItem(CHAVES.colaborador, JSON.stringify({ slug: 'carla', sigla: 'pnz', recebidoEm: '2026-12-01T13:00:00Z' }))
+    localStorage.setItem(CHAVE_ATRIBUICAO, JSON.stringify({ id: 'c001', nome: 'Carla', sigla: 'pnz', em: new Date().toISOString() }))
     const { rotaAtual } = renderApp('/loja?trocar=1')
     fireEvent.click(await screen.findByRole('button', { name: /Comprar na LEM/ }))
     await waitFor(() => expect(rotaAtual()).toBe('/loja/lem'))
-    expect(sessionStorage.getItem(CHAVES.colaborador)).toBeNull()
-    expect(JSON.parse(localStorage.getItem(CHAVES.sigla)!)).toBe('lem')
-  })
-
-  test('E02 · voltar para a mesma loja mantém o colaborador do link', async () => {
-    localStorage.setItem(CHAVES.sigla, JSON.stringify('pnz'))
-    sessionStorage.setItem(CHAVES.colaborador, JSON.stringify({ slug: 'carla', sigla: 'pnz', recebidoEm: '2026-12-01T13:00:00Z' }))
-    renderApp('/loja?trocar=1')
-    fireEvent.click(await screen.findByRole('button', { name: /Comprar na PNZ/ }))
     await screen.findByRole('banner')
-    expect(JSON.parse(sessionStorage.getItem(CHAVES.colaborador)!)).toMatchObject({ slug: 'carla' })
+    expect(screen.queryByRole('region', { name: /Atendimento/ })).toBeNull()
+    expect(JSON.parse(localStorage.getItem(CHAVES.sigla)!)).toBe('lem')
   })
 
   test('E02 · loja fechada mostra quando abre', async () => {

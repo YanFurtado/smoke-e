@@ -2,15 +2,16 @@ import { test, expect, capturarTela, fixarHora } from '@testes/e2e/utilitarios/t
 
 test.beforeEach(async ({ page }) => {
   await fixarHora(page, '2026-12-01T10:00:00-03:00', { parado: true })
-  await page.goto('/loja/pnz?colaborador=carla')
+  // link do colaborador: a E15 grava a atribuição e manda para /loja/pnz, onde a moldura pede a idade
+  await page.goto('/loja/pnz/v/carla')
 })
 
 const pergunta = (page: import('@playwright/test').Page) => page.getByRole('heading', { name: /Você tem 18 anos ou mais\?/i })
 
-test('E01 · sem 18+ a loja não aparece e a URL do link fica', async ({ page }) => {
+test('E01 · sem 18+ a loja não aparece e a URL fica a da loja pedida', async ({ page }) => {
   await expect(pergunta(page)).toBeVisible()
   await expect(page.getByRole('banner')).toHaveCount(0)
-  await expect(page).toHaveURL(/\/loja\/pnz\?colaborador=carla$/)
+  await expect(page).toHaveURL(/\/loja\/pnz$/)
 })
 
 test('E01 · teclado: N avisa, S confirma e abre a loja do link', async ({ page }, testInfo) => {
@@ -20,7 +21,7 @@ test('E01 · teclado: N avisa, S confirma e abre a loja do link', async ({ page 
   await expect(page.getByRole('alert')).toHaveText('Acesso não permitido para menores de 18 anos.')
   await page.keyboard.press('s')
   await expect(page.getByRole('link', { name: /Comprando em Petrolina/ })).toBeVisible()
-  expect(await page.evaluate(() => sessionStorage.getItem('smokehouse.loja.colaborador'))).toContain('"carla"')
+  await expect(page.getByRole('region', { name: 'Atendimento: Carla' })).toBeVisible()
 })
 
 test('E01 · toque: "Não" avisa e "Sim, tenho 18+" abre a loja', async ({ page }, testInfo) => {

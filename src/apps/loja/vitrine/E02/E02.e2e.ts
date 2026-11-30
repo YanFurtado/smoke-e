@@ -1,8 +1,9 @@
 import { test, expect, capturarTela, fixarHora } from '@testes/e2e/utilitarios/teste'
+import { prepararLoja } from '../../_moldura/preparar-e2e'
 
 test.beforeEach(async ({ page }) => {
   await fixarHora(page, '2026-12-01T10:00:00-03:00', { parado: true })
-  await page.addInitScript(() => localStorage.setItem('smokehouse.loja.idade', JSON.stringify({ confirmadaEm: '2026-11-30T12:00:00Z' })))
+  await prepararLoja(page)
   await page.goto('/loja')
 })
 

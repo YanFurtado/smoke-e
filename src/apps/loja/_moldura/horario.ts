@@ -1,4 +1,4 @@
-import type { HorarioLoja } from './stub-rpc'
+import type { HorarioLoja } from './dados'
 
 /** As duas lojas ficam em UTC-3 sem horário de verão (PE e BA). */
 const FUSO = 'America/Recife'

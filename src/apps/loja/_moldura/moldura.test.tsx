@@ -2,8 +2,10 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { renderApp, renderComRoteador } from '@testes/unit/utilitarios/render'
 import { CHAVES } from './armazenamento'
-import { lerHashAntigo, normalizarSlug, siglaDoCaminho, slugDe } from './caminhos'
+import { CHAVE_ATRIBUICAO } from '../vitrine/E15'
+import { destinoDoHashAntigo, lerHashAntigo, normalizarSlug, siglaDoCaminho, slugDe } from './caminhos'
 import { ProvedorLoja, useLoja, type ContextoLoja } from './contexto'
+import { paraLojaPublica, vitrineCategorias, vitrineLojas } from './dados'
 import { situacaoHorario } from './horario'
 import { tipoDaTela } from './moldura'
 
@@ -24,7 +26,9 @@ describe('moldura da loja: portaria', () => {
     expect(tipoDaTela('E01')).toBe('idade')
     expect(tipoDaTela('E02')).toBe('escolha')
     expect(tipoDaTela('E03')).toBe('vitrine')
-    expect(tipoDaTela('E15')).toBe('vitrine')
+    expect(tipoDaTela('E14')).toBe('vitrine')
+    expect(tipoDaTela('E15')).toBe('area')
+    expect(tipoDaTela('E15-previa')).toBe('area')
     expect(tipoDaTela('LOJA-404')).toBe('vitrine')
     expect(tipoDaTela('C01')).toBe('area')
     expect(tipoDaTela('O04')).toBe('area')
@@ -98,35 +102,43 @@ describe('moldura da loja: portaria', () => {
   })
 })
 
-describe('moldura da loja: link do colaborador', () => {
-  test('moldura-loja · ?colaborador=carla fica guardado com a loja do link', async () => {
+describe('moldura da loja: link do colaborador (E15)', () => {
+  const atribuir = (sigla: string) =>
+    localStorage.setItem(CHAVE_ATRIBUICAO, JSON.stringify({ id: 'c001', nome: 'Carla', sigla, em: new Date().toISOString() }))
+
+  test('moldura-loja · faixa do colaborador abaixo do topo, só na loja do link', async () => {
     preparar({ sigla: 'pnz' })
-    renderApp('/loja/pnz?colaborador=Carla')
-    await screen.findByRole('banner')
-    await waitFor(() => expect(JSON.parse(sessionStorage.getItem(CHAVES.colaborador)!)).toMatchObject({ slug: 'carla', sigla: 'pnz' }))
+    atribuir('pnz')
+    renderApp('/loja/pnz/x')
+    expect(await screen.findByRole('region', { name: 'Atendimento: Carla' })).toBeInTheDocument()
   })
 
-  test('moldura-loja · link antigo #pnz-vendedor-carla vira /loja/pnz?colaborador=carla', async () => {
+  test('moldura-loja · na outra loja a faixa do colaborador não aparece', async () => {
+    preparar({ sigla: 'lem' })
+    atribuir('pnz')
+    renderApp('/loja/lem/x')
+    await screen.findByRole('banner')
+    expect(screen.queryByRole('region', { name: /Atendimento/ })).toBeNull()
+  })
+
+  test('moldura-loja · link antigo #pnz-vendedor-carla passa pela E15 e grava a atribuição', async () => {
     preparar()
     const { rotaAtual } = renderApp('/loja#pnz-vendedor-carla')
-    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz?colaborador=carla'))
-    expect(JSON.parse(sessionStorage.getItem(CHAVES.colaborador)!)).toMatchObject({ slug: 'carla', sigla: 'pnz' })
-  })
-
-  test('moldura-loja · abrir outra loja esquece o colaborador da loja anterior', async () => {
-    preparar({ sigla: 'lem' })
-    sessionStorage.setItem(CHAVES.colaborador, JSON.stringify({ slug: 'carla', sigla: 'pnz', recebidoEm: '2026-12-01T13:00:00Z' }))
-    renderApp('/loja/lem')
-    await screen.findByRole('banner')
-    await waitFor(() => expect(sessionStorage.getItem(CHAVES.colaborador)).toBeNull())
+    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz'))
+    expect(JSON.parse(localStorage.getItem(CHAVE_ATRIBUICAO)!)).toMatchObject({ nome: 'Carla', sigla: 'pnz' })
+    expect(await screen.findByRole('region', { name: 'Atendimento: Carla' })).toBeInTheDocument()
   })
 
   test('moldura-loja · links do protótipo: #lem, #colaborador, #donos e lixo', () => {
-    expect(lerHashAntigo('#lem')).toEqual({ tipo: 'loja', sigla: 'lem', colaborador: null })
-    expect(lerHashAntigo('#pnz-vendedor-joao')).toEqual({ tipo: 'loja', sigla: 'pnz', colaborador: 'joao' })
-    expect(lerHashAntigo('#colaborador')).toEqual({ tipo: 'area', para: '/loja/colaborador' })
-    expect(lerHashAntigo('#donos')).toEqual({ tipo: 'area', para: '/loja/donos' })
-    expect(lerHashAntigo('#sobre')).toBeNull()
+    const destino = (h: string) => {
+      const a = lerHashAntigo(h)
+      return a ? destinoDoHashAntigo(a) : null
+    }
+    expect(destino('#lem')).toBe('/loja/lem')
+    expect(destino('#pnz-vendedor-joao')).toBe('/loja/pnz/v/joao')
+    expect(destino('#colaborador')).toBe('/loja/colaborador')
+    expect(destino('#donos')).toBe('/loja/donos')
+    expect(destino('#sobre')).toBeNull()
     expect(normalizarSlug('João')).toBe('joao')
     expect(normalizarSlug('<script>')).toBeNull()
   })
@@ -195,5 +207,55 @@ describe('moldura da loja: utilitários', () => {
   test('moldura-loja · horário: LEM fecha à meia-noite ("Aberto até 00h")', () => {
     const lem = { semana: [8, 24] as [number, number], domingo: [10, 22] as [number, number] }
     expect(situacaoHorario(lem, new Date('2026-12-01T23:30:00-03:00')).texto).toBe('Aberto até 00h')
+  })
+})
+
+describe('moldura da loja: dados de loja_lojas()', () => {
+  test('moldura-loja · loja_lojas() vira LojaPublica (nome, endereço, WhatsApp, horário, Pix)', async () => {
+    const [lem, pnz] = await vitrineLojas()
+    expect(lem.sigla).toBe('lem')
+    expect(pnz).toMatchObject({
+      codigo: 'PNZ',
+      nome: 'Petrolina · PE',
+      endereco: 'R. Joaquim Nabuco, 78 · Centro · Petrolina-PE · 56302-140',
+      enderecoCurto: 'R. Joaquim Nabuco, 78 · Centro',
+      whatsapp: '5587988257595',
+      whatsappRotulo: '(87) 98825-7595',
+      horario: { semana: [8, 23], domingo: [10, 22] },
+      prazoEntrega: '20 a 60 min',
+      nota: '4,6',
+      descontoPixPct: 5,
+    })
+    expect(lem.enderecoCurto).toBe('Av. Juscelino Kubitschek, 2063')
+    expect(lem.horario.semana).toEqual([8, 24])
+  })
+
+  test('moldura-loja · horário estragado no banco cai no padrão e loja fora de pnz/lem fica de fora', () => {
+    const base = {
+      codigo: 'PNZ',
+      nome: 'x',
+      cidade: 'Petrolina',
+      uf: 'PE',
+      endereco: 'R. A',
+      numero: '1',
+      bairro: 'Centro',
+      cep: '56302140',
+      telefone: '',
+      whatsapp: '87988257595',
+      horarios: { semana: 'x' },
+      eta: '',
+      aberta_agora: true,
+      desconto_pix_pct: 5,
+      promo_3por2: true,
+    }
+    expect(paraLojaPublica(base)?.horario).toEqual({ semana: [8, 23], domingo: [10, 22] })
+    expect(paraLojaPublica(base)?.whatsappRotulo).toBe('(87) 98825-7595')
+    expect(paraLojaPublica({ ...base, codigo: 'XYZ' })).toBeNull()
+  })
+
+  test('moldura-loja · categorias com slug e quantidade', async () => {
+    const cats = await vitrineCategorias('pnz')
+    expect(cats.map((c) => c.slug)).toEqual(['sedas', 'piteiras', 'isqueiros', 'acessorios', 'tattoo-supply', 'vinhos', 'presentes', 'atacado'])
+    expect(cats[0]).toMatchObject({ nome: 'Sedas', quantidade: 13 })
   })
 })

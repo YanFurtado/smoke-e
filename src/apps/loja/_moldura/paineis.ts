@@ -12,14 +12,13 @@
   busca        E06  sugestões debaixo do campo de busca (no celular, a tela toda abaixo do topo em modo busca)
   categorias   E07  menu de todas as categorias ("Todas categorias" e a aba Categorias da barra de baixo)
   carrinho     E08  gaveta do carrinho (botão Carrinho do topo e da barra de baixo)
-  colaborador  E15  faixa "Atendimento: Carla" logo abaixo do topo, sempre que houver colaborador do link
 
   O painel recebe `fechar` e cuida do próprio Esc e do véu (use os componentes de src/ui). Para se
   posicionar logo abaixo do topo, use a variável CSS --loja-topo (altura do topo fixo, em px).
 */
 import type { ComponentType, LazyExoticComponent } from 'react'
 
-export type IdPainel = 'busca' | 'categorias' | 'carrinho' | 'colaborador'
+export type IdPainel = 'busca' | 'categorias' | 'carrinho'
 
 export interface PropsPainel {
   fechar: () => void

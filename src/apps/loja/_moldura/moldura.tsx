@@ -5,6 +5,8 @@
   - E02 Escolha da loja: tela cheia, sem topo.
   - Demais telas da vitrine (E03 a E15): topo, barra de baixo no celular, rodapé, WhatsApp e painéis.
     Exigem a sigla de uma loja na URL (/loja/pnz/...); sem ela, voltam para a E02.
+  - E15 (link do colaborador, /loja/<sigla>/v/<nome>): só confere, grava e manda para a vitrine, que pede
+    a idade. Passa direto, como as rotas de prévia de teste (código terminando em -previa).
   - Área do colaborador (C..) e painel dos donos (O..): só o contexto, sem topo e sem a pergunta de idade.
   Como as telas usam isto: README.md desta pasta.
 */
@@ -17,6 +19,7 @@ import { caminhoLoja } from './caminhos'
 import { ProvedorLoja, useLoja, useLojaAtual } from './contexto'
 import { IconeWhatsApp } from './Icones'
 import { listarPaineis } from './paineis'
+import { FaixaColaborador } from '../vitrine/E15'
 import { Rodape } from './Rodape'
 import { useTamanho } from '@/ui/useTamanho'
 import './moldura.css'
@@ -25,10 +28,11 @@ const PAINEIS = listarPaineis()
 
 export type TipoTela = 'idade' | 'escolha' | 'vitrine' | 'area'
 
-/** Pelo código da tela: E01, E02, as outras E (e a página não encontrada) e as áreas C/O. */
+/** Pelo código da tela: E01, E02, as outras E (e a página não encontrada) e o que passa direto. */
 export function tipoDaTela(codigo: string | undefined): TipoTela {
   if (codigo === 'E01') return 'idade'
   if (codigo === 'E02') return 'escolha'
+  if (codigo === 'E15' || codigo?.endsWith('-previa')) return 'area'
   if (!codigo || /^E\d/.test(codigo) || codigo === 'LOJA-404') return 'vitrine'
   return 'area'
 }
@@ -147,7 +151,7 @@ function AvisoRapido({ acimaDaBarra }: { acimaDaBarra: boolean }) {
 }
 
 function Vitrine({ children }: { children: ReactNode }) {
-  const { loja, colaborador, painel, fecharPainel } = useLojaAtual()
+  const { loja, painel, fecharPainel } = useLojaAtual()
   const celular = useTamanho() === 'celular'
   const raiz = useRef<HTMLDivElement>(null)
   const topo = useRef<HTMLElement>(null)
@@ -170,8 +174,7 @@ function Vitrine({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const Faixa = colaborador ? PAINEIS.colaborador?.Componente : undefined
-  const Painel = painel && painel !== 'colaborador' ? PAINEIS[painel]?.Componente : undefined
+  const Painel = painel ? PAINEIS[painel]?.Componente : undefined
 
   return (
     <div ref={raiz} className="loja flex min-h-dvh flex-col">
@@ -183,12 +186,8 @@ function Vitrine({ children }: { children: ReactNode }) {
       </a>
       <FaixaAvisos loja={loja} />
       <Cabecalho ref={topo} />
-      {Faixa && (
-        <Suspense fallback={null}>
-          <Faixa fechar={fecharPainel} />
-        </Suspense>
-      )}
-      <main id="conteudo" className="flex-1" data-loja={loja.sigla}>
+      <FaixaColaborador sigla={loja.sigla} />
+      <main id="conteudo" tabIndex={-1} className="flex-1 outline-none" data-loja={loja.sigla}>
         {children}
       </main>
       <Rodape espacoBarra={celular} />

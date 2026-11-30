@@ -1,11 +1,9 @@
 import { test, expect, capturarTela, fixarHora } from '@testes/e2e/utilitarios/teste'
+import { prepararLoja } from './preparar-e2e'
 
 test.beforeEach(async ({ page }) => {
   await fixarHora(page, '2026-12-01T10:00:00-03:00', { parado: true })
-  await page.addInitScript(() => {
-    localStorage.setItem('smokehouse.loja.idade', JSON.stringify({ confirmadaEm: '2026-11-30T12:00:00Z' }))
-    localStorage.setItem('smokehouse.loja.sigla', JSON.stringify('pnz'))
-  })
+  await prepararLoja(page, { sigla: 'pnz' })
   // ainda não há E03: o endereço cai na página "não encontrada", que já vem com a moldura
   await page.goto('/loja/pnz/vitrine')
   await expect(page.getByRole('banner')).toBeVisible()
