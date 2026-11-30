@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { SupabaseFalso } from '@/lib/sessao/supabase-falso'
 
@@ -44,6 +44,9 @@ function abrir(url: string | string[] = URL_OK) {
 const tecla = (key: string, extra: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key, ...extra })
 
 // a tela é lazy: carrega o módulo uma vez antes, para o primeiro teste não esperar a transformação
+// a paginação roda no jsdom: com a suíte inteira em paralelo, 1 s de espera não basta
+configure({ asyncUtilTimeout: 8000 })
+
 beforeAll(async () => {
   await import('./Tela')
 }, 30_000)

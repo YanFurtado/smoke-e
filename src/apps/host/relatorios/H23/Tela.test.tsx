@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { SupabaseFalso } from '@/lib/sessao/supabase-falso'
 
@@ -25,6 +25,9 @@ import rota from './rota'
 const ANA = '00000000-0000-4000-8000-000000000001'
 const destino = { path: '/host/relatorios/visualizar', element: <p>Pré-visualização</p> }
 const abrirTela = (url = '/host/relatorios') => renderTela(rota, { url, rotas: [destino] })
+
+// a paginação roda no jsdom: com a suíte inteira em paralelo, 1 s de espera não basta
+configure({ asyncUtilTimeout: 8000 })
 
 beforeAll(async () => {
   await import('./Tela')
