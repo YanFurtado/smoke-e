@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { SupabaseFalso } from '@/lib/sessao/supabase-falso'
 
@@ -8,11 +8,16 @@ vi.mock('@/lib/supabase/cliente', async () => {
   f.atual = criarSupabaseFalso()
   return { supabase: f.atual.supabase }
 })
-vi.mock('../_motor/stub-rpc', async (original) => {
-  const real = await original<typeof import('../_motor/stub-rpc')>()
+const leitura = vi.hoisted(() => ({ relatorio: null as null | ((codigo: string, f: { inicio: string; fim: string; operadorId?: string | null }) => unknown) }))
+vi.mock('../_motor/leituras', async (original) => {
+  const real = await original<typeof import('../_motor/leituras')>()
+  const { OPERADORES_EXEMPLO, respostaRpcDoExemplo } = await import('../_motor/definicoes/vendas-por-periodo.exemplo')
+  leitura.relatorio = (_c, f) => respostaRpcDoExemplo(f)
   return {
     ...real,
     agoraDoServidor: vi.fn(async () => '2026-11-24T14:40:00-03:00'),
+    listarOperadores: vi.fn(async () => OPERADORES_EXEMPLO.map((o) => ({ ...o }))),
+    lerRelatorio: vi.fn(async (codigo: string, f: { inicio: string; fim: string; operadorId?: string | null }) => leitura.relatorio!(codigo, f)),
     empresaDaLoja: vi.fn(async (l: { sigla: string; cidade: string | null; uf: string }) => ({
       nomeFantasia: 'Smoke House Tabacaria',
       loja: l.sigla,
@@ -20,13 +25,12 @@ vi.mock('../_motor/stub-rpc', async (original) => {
       uf: l.uf,
       cnpj: null,
     })),
-    relatorioVendasPorPeriodo: vi.fn(real.relatorioVendasPorPeriodo),
   }
 })
 
 import { definirSessaoTeste, LOJA_PNZ } from '@/lib/sessao/testes'
 import { renderTela } from '@testes/unit/utilitarios/render'
-import * as stub from '../_motor/stub-rpc'
+import * as stub from '../_motor/leituras'
 import rota from './rota'
 
 const URL_OK = '/host/relatorios/visualizar?r=vendas-por-periodo&de=2026-11-01&ate=2026-11-24'
@@ -40,6 +44,9 @@ function abrir(url: string | string[] = URL_OK) {
 const tecla = (key: string, extra: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key, ...extra })
 
 // a tela é lazy: carrega o módulo uma vez antes, para o primeiro teste não esperar a transformação
+// a paginação roda no jsdom: com a suíte inteira em paralelo, 1 s de espera não basta
+configure({ asyncUtilTimeout: 8000 })
+
 beforeAll(async () => {
   await import('./Tela')
 }, 30_000)
@@ -47,7 +54,7 @@ beforeAll(async () => {
 beforeEach(() => {
   definirSessaoTeste({ nome: 'Lucas', perfil: 'gerente', permissoes: ['host.acessar', 'relatorios.ver'], loja: LOJA_PNZ })
   vi.mocked(stub.agoraDoServidor).mockResolvedValue('2026-11-24T14:40:00-03:00')
-  vi.mocked(stub.relatorioVendasPorPeriodo).mockClear()
+  vi.mocked(stub.lerRelatorio).mockClear()
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -108,7 +115,7 @@ describe('RL-01 · H24 Pré-visualizar relatório', () => {
     abrir('/host/relatorios/visualizar?r=vendas-por-periodo&de=2026-11-01&ate=2026-11-25')
     expect(await screen.findByText('Período inválido')).toBeInTheDocument()
     expect(screen.getByText('Data futura')).toBeInTheDocument()
-    expect(stub.relatorioVendasPorPeriodo).not.toHaveBeenCalled()
+    expect(stub.lerRelatorio).not.toHaveBeenCalled()
     expect(screen.queryByTestId('indicador-pagina')).not.toBeInTheDocument()
   })
 
@@ -119,7 +126,7 @@ describe('RL-01 · H24 Pré-visualizar relatório', () => {
     fireEvent.click(screen.getByRole('button', { name: /Pré-visualizar/ }))
     await waitFor(() => expect(rotaAtual()).toBe(URL_OK))
     expect(await screen.findByTestId('indicador-pagina')).toHaveTextContent('1 de 3')
-    expect(stub.relatorioVendasPorPeriodo).toHaveBeenCalledTimes(1)
+    expect(stub.lerRelatorio).toHaveBeenCalledTimes(1)
   })
 
   test('RL-01 · data digitada inexistente (31/02) continua recusada', async () => {
@@ -130,14 +137,14 @@ describe('RL-01 · H24 Pré-visualizar relatório', () => {
     expect(de).toHaveValue('31/02/2026')
     fireEvent.click(screen.getByRole('button', { name: /Pré-visualizar/ }))
     expect(await screen.findByText('Data inválida')).toBeInTheDocument()
-    expect(stub.relatorioVendasPorPeriodo).not.toHaveBeenCalled()
+    expect(stub.lerRelatorio).not.toHaveBeenCalled()
   })
 
   test('RL-01 · sem a hora do servidor não abre e oferece tentar de novo', async () => {
     vi.mocked(stub.agoraDoServidor).mockRejectedValueOnce(new Error('offline'))
     abrir()
     expect(await screen.findByText('Sem conexão com o servidor')).toBeInTheDocument()
-    expect(stub.relatorioVendasPorPeriodo).not.toHaveBeenCalled()
+    expect(stub.lerRelatorio).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
     expect(await screen.findByTestId('indicador-pagina')).toHaveTextContent('1 de 3')
   })
@@ -184,7 +191,7 @@ describe('RL-01 · H24 Pré-visualizar relatório', () => {
     definirSessaoTeste({ situacao: 'anonimo' })
     const { rotaAtual } = abrir()
     await waitFor(() => expect(rotaAtual()).toBe(`/host/entrar?volta=${encodeURIComponent(URL_OK)}`))
-    expect(stub.relatorioVendasPorPeriodo).not.toHaveBeenCalled()
+    expect(stub.lerRelatorio).not.toHaveBeenCalled()
   })
 
   test('RL-01 · sem a permissão Relatórios não lê nada', async () => {
@@ -192,7 +199,7 @@ describe('RL-01 · H24 Pré-visualizar relatório', () => {
     abrir()
     expect(await screen.findByText('Relatórios não liberados para o seu usuário')).toBeInTheDocument()
     expect(stub.agoraDoServidor).not.toHaveBeenCalled()
-    expect(stub.relatorioVendasPorPeriodo).not.toHaveBeenCalled()
+    expect(stub.lerRelatorio).not.toHaveBeenCalled()
   })
 
   test('RL-01 · o cabeçalho leva a loja e o usuário da sessão; a leitura recebe a loja', async () => {
@@ -200,6 +207,6 @@ describe('RL-01 · H24 Pré-visualizar relatório', () => {
     const folha = await screen.findByRole('document', { name: 'Página 1 de 3' })
     expect(within(folha).getByText('Loja PNZ · Petrolina-PE · CNPJ a informar')).toBeInTheDocument()
     expect(screen.getByText('Usuário: Lucas')).toBeInTheDocument()
-    expect(stub.relatorioVendasPorPeriodo).toHaveBeenCalledWith(expect.objectContaining({ inicio: '2026-11-01', fim: '2026-11-24' }), { lojaId: LOJA_PNZ.id })
+    expect(stub.lerRelatorio).toHaveBeenCalledWith('vendas_periodo', expect.objectContaining({ inicio: '2026-11-01', fim: '2026-11-24' }), LOJA_PNZ.id)
   })
 })

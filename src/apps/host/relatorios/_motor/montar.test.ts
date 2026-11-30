@@ -4,7 +4,10 @@ import { deRelatorioRpc, vendasPorPeriodo } from './definicoes/vendas-por-period
 import { VENDAS_EXEMPLO } from './definicoes/vendas-por-periodo.exemplo'
 import { centavos } from './formatos'
 import { montarModelo } from './montar'
-import { relatorioVendasPorPeriodo } from './stub-rpc'
+import { dadosDoExemplo } from './definicoes/vendas-por-periodo.exemplo'
+import type { FiltrosRelatorio as FiltrosExemplo } from './tipos'
+
+const relatorioVendasPorPeriodo = async (f: FiltrosExemplo) => dadosDoExemplo(f)
 import type { DefinicaoRelatorio, LinhaModelo } from './tipos'
 
 type LinhaTabela = Extract<LinhaModelo, { celulas: unknown }>

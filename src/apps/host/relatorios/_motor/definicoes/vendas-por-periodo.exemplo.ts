@@ -134,3 +134,42 @@ export function formasDasVendas(vendas: readonly VendaExemplo[]): Linha[] {
   }
   return ordem.filter((f) => soma.has(f)).map((f) => ({ forma: f, pagamentos: soma.get(f)!.n, valor: (soma.get(f)!.c / 100).toFixed(2) }))
 }
+
+/** Vendas de exemplo filtradas pelo período e operador (só testes e vitrine). */
+export function vendasDoExemplo(f: { inicio: string; fim: string; operadorId?: string | null }): VendaExemplo[] {
+  return VENDAS_EXEMPLO.filter((v) => {
+    const dia = new Date(v.data).toLocaleDateString('sv-SE', { timeZone: 'America/Recife' })
+    return dia >= f.inicio && dia <= f.fim && (!f.operadorId || v.operadorId === f.operadorId)
+  })
+}
+
+/** Linhas da definição a partir das vendas de exemplo (como se a consulta trouxesse forma e pagamentos). */
+export function dadosDoExemplo(f: { inicio: string; fim: string; operadorId?: string | null }) {
+  const vendas = vendasDoExemplo(f)
+  return {
+    formas: formasDasVendas(vendas),
+    vendas: vendas.map((v) => ({ data: v.data, documento: v.documento, cliente: v.cliente, operador: v.operador, forma: v.forma, total: v.total })),
+  }
+}
+
+/** Resposta no formato da RPC relatorio('vendas_periodo'), para simular o banco nos testes de ponta a ponta. */
+export function respostaRpcDoExemplo(f: { inicio: string; fim: string; operadorId?: string | null }) {
+  const vendas = vendasDoExemplo(f)
+  return {
+    codigo: 'vendas_periodo',
+    titulo: 'Vendas por período',
+    de: f.inicio,
+    ate: f.fim,
+    linhas: vendas.map((v) => ({
+      data: v.data,
+      tipo: v.documento.startsWith('NFC-e') ? 'nfce' : 'dav',
+      numero: Number(v.documento.replace(/\D/g, '')),
+      cliente: v.cliente === 'Consumidor' ? null : v.cliente,
+      operador: v.operador,
+      desconto: 0,
+      total: v.total,
+    })),
+    totais: { vendas: vendas.length, total: vendas.reduce((s, v) => s + Math.round(v.total * 100), 0) / 100 },
+    por_forma: formasDasVendas(vendas).map((l) => ({ forma: l.forma, valor: Number(l.valor) })),
+  }
+}
