@@ -12,6 +12,7 @@ export default defineConfig({
       '@testes': fileURLToPath(new URL('./tests', import.meta.url)),
     },
   },
+  optimizeDeps: { include: ['@supabase/supabase-js', 'react', 'react-dom', 'react-router-dom'] },
   server: { port: 5173, strictPort: false },
   test: {
     environment: 'jsdom',

@@ -8,10 +8,25 @@
 import { useEffect } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icone } from '@/ui'
-import { AindaEmDuvida, CabecalhoPagina } from './componentes'
+import { AindaEmDuvida, CabecalhoPagina, TextoCorrido, type ContatoWhatsApp } from '@/ui/loja'
 import { GUIAS, guiaDoId, type Guia } from './guias'
-import { lojaDaSigla } from './lojas'
-import './paginas.css'
+import { linkWhatsApp, lojaDaSigla, LOJAS, type LojaPublica } from './lojas'
+
+/** Um botão de WhatsApp por loja: a escolhida, ou as duas quando o cliente ainda não escolheu. */
+function contatosWhatsApp(loja: LojaPublica | null, mensagem: string): ContatoWhatsApp[] {
+  return (loja ? [loja] : Object.values(LOJAS)).map((l) => ({
+    chave: l.sigla,
+    rotulo: loja ? 'Falar com a loja' : `Falar com a loja ${l.codigo}`,
+    href: linkWhatsApp(l, mensagem),
+  }))
+}
+
+function Duvida({ loja, mensagem }: { loja: LojaPublica | null; mensagem: string }) {
+  const texto = loja
+    ? `Conte para a equipe da loja ${loja.codigo} o que você procura e o seu orçamento. A gente indica pelo WhatsApp`
+    : 'Conte para a equipe da loja o que você procura e o seu orçamento. A gente indica pelo WhatsApp'
+  return <AindaEmDuvida texto={texto} contatos={contatosWhatsApp(loja, mensagem)} />
+}
 
 /*
   Endereço da prateleira (categoria) na vitrine. A rota da categoria é do eco-vitrine (E04):
@@ -119,7 +134,7 @@ function Lista({ base, naoAchou }: { base: string; naoAchou: boolean }) {
           </li>
         ))}
       </ul>
-      <AindaEmDuvida loja={loja} mensagem="Olá! Vim pelos guias do site e queria uma indicação." />
+      <Duvida loja={loja} mensagem="Olá! Vim pelos guias do site e queria uma indicação." />
     </div>
   )
 }
@@ -149,9 +164,9 @@ function Artigo({ guia, base }: { guia: Guia; base: string }) {
         >
           <p className="mt-2 text-[12px] leading-4 text-loja-apagado">Leitura de {guia.leitura} · Equipe Smoke House</p>
         </CabecalhoPagina>
-        <div className="pg-texto mt-6">
+        <TextoCorrido className="mt-6">
           <Conteudo />
-        </div>
+        </TextoCorrido>
         {loja && (
           <Link
             to={rotaCategoria(sigla, guia.categoria.slug)}
@@ -161,7 +176,7 @@ function Artigo({ guia, base }: { guia: Guia; base: string }) {
             <Icone nome="seta-direita" />
           </Link>
         )}
-        <AindaEmDuvida loja={loja} mensagem={`Olá! Li o guia "${guia.titulo}" no site e queria uma indicação.`} />
+        <Duvida loja={loja} mensagem={`Olá! Li o guia "${guia.titulo}" no site e queria uma indicação.`} />
         <section aria-labelledby="outros-guias" className="mt-10">
           <h2 id="outros-guias" className="text-[15px] font-semibold leading-[22px]">
             Outros guias

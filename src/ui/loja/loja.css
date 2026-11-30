@@ -7,6 +7,8 @@
   Nada aqui muda o PDV.
 */
 
+@import "./texto.css";
+
 @font-face {
   font-family: "SH Brush";
   src: url("./assets/brush.woff2") format("woff2");

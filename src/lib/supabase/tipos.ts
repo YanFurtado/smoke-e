@@ -306,6 +306,7 @@ export type Database = {
           id: string
           loja_id: string
           nome: string
+          provisorio: boolean
           taxa: number
         }
         Insert: {
@@ -313,6 +314,7 @@ export type Database = {
           id?: string
           loja_id: string
           nome: string
+          provisorio?: boolean
           taxa?: number
         }
         Update: {
@@ -320,6 +322,7 @@ export type Database = {
           id?: string
           loja_id?: string
           nome?: string
+          provisorio?: boolean
           taxa?: number
         }
         Relationships: [
@@ -2338,6 +2341,7 @@ export type Database = {
           loja_id: string
           margem_estimada_pct: number
           promo_3por2: boolean
+          provisorio: boolean
         }
         Insert: {
           atualizado_em?: string
@@ -2348,6 +2352,7 @@ export type Database = {
           loja_id: string
           margem_estimada_pct?: number
           promo_3por2?: boolean
+          provisorio?: boolean
         }
         Update: {
           atualizado_em?: string
@@ -2358,6 +2363,7 @@ export type Database = {
           loja_id?: string
           margem_estimada_pct?: number
           promo_3por2?: boolean
+          provisorio?: boolean
         }
         Relationships: [
           {
@@ -3824,6 +3830,7 @@ export type Database = {
           nome: string
           perfil_id: string
           principal: boolean
+          senha_hash: string | null
           terminal_fixo_id: string | null
         }
         Insert: {
@@ -3839,6 +3846,7 @@ export type Database = {
           nome: string
           perfil_id: string
           principal?: boolean
+          senha_hash?: string | null
           terminal_fixo_id?: string | null
         }
         Update: {
@@ -3854,6 +3862,7 @@ export type Database = {
           nome?: string
           perfil_id?: string
           principal?: boolean
+          senha_hash?: string | null
           terminal_fixo_id?: string | null
         }
         Relationships: [
@@ -4560,6 +4569,13 @@ export type Database = {
         Args: { p_loja?: string; p_periodo?: string }
         Returns: Json
       }
+      eco_colaborador_do_link: {
+        Args: { p_link: string; p_loja: string }
+        Returns: {
+          id: string
+          nome: string
+        }[]
+      }
       email_do_login: { Args: { p_login: string }; Returns: string }
       estoque_contagens: {
         Args: { p_local: string; p_loja_id: string }
@@ -4840,6 +4856,7 @@ export type Database = {
         Returns: {
           aberta_agora: boolean
           bairro: string
+          bairros: Json
           cep: string
           cidade: string
           codigo: string
@@ -4850,6 +4867,7 @@ export type Database = {
           nome: string
           numero: string
           promo_3por2: boolean
+          provisorio: boolean
           telefone: string
           uf: string
           whatsapp: string
