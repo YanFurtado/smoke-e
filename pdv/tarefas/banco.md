@@ -14,6 +14,7 @@ Aceite:
 - [ ] RPC `autorizar(acao, usuario_autorizador, senha)` devolve um token de uso único válido por 2 minutos; senha errada → erro "Senha incorreta"; perfil sem direito → recusa
 - [ ] Toda RPC sensível exige o token quando o usuário não tem a permissão e grava `autorizacoes` (quem fez, quem autorizou, ação, registro, data do servidor)
 - [ ] Administrador principal não pode ser desativado nem mudar de perfil; usuário com caixa aberto não pode ser desativado
+- [ ] Administrador principal = `direcaosmokehouse@gmail.com`, já criado no Auth da VPS em 30/11/2026 (`auth.users.id` `4f9e98b3-0c89-471e-b5a8-236b0332ebcf`). A migração liga esse usuário ao perfil Administrador em `usuarios`, procurando pelo e-mail, sem criar outro nem trocar a senha; os dados de teste (BD-08) não mexem nele
 
 ## BD-03 · Estoque em dois locais
 Fase: F2 · Especificação: Estoques por local (com D1: só Frente e Fundo)

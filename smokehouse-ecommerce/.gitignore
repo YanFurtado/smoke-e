@@ -5,3 +5,6 @@ __pycache__/
 Thumbs.db
 .venv/
 node_modules/
+
+# conexao com o Supabase (chave lida da VPS via SSH)
+.env
