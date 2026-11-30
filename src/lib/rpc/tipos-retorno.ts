@@ -459,3 +459,11 @@ export interface Relatorio {
   totais?: Record<string, number>
   por_forma?: { forma: string; valor: number }[]
 }
+
+// ── Venda offline ───────────────────────────────────────────────────────────
+/** registrar_venda_offline: o wrapper lança ErroRpc quando pendente (a venda ficou em vendas_offline_pendentes). */
+export interface VendaOffline extends FinalizarVenda {
+  duplicada: boolean
+  pendente: boolean
+  erro: string | null
+}

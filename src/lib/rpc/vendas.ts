@@ -1,7 +1,7 @@
 // Gerado por scripts/db/gerar-rpc.mjs a partir dos comentários das funções no banco. Não editar à mão.
 /* eslint-disable */
 import { chamar, primeira, ErroRpc, type Args, type Retorno } from './_base'
-import type { FinalizarVenda, LancarItem, PreviaCancelamento, VendaDetalhe } from './tipos-retorno'
+import type { FinalizarVenda, LancarItem, PreviaCancelamento, VendaDetalhe, VendaOffline } from './tipos-retorno'
 
 void ErroRpc
 void primeira
@@ -112,6 +112,14 @@ export async function registrarDevolucao(args: Args<'registrar_devolucao'>): Pro
  * Telas: D18,D07b · situação: pronta */
 export async function registrarTroca(args: Args<'registrar_troca'>): Promise<Retorno<'registrar_troca'>> {
   return await chamar('registrar_troca', args)
+}
+
+/** Cria e finaliza a venda offline numa transação, idempotente por uuid_local (duplicada = true). Sem PRAZO, crédito do cliente ou de troca. Frente insuficiente: vende o que havia e grava a falta. Caixa fechado ou outra recusa: grava em vendas_offline_pendentes e devolve pendente = true com erro (não lança exceção, para a pendência ficar gravada).
+ * Telas: fila-offline,D04,N01 · situação: pronta */
+export async function registrarVendaOffline(args: Args<'registrar_venda_offline'>): Promise<VendaOffline> {
+  const linha = primeira(await chamar('registrar_venda_offline', args)) as unknown as VendaOffline
+  if (linha.pendente) throw new ErroRpc('venda_offline_pendente', linha.erro ?? 'Venda offline pendente de decisão')
+  return linha
 }
 
 /** Ticket sem preços: T + número da venda e data limite da troca.
