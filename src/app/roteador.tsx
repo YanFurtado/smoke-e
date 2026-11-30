@@ -17,23 +17,28 @@ export function listarTelas(): RotaTela[] {
 
 export function criarRoteador() {
   const todas = listarTelas()
-  const filhos: RouteObject[] = APPS.map((app) => {
+  const elemento = (t: RotaTela): RouteObject => ({
+    element: (
+      <Suspense fallback={null}>
+        <t.Componente />
+      </Suspense>
+    ),
+    handle: { codigo: t.codigo, titulo: t.titulo, permissao: t.permissao },
+  })
+  const filhos: RouteObject[] = APPS.flatMap((app) => {
     const Moldura = molduras[`../apps/${app}/_moldura/moldura.tsx`]?.default ?? Passa
-    return {
+    const doApp = todas.filter((t) => t.app === app)
+    const soltas: RouteObject[] = doApp
+      .filter((t) => t.semMoldura)
+      .map((t) => ({ path: t.caminho === '' ? `/${app}` : `/${app}/${t.caminho}`, ...elemento(t) }))
+    const comMoldura: RouteObject = {
       path: `/${app}`,
       element: <Moldura />,
-      children: todas
-        .filter((t) => t.app === app)
-        .map((t) => ({
-          ...(t.caminho === '' ? { index: true } : { path: t.caminho }),
-          element: (
-            <Suspense fallback={null}>
-              <t.Componente />
-            </Suspense>
-          ),
-          handle: { codigo: t.codigo, titulo: t.titulo, permissao: t.permissao },
-        })),
+      children: doApp
+        .filter((t) => !t.semMoldura)
+        .map((t) => ({ ...(t.caminho === '' ? { index: true } : { path: t.caminho }), ...elemento(t) })),
     }
+    return [...soltas, comMoldura]
   })
   const raiz = import.meta.env.DEV ? <Mapa /> : <Navigate to="/loja" replace />
   return createBrowserRouter([{ path: '/', element: raiz }, ...filhos], {

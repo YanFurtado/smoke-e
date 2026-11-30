@@ -39,6 +39,8 @@ const rota: RotaTela = {
 export default rota
 ```
 
+Tela que não deve herdar a moldura do app (login, catálogo, impressão) usa `semMoldura: true`.
+
 O roteador acha tudo por glob (`src/apps/*/**/rota.tsx`); **nenhuma tela edita arquivo fora da sua pasta**. Janelas que abrem por cima de outra tela (ex.: D09 Senha do supervisor) exportam o componente pela pasta e podem ter rota própria só para teste e captura.
 
 URLs: `/caixa/...`, `/host/...`, `/loja/...` (`/` redireciona para `/loja`). A moldura de cada app (`_moldura/moldura.tsx`, `export default`, renderiza `<Outlet />`) envolve todas as telas do app.
