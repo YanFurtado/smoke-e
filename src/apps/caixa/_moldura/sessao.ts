@@ -1,11 +1,18 @@
-// Sessão do caixa: terminal, loja e quem abriu o caixa.
-// Hoje lê o stub; na junção com o pdv-retaguarda passa a ler de '@/lib/sessao'.
-import { sessaoDeExemplo, type SessaoCaixa } from './stub-sessao'
+// Sessão do caixa: quem está no terminal, a loja e o terminal (de @/lib/sessao, dono pdv-retaguarda).
+import { useSessao } from '@/lib/sessao'
+import type { LojaSessao, TerminalSessao, UsuarioSessao } from '@/lib/sessao'
 
-export type { SessaoCaixa }
+export interface SessaoCaixa {
+  /** Quem está no caixa deste terminal: o "Usuário: nome" do topo e o "Operador nome" do Caixa livre. */
+  usuario: UsuarioSessao | null
+  loja: LojaSessao | null
+  /** null no navegador sem terminal definido. */
+  terminal: TerminalSessao | null
+}
 
 export function useSessaoCaixa(): SessaoCaixa {
-  return sessaoDeExemplo
+  const { sessao } = useSessao()
+  return { usuario: sessao?.usuario ?? null, loja: sessao?.loja ?? null, terminal: sessao?.terminal ?? null }
 }
 
 /** "Terminal 01" a partir do número do terminal. */

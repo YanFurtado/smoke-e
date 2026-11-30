@@ -57,9 +57,8 @@ export default function CaixaLivre() {
       </div>
 
       <div className="pointer-events-none absolute inset-x-4 top-[calc(50%-36px)] -translate-y-1/2 text-center tablet:top-[calc(50%-18px)] computador:top-[calc(50%-10px)]">
-        <p className="text-celula text-secundario tablet:text-corpo">
-          Operador {sessao.usuario.nome}
-          {hora != null && ` · ${formatarData(hora)}`}
+        <p className="min-h-5 text-celula text-secundario tablet:text-corpo">
+          {[sessao.usuario && `Operador ${sessao.usuario.nome}`, hora != null && formatarData(hora)].filter(Boolean).join(' · ')}
         </p>
         <h1 className="mt-4 text-livre-celular font-medium tracking-[-0.02em] whitespace-nowrap tablet:text-livre-tablet computador:text-livre">
           CAIXA LIVRE

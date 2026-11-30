@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import MolduraCaixa from '@/apps/caixa/_moldura/moldura'
+import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
 import rota from './rota'
 import CaixaLivre from './Tela'
 
@@ -34,9 +35,11 @@ const andar = (ms: number) => act(async () => void (await vi.advanceTimersByTime
 
 describe('D02 · Caixa livre', () => {
   beforeEach(() => {
+    definirSessaoTeste({ nome: 'Arthur', perfil: 'operador_caixa', terminal: TERMINAL_01, permissoes: ['caixa.vender'] })
     vi.useFakeTimers({ now: RELOGIO_DO_COMPUTADOR, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   })
   afterEach(() => {
+    reiniciarSessaoTeste()
     vi.useRealTimers()
   })
 

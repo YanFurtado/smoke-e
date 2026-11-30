@@ -66,8 +66,10 @@ function Topo() {
   return (
     <BarraSuperior
       app={modo}
-      usuario={sessao.usuario.nome}
-      subtitulo={nomeDoTerminal(sessao.terminal.numero)}
+      usuario={sessao.usuario?.nome ?? ''}
+      // sem sessão (ainda carregando ou sem login) não mostra "Usuário:" vazio
+      direita={sessao.usuario ? undefined : ''}
+      subtitulo={sessao.terminal ? nomeDoTerminal(sessao.terminal.numero) : 'Sem terminal'}
       hrefApps={APLICATIVOS}
       aoTrocarApp={(app, e) => {
         e.preventDefault()

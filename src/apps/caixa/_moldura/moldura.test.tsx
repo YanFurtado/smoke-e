@@ -1,7 +1,11 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
 import MolduraCaixa from './moldura'
 import { useTeclasDaTela } from './teclas'
+
+beforeEach(() => definirSessaoTeste({ nome: 'Arthur', perfil: 'operador_caixa', terminal: TERMINAL_01, permissoes: ['caixa.vender'] }))
+afterEach(() => reiniciarSessaoTeste())
 
 function Endereco() {
   return <p data-testid="endereco">{useLocation().pathname}</p>
@@ -45,6 +49,22 @@ describe('VE-01 · moldura do caixa', () => {
     expect(within(topo).getByText('Usuário: Arthur')).toBeInTheDocument()
     // sem "caixa aberto" e sem número do caixa
     expect(topo).not.toHaveTextContent(/caixa aberto|Caixa \d/i)
+  })
+
+  it('terminal e usuário vêm da sessão; sem sessão não aparece "Usuário:" vazio', async () => {
+    definirSessaoTeste({ nome: 'Ana', terminal: { ...TERMINAL_01, id: 't2', numero: 2, nome: 'Terminal 02', serieNfce: 2 } })
+    const { unmount } = montar('/caixa')
+    await esperar()
+    expect(within(screen.getByRole('banner')).getByText('Terminal 02')).toBeInTheDocument()
+    expect(within(screen.getByRole('banner')).getByText('Usuário: Ana')).toBeInTheDocument()
+    unmount()
+
+    definirSessaoTeste({ situacao: 'anonimo' })
+    montar('/caixa')
+    await esperar()
+    const topo = screen.getByRole('banner')
+    expect(topo).not.toHaveTextContent('Usuário:')
+    expect(within(topo).getByText('Sem terminal')).toBeInTheDocument()
   })
 
   it('navegação DAV / NFC-e / HOST no topo, com o aplicativo atual marcado', async () => {
