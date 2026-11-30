@@ -17,7 +17,7 @@ export function listarTelas(): RotaTela[] {
 
 export function criarRoteador() {
   const todas = listarTelas()
-  const elemento = (t: RotaTela): RouteObject => ({
+  const elemento = (t: RotaTela) => ({
     element: (
       <Suspense fallback={null}>
         <t.Componente />
@@ -36,7 +36,7 @@ export function criarRoteador() {
       element: <Moldura />,
       children: doApp
         .filter((t) => !t.semMoldura)
-        .map((t) => ({ ...(t.caminho === '' ? { index: true } : { path: t.caminho }), ...elemento(t) })),
+        .map((t): RouteObject => (t.caminho === '' ? { index: true, ...elemento(t) } : { path: t.caminho, ...elemento(t) })),
     }
     return [...soltas, comMoldura]
   })
