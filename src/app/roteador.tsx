@@ -1,6 +1,7 @@
 import { Suspense, type ComponentType } from 'react'
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from 'react-router-dom'
 import type { App, RotaTela } from './tipos'
+import Mapa from './Mapa'
 
 // Cada tela registra a própria rota em src/apps/<app>/<area>/<codigo>/rota.tsx.
 // Nenhuma tela edita este arquivo: o glob encontra todas.
@@ -34,5 +35,6 @@ export function criarRoteador() {
         })),
     }
   })
-  return createBrowserRouter([{ path: '/', element: <Navigate to="/loja" replace /> }, ...filhos])
+  const raiz = import.meta.env.DEV ? <Mapa /> : <Navigate to="/loja" replace />
+  return createBrowserRouter([{ path: '/', element: raiz }, ...filhos])
 }
