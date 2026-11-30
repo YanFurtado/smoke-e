@@ -200,8 +200,9 @@ final class MontadorNfce
                 $pr->vOutro = $item['vOutro'];
             }
             $pr->indTot = 1;
-            // NT 2026.005, I17d: atividade do Simples por item, quando a nota leva IBS/CBS.
-            if ($simplesNacional && $regra['modo'] !== IbsCbs::NAO_INFORMAR) {
+            // NT 2026.005, I17d: atividade do Simples por item, quando a nota leva IBS/CBS. Fica fora no
+            // teste de 2026: o validador da calculadora (NT v1.36) ainda recusa o campo, e ele é opcional.
+            if ($simplesNacional && $regra['modo'] !== IbsCbs::NAO_INFORMAR && !$regra['teste_2026']) {
                 $pr->cAtivSN = $regra['cativsn'];
             }
             $make->tagprod($pr);
