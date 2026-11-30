@@ -6,9 +6,9 @@
 */
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { Icone } from '@/ui'
 import { CabecalhoPagina, ChamadaWhatsApp } from './componentes'
 import { PAGINAS, paginaDoSlug, type PaginaInstitucional } from './conteudo'
-import { IconeSeta } from './Icones'
 import { lojaDaSigla } from './lojas'
 import './paginas.css'
 
@@ -28,7 +28,7 @@ function itensDoMenu(base: string): ItemMenu[] {
 function MenuLateral({ itens, ativo }: { itens: ItemMenu[]; ativo: string }) {
   return (
     <nav aria-label="Ajuda e institucional">
-      <p className="text-[13px] font-semibold leading-5 text-(--pg-secundario)">Ajuda e institucional</p>
+      <p className="text-[13px] font-semibold leading-5 text-loja-secundario">Ajuda e institucional</p>
       <ul className="mt-3 grid gap-1">
         {itens.map((it) => {
           const on = it.chave === ativo
@@ -38,13 +38,13 @@ function MenuLateral({ itens, ativo }: { itens: ItemMenu[]; ativo: string }) {
                 to={it.para}
                 aria-current={on ? 'page' : undefined}
                 className={
-                  'relative flex h-10 items-center rounded-lg px-3.5 text-[14px] leading-5 transition-colors ' +
+                  'relative flex h-10 items-center rounded-controle px-3.5 text-[14px] leading-5 transition-colors ' +
                   (on
-                    ? 'bg-(--pg-cartao) font-semibold text-(--pg-texto)'
-                    : 'text-(--pg-secundario) hover:bg-(--pg-cartao)/60 hover:text-(--pg-texto)')
+                    ? 'bg-loja-cartao font-semibold text-loja-texto'
+                    : 'text-loja-secundario hover:bg-loja-cartao/60 hover:text-loja-texto')
                 }
               >
-                {on && <span aria-hidden="true" className="absolute top-2 left-0 h-6 w-[3px] rounded-sm bg-(--pg-verde)" />}
+                {on && <span aria-hidden="true" className="absolute top-2 left-0 h-6 w-[3px] rounded-sm bg-loja-verde" />}
                 {it.rotulo}
               </Link>
             </li>
@@ -59,15 +59,15 @@ function ListaPaginas({ itens, titulo, className = '' }: { itens: ItemMenu[]; ti
   return (
     <nav aria-label={titulo} className={className}>
       <h2 className="text-[15px] font-semibold leading-[22px]">{titulo}</h2>
-      <ul className="mt-3 overflow-hidden rounded-xl border border-(--pg-linha) bg-(--pg-cartao)">
+      <ul className="mt-3 overflow-hidden rounded-cartao border border-loja-linha bg-loja-cartao">
         {itens.map((it, i) => (
-          <li key={it.chave} className={i > 0 ? 'border-t border-(--pg-linha)' : ''}>
+          <li key={it.chave} className={i > 0 ? 'border-t border-loja-linha' : ''}>
             <Link
               to={it.para}
-              className="flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-[14px] leading-5 hover:bg-(--pg-fundo)"
+              className="flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-[14px] leading-5 hover:bg-loja-fundo"
             >
               {it.rotulo}
-              <IconeSeta className="shrink-0 text-(--pg-apagado)" />
+              <Icone nome="seta-direita" className="text-loja-apagado" />
             </Link>
           </li>
         ))}
@@ -80,7 +80,7 @@ function AvisoRevisaoJuridica() {
   return (
     <p
       role="note"
-      className="mt-4 rounded-lg border border-[#e7c66b] bg-[#fff6dc] px-3.5 py-2.5 text-[13px] leading-5 text-[#5c4a18]"
+      className="mt-4 rounded-controle border border-[#e7c66b] bg-[#fff6dc] px-3.5 py-2.5 text-[13px] leading-5 text-[#5c4a18]"
     >
       <b className="font-semibold">Revisão jurídica pendente.</b> Este texto ainda passa pela revisão do jurídico antes da
       publicação.
@@ -93,11 +93,11 @@ function Pagina({ pagina, base, itens }: { pagina: PaginaInstitucional; base: st
   const loja = lojaDaSigla(sigla)
   const { Conteudo, contato } = pagina
   return (
-    <div className="mx-auto max-w-[1264px] px-4 pt-6 pb-16 md:px-8 md:pt-10 lg:flex lg:gap-10 xl:gap-[72px]">
-      <aside className="hidden shrink-0 pt-[38px] lg:block lg:w-[232px] xl:w-[248px]">
+    <div className="mx-auto max-w-[1264px] px-4 pt-6 pb-16 tablet:px-8 tablet:pt-10 lg:flex lg:gap-10 computador:gap-[72px]">
+      <aside className="hidden shrink-0 pt-[38px] lg:block lg:w-[232px] computador:w-[248px]">
         <MenuLateral itens={itens} ativo={pagina.slug} />
       </aside>
-      <article className="min-w-0 max-w-[760px] flex-1" aria-labelledby="titulo-pagina">
+      <article className="min-w-0 max-w-[760px] flex-1">
         <CabecalhoPagina
           migalhas={[{ rotulo: 'Início', para: base }, { rotulo: pagina.menu }]}
           chamada={pagina.chamada}
@@ -128,8 +128,8 @@ function Pagina({ pagina, base, itens }: { pagina: PaginaInstitucional; base: st
 
 function Indice({ base, itens, naoAchou }: { base: string; itens: ItemMenu[]; naoAchou: boolean }) {
   return (
-    <div className="mx-auto max-w-[1264px] px-4 pt-6 pb-16 md:px-8 md:pt-10">
-      <article className="max-w-[760px]" aria-labelledby="titulo-pagina">
+    <div className="mx-auto max-w-[1264px] px-4 pt-6 pb-16 tablet:px-8 tablet:pt-10">
+      <article className="max-w-[760px]">
         <CabecalhoPagina
           migalhas={[{ rotulo: 'Início', para: base }, { rotulo: 'Ajuda' }]}
           chamada="Ajuda"
@@ -162,7 +162,7 @@ export default function PaginasInstitucionais() {
   }, [pagina])
 
   return (
-    <div className="pg-loja min-h-full" data-tela="E13">
+    <div className="loja" data-tela="E13">
       {pagina ? (
         <Pagina pagina={pagina} base={base} itens={itens} />
       ) : (

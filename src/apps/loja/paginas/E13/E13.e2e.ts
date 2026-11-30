@@ -1,22 +1,4 @@
-import type { Page } from '@playwright/test'
-import { test, expect, capturarTela } from '../../../../../tests/e2e/utilitarios/teste'
-
-/*
-  Enquanto o onda0/design não chega ao branch, as fontes da loja (Poppins e o pincel SH Brush) não têm
-  @font-face no app. Só para a captura, injeta as duas se ainda faltarem, para a imagem sair como no site.
-*/
-async function fontesDaLoja(page: Page) {
-  // document.fonts.check() devolve true para fonte que nem foi declarada; por isso procura pelo nome
-  const temPincel = await page.evaluate(() => [...document.fonts].some((f) => f.family.replace(/["']/g, '') === 'SH Brush'))
-  if (temPincel) return
-  await page.addStyleTag({ url: 'https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap' }).catch(() => {})
-  await page.addStyleTag({
-    content: '@font-face{font-family:"SH Brush";src:url("/smokehouse-ecommerce/assets/web/brush.woff2") format("woff2")}',
-  })
-  await page.evaluate(async () => {
-    await Promise.all([document.fonts.load('40px "SH Brush"'), document.fonts.load('600 16px Poppins')])
-  })
-}
+import { test, expect, capturarTela } from '@testes/e2e/utilitarios/teste'
 
 test.describe('E13 · Páginas institucionais', () => {
   test('E13 · trocas abre com prazos, regras e chamada para o WhatsApp da PNZ', async ({ page }) => {
@@ -79,7 +61,6 @@ test.describe('E13 · Páginas institucionais', () => {
   test('E13 · captura da página de trocas', { tag: '@captura' }, async ({ page }, testInfo) => {
     await page.goto('/loja/pnz/ajuda/trocas')
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    await fontesDaLoja(page)
     await capturarTela(page, 'E13', testInfo)
   })
 })

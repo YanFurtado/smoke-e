@@ -6,6 +6,7 @@
   - Termos e Regras de promoção ganharam uma linha de resumo, como as outras páginas.
 */
 import { useState, type ReactNode } from 'react'
+import { BotaoLoja } from '@/ui/loja'
 import { horarioTexto, LOJAS, type LojaPublica } from './lojas'
 
 export type SlugPagina = 'entrega' | 'trocas' | 'pagamento' | 'promocoes' | 'privacidade' | 'termos' | 'sobre'
@@ -37,16 +38,16 @@ const PRAZOS = [
 
 function PrazosTroca() {
   return (
-    <ul aria-label="Prazos" className="mb-8 grid gap-2.5 md:mb-10 md:grid-cols-3 md:gap-3">
+    <ul aria-label="Prazos" className="mb-8 grid gap-2.5 tablet:mb-10 tablet:grid-cols-3 tablet:gap-3">
       {PRAZOS.map((p) => (
         <li
           key={p.prazo}
-          className="flex items-center gap-4 rounded-xl border border-(--pg-linha) bg-(--pg-cartao) px-4 py-3 md:flex-col md:items-start md:gap-2 md:px-[18px] md:py-4"
+          className="flex items-center gap-4 rounded-cartao border border-loja-linha bg-loja-cartao px-4 py-3 tablet:flex-col tablet:items-start tablet:gap-2 tablet:px-[18px] tablet:py-4"
         >
-          <span className="pg-pincel w-[88px] shrink-0 text-2xl leading-7 text-(--pg-verde) md:w-auto md:text-[30px] md:leading-[34px]">
+          <span className="font-pincel w-[88px] uppercase shrink-0 text-2xl leading-7 text-loja-verde tablet:w-auto tablet:text-[30px] tablet:leading-[34px]">
             {p.prazo}
           </span>
-          <span className="text-[13px] leading-5 text-(--pg-secundario)">{p.texto}</span>
+          <span className="text-[13px] leading-5 text-loja-secundario">{p.texto}</span>
         </li>
       ))}
     </ul>
@@ -79,18 +80,18 @@ export const EVENTO_REVER_COOKIES = 'loja:rever-cookies'
 function BotaoReverCookies() {
   const [pedido, setPedido] = useState(false)
   return (
-    <p>
-      <button
-        type="button"
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <BotaoLoja
+        variante="escuro"
+        className="mt-1"
         onClick={() => {
           window.dispatchEvent(new CustomEvent(EVENTO_REVER_COOKIES))
           setPedido(true)
         }}
-        className="mt-1 inline-flex h-11 items-center rounded-lg bg-(--pg-preto) px-5 text-[14px] font-medium text-white hover:bg-[#262925]"
       >
         Rever minha escolha de cookies
-      </button>
-      <span role="status" className="ml-3 text-[13px] text-(--pg-apagado)">
+      </BotaoLoja>
+      <span role="status" className="text-[13px] text-loja-apagado">
         {pedido ? 'O aviso de cookies abre de novo para você escolher.' : ''}
       </span>
     </p>
@@ -190,7 +191,7 @@ export const PAGINAS: PaginaInstitucional[] = [
           {BANDEIRAS.map((b) => (
             <li
               key={b}
-              className="rounded-md border border-(--pg-linha) bg-(--pg-cartao) px-2.5 py-1 text-[11px] font-bold uppercase leading-4 tracking-wide text-(--pg-texto)"
+              className="rounded-md border border-loja-linha bg-loja-cartao px-2.5 py-1 text-[11px] font-bold uppercase leading-4 tracking-wide text-loja-texto"
             >
               {b}
             </li>
@@ -336,9 +337,9 @@ export const PAGINAS: PaginaInstitucional[] = [
           WhatsApp, você consulta, reserva e retira na loja, ou recebe em casa.
         </p>
         <h2>Nossas lojas</h2>
-        <ul aria-label="Nossas lojas" className="grid gap-3 md:grid-cols-2">
+        <ul aria-label="Nossas lojas" className="grid gap-3 tablet:grid-cols-2">
           {Object.values(LOJAS).map((l) => (
-            <li key={l.sigla} className="rounded-xl border border-(--pg-linha) bg-(--pg-cartao) p-4 text-[13px] leading-5 text-(--pg-secundario)">
+            <li key={l.sigla} className="rounded-cartao border border-loja-linha bg-loja-cartao p-4 text-[13px] leading-5 text-loja-secundario">
               <b className="block text-[15px] leading-6">Smoke House {l.codigo}</b>
               <span className="mt-1 block">{l.endereco}</span>
               <span className="mt-1 block">{horarioTexto(l)}</span>

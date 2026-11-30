@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
-import { renderTela } from '../../../../../tests/unit/utilitarios/render'
+import { renderTela } from '@testes/unit/utilitarios/render'
 import { EVENTO_REVER_COOKIES, PAGINAS } from './conteudo'
 import rota from './rota'
 
