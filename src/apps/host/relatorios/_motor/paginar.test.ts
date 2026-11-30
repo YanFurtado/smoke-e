@@ -4,7 +4,10 @@ import { vendasPorPeriodo } from './definicoes/vendas-por-periodo'
 import { larguraPdf, medidorPdf, quebrar } from './metricas'
 import { montarModelo } from './montar'
 import { A4, paginar } from './paginar'
-import { relatorioVendasPorPeriodo } from './stub-rpc'
+import { dadosDoExemplo } from './definicoes/vendas-por-periodo.exemplo'
+import type { FiltrosRelatorio as FiltrosExemplo } from './tipos'
+
+const relatorioVendasPorPeriodo = async (f: FiltrosExemplo) => dadosDoExemplo(f)
 import type { ElementoTexto, Pagina } from './tipos'
 
 const textos = (p: Pagina, papel?: ElementoTexto['papel']) =>
