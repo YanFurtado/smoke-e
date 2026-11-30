@@ -416,14 +416,14 @@ function Cadastro({ id }: { id: string }) {
       produto={produto}
       precos={precos}
       irPara={irPara}
-      linkRelatorio={(t) => urlDaTela('H24', { r: t === 'custo' ? 'historico_custo' : 'precos_alterados', prod: produto.id })}
+      linkRelatorio={(t) => urlDaTela('H24', { r: t === 'custo' ? 'historico-custo' : 'precos-alterados', prod: produto.id })}
     />
   )
   const blocoMov = produto && (
     <BlocoMovimentos
       produto={produto}
       irPara={irPara}
-      linkRelatorio={urlDaTela('H24', { r: 'entrada_saida_estoque', prod: produto.id })}
+      linkRelatorio={urlDaTela('H24', { r: 'entrada-saida-estoque', prod: produto.id })}
       linkRastrear={urlDaTela('H11', { produto: produto.id, local: localAberto })}
     />
   )

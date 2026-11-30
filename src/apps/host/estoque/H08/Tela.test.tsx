@@ -48,7 +48,7 @@ beforeEach(() => {
   m.carregarHistoricoPreco.mockResolvedValue(structuredClone(PRECOS_EXEMPLO))
   m.idDaMarca.mockImplementation(async (nome: string) => (nome === 'Clipper' ? 'marca-clipper' : nome ? 'marca-nova' : null))
   m.gravarProduto.mockImplementation(async (id: string | null) => id ?? 'prod-novo')
-  m.gerarCodigo.mockResolvedValue('2000000012348')
+  m.gerarCodigo.mockResolvedValue('2000000012346')
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:previa')
   globalThis.URL.revokeObjectURL = vi.fn()
 })
@@ -107,7 +107,7 @@ describe('H08 · Cadastro de produto', () => {
     abrir('novo')
     await screen.findByRole('heading', { name: 'Novo produto' })
     fireEvent.click(screen.getByRole('button', { name: 'Gerar' }))
-    await waitFor(() => expect(campo('Código de barras').value).toBe('2000000012348'))
+    await waitFor(() => expect(campo('Código de barras').value).toBe('2000000012346'))
     expect(screen.getByText('Código interno da loja (começa com 2)')).toBeInTheDocument()
   })
 

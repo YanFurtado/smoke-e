@@ -450,13 +450,13 @@ export function BlocoFiscal(
           value={form.csosn}
           disabled={leitura}
           erro={erros.csosn}
-          ajuda={daCategoria('csosn')}
+          ajuda={daCategoria('csosn') ?? csosn.find(([c]) => c === form.csosn)?.[1]}
           onChange={(e) => mudar('csosn', e.target.value)}
         >
           <option value="">Escolher</option>
           {csosn.map(([c, d]) => (
-            <option key={c} value={c}>
-              {c} · {d}
+            <option key={c} value={c} title={d}>
+              {c}
             </option>
           ))}
         </CampoSelecao>
