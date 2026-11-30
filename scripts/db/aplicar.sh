@@ -25,6 +25,7 @@ done
 
 # Tabela de controle (idempotente). Fica fora do esquema exposto pela API.
 psql_remoto <<'SQL'
+set client_min_messages = warning;
 create schema if not exists controle;
 revoke all on schema controle from public;
 create table if not exists controle.migracoes (
@@ -74,10 +75,11 @@ for f in "${pendentes[@]}"; do
   echo "→ aplicando $nome"
   {
     echo "set client_min_messages = warning;"
+    echo "\\set QUIET on"
     cat "$f"
     echo
     echo "insert into controle.migracoes (nome, checksum, aplicada_por) values ('$nome', '$soma', '$quem');"
-  } | psql_remoto -1
+  } | psql_remoto -1 -o /dev/null
   echo "  ok"
 done
 
