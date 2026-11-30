@@ -18,6 +18,7 @@ export {
   type Tamanho,
 } from './documento/documento'
 export { comoTexto, normalizarTexto } from './documento/diagramar'
+export { paraLinhasBobina } from './documento/para-bobina'
 
 // destinos
 // gerarPulsoGaveta fica de fora de propósito: gaveta só por abrirGavetaSeDinheiro

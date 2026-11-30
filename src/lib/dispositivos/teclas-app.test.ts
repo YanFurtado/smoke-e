@@ -1,4 +1,6 @@
+import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useTeclas } from '@/ui/useTeclas'
 import { bloquearAtalhosDoNavegador, ehAtalhoDoNavegador } from './teclas-app'
 
 afterEach(() => {
@@ -35,6 +37,24 @@ describe('DV-01 · teclas no app instalado', () => {
       expect(tecla('x').defaultPrevented).toBe(false)
     } finally {
       window.removeEventListener('keydown', atalhosDaTela)
+      desligar()
+    }
+  })
+
+  it('com o useTeclas do pdv-design (que ignora tecla já cancelada): o F11 abre o menu no app', () => {
+    window.__TAURI__ = { core: { invoke: vi.fn() } }
+    const desligar = bloquearAtalhosDoNavegador() // a moldura liga antes das telas
+    const menu = vi.fn()
+    const { unmount } = renderHook(() => useTeclas({ F11: menu }))
+    try {
+      // F5 não é tecla do caixa: ninguém trata, e o WebView não recarrega
+      const f5 = tecla('F5')
+      expect(f5.defaultPrevented).toBe(true)
+      const f11 = tecla('F11')
+      expect(menu).toHaveBeenCalledTimes(1)
+      expect(f11.defaultPrevented).toBe(true)
+    } finally {
+      unmount()
       desligar()
     }
   })

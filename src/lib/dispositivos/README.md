@@ -31,7 +31,7 @@ Montador: `linha(texto)` (quebra por palavra; `\n` separa), `colunas(esq, dir)`,
 - 48 colunas na bobina de 80 mm (fonte A). Use `configAtual().colunas` (há térmica de 42).
 - Acentos: tabela PC850 por padrão (`codificacao` em `ConfigDispositivos`); o que não existe na tabela vira a letra sem acento. Cada caractere ocupa uma coluna (travessão vira hífen, reticências viram "...").
 - Falha (impressora desligada, sem papel, nome errado) lança `ErroDispositivo` com mensagem para a tela. Ofereça "Imprimir de novo".
-- `comoTexto(doc)` devolve as linhas como texto (teste e pré-visualização). `gerarBobinaHtml(doc)` + `estilosBobina(doc)` montam a bobina dentro de uma tela.
+- Pré-visualização na tela: `<Bobina linhas={paraLinhasBobina(doc)} />` (componente do `src/ui`) mostra o mesmo que vai sair na térmica. `comoTexto(doc)` devolve as linhas como texto (teste).
 
 **Datas:** passe a hora gravada pelo servidor (`formatar.dataHora(iso)`, fuso America/Recife). Os modelos nunca usam a hora do aparelho.
 
@@ -114,12 +114,14 @@ if (!online && !podeOffline('troca')) avisar(motivoBloqueioOffline('troca'))
 
 const r = await registrarVenda(
   { uuid_local, loja_id, terminal_id, caixa_id, tipo: 'dav', formas: ['dinheiro'], itens: [{ produto_id, quantidade }], payload },
-  (envio) => rpc.finalizarVenda(envio),      // envio = { uuid_local, origem_offline, criada_em_local, hora_servidor_estimada, payload }
+  (envio) => rpc.registrarVendaOffline(envio), // envio = { uuid_local, origem_offline, criada_em_local, hora_servidor_estimada, payload }
 )
 // r.enviada === true → r.resultado é o retorno da RPC; false → ficou na fila e sobe sozinha
 
-const fila = useFilaVendas({ online, enviar: (e) => rpc.finalizarVenda(e), aoEnviar: () => recarregarCaixa() })
+const fila = useFilaVendas({ online, enviar: (e) => rpc.registrarVendaOffline(e), aoEnviar: () => recarregarCaixa() })
 ```
+
+**RPC pedida ao pdv-banco (ainda não existe):** `finalizar_venda` exige a venda aberta no servidor (`abrir_venda` + itens), o que não dá sem conexão. A fila precisa de `registrar_venda_offline(p_venda jsonb)`: cria e finaliza numa transação, idempotente por `uuid_local` (devolve a mesma venda com `duplicada = true`), com `origem_offline = true` aceitando a frente negativa, datas pelo `agora()` do servidor (guarda `criada_em_local` só como informação) e sem PRAZO, Crédito do cliente e Crédito de troca. Se já houver venda aberta com o mesmo `uuid_local` (passe o mesmo uuid em `abrir_venda(p_uuid_local)`), ela é finalizada com os itens do envio. O `enviar` recebe `origem_offline`: online pode seguir por `finalizar_venda`; na drenagem da fila, `registrar_venda_offline`.
 
 - A venda entra na fila **antes** do envio e só sai quando o servidor confirma. Idempotente por `uuid_local`: mantenha o mesmo uuid enquanto a venda está na tela.
 - Payload e itens ficam cifrados (AES-GCM, chave não extraível do aparelho). Os campos de controle (uuid, loja, terminal, situação) ficam claros.
