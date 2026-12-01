@@ -3,7 +3,7 @@
 
 import { lerRelatorio } from '../leituras'
 import type { DadosRelatorio, DefinicaoRelatorio, FiltrosRelatorio, Linha } from '../tipos'
-import { diferenca, doOperador, rotulo, texto, valor, variacao } from './_comum'
+import { diferenca, rotulo, texto, valor, variacao } from './_comum'
 
 type Carregar = (f: FiltrosRelatorio, a: { lojaId: string }) => Promise<DadosRelatorio>
 const linhasDe = (r: { linhas: Record<string, unknown>[] }) => r.linhas ?? []
@@ -270,18 +270,15 @@ export const precosAlterados: DefinicaoRelatorio = {
   ],
 }
 export const carregarPrecosAlterados: Carregar = async (f, a) => ({
-  // a consulta de preços não filtra por operador no banco: o filtro vale pelo nome do usuário
-  precos: doOperador(
-    linhasDe(await lerRelatorio('precos_alterados', f, a.lojaId)).map(
-      (l): Linha => ({
-        data: texto(l.data),
-        produto: texto(l.produto),
-        de: valor(l.de),
-        para: valor(l.para),
-        variacao: variacao(l.de, l.para),
-        usuario: texto(l.usuario),
-      }),
-    ),
-    f,
+  // o operador é filtrado no banco (p_operador_id, migração 0960)
+  precos: linhasDe(await lerRelatorio('precos_alterados', f, a.lojaId)).map(
+    (l): Linha => ({
+      data: texto(l.data),
+      produto: texto(l.produto),
+      de: valor(l.de),
+      para: valor(l.para),
+      variacao: variacao(l.de, l.para),
+      usuario: texto(l.usuario),
+    }),
   ),
 })

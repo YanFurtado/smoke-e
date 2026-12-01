@@ -4,7 +4,7 @@
 import type { ResumoCaixa } from '@/lib/rpc/tipos-retorno'
 import { centavos } from '../formatos'
 import type { DadosRelatorio, DefinicaoRelatorio, FiltrosRelatorio, Linha } from '../tipos'
-import { diasDoPeriodo, doOperador, reaisDe, rotulo, texto, valor } from './_comum'
+import { diasDoPeriodo, reaisDe, rotulo, texto, valor } from './_comum'
 
 type Carregar = (f: FiltrosRelatorio, a: { lojaId: string }) => Promise<DadosRelatorio>
 
@@ -79,7 +79,7 @@ export const fechamento: DefinicaoRelatorio = {
 
 /** Junta os resumos dos caixas do período nas seções do fechamento. Exportada para o teste. */
 export function fechamentoDosResumos(
-  caixas: Array<{ id: string; terminal: number; operador: string; aberto_em: string; fechado_em: string | null; vendido: number; situacao: string }>,
+  caixas: Array<{ id: string; terminal: number; operador: string; operador_id?: string; aberto_em: string; fechado_em: string | null; vendido: number; situacao: string }>,
   resumos: ResumoCaixa[],
 ): DadosRelatorio {
   const porId = new Map(resumos.map((r) => [r.caixa_id, r]))
@@ -154,9 +154,9 @@ export const carregarFechamento: Carregar = async (f, a) => {
     const lotes = await Promise.all(dias.slice(i, i + 7).map((d) => caixasDoDia({ p_loja_id: a.lojaId, p_data: d })))
     for (const cx of lotes.flat()) vistos.set(cx.id, cx)
   }
-  const nome = (f.operadorNome ?? '').toLowerCase()
+  // filtro Operador pelo id de quem abriu o caixa (operador_id, migração 0960)
   const caixas = [...vistos.values()]
-    .filter((cx) => !f.operadorId || cx.operador.toLowerCase() === nome)
+    .filter((cx) => !f.operadorId || cx.operador_id === f.operadorId)
     .sort((x, y) => x.aberto_em.localeCompare(y.aberto_em))
   const resumos: ResumoCaixa[] = []
   for (let i = 0; i < caixas.length; i += 6) {
@@ -267,9 +267,9 @@ function saldoCentavos(ls: readonly Linha[]): number {
 
 async function lancamentos(f: FiltrosRelatorio, lojaId: string): Promise<Linha[]> {
   const { caixaGeral: lerCaixaGeral } = await import('@/lib/rpc')
-  const linhas = await lerCaixaGeral({ p_loja_id: lojaId, p_de: f.inicio, p_ate: f.fim })
-  // caixa_geral não filtra por operador no banco: o filtro vale pelo usuário do lançamento
-  return doOperador(lancamentosDasLinhas(linhas), f)
+  // o operador é filtrado no banco (p_operador_id, migração 0960)
+  const linhas = await lerCaixaGeral({ p_loja_id: lojaId, p_de: f.inicio, p_ate: f.fim, ...(f.operadorId ? { p_operador_id: f.operadorId } : {}) })
+  return lancamentosDasLinhas(linhas)
 }
 
 /** Lançamento (valor sempre positivo + tipo) em colunas Entrada e Saída. Exportada para o teste. */

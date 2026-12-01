@@ -1,10 +1,12 @@
 // Moldura do caixa (DAV e NFC-e): topo, abas, rodapé de teclas e situação do servidor.
 // Envolve todas as telas de /caixa. API para as telas em ./index.ts; componentes em @/ui.
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, type FormEvent, type KeyboardEvent as KeyboardEventReact, type ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Abas, BarraSuperior, RodapeTeclas, Situacao } from '@/ui'
+import { useLeitorCodigo } from '@/lib/dispositivos'
 import { ProvedorConfirmar } from './confirmar'
-import { APLICATIVOS, abaAtiva, abasDoCaixa, caminhoDaTela, modoDoCaminho, useModoCaixa } from './navegacao'
+import { APLICATIVOS, abaAtiva, abasDoCaixa, caminhoDaTela, ehCaminhoDaVenda, modoDoCaminho, telaExiste, useModoCaixa } from './navegacao'
+import { PortaoDeLogin, PortaoDoCaixa, type SituacaoCaixa } from './portao'
 import { nomeDoTerminal, useSessaoCaixa } from './sessao'
 import { ProvedorServidor, useSituacaoServidor, type ProvedorServidorProps } from './servidor'
 import { ProvedorRodape, useGuardaDeTeclas, useTeclasDoRodape } from './teclas'
@@ -15,33 +17,87 @@ export interface MolduraCaixaProps {
   monotonico?: ProvedorServidorProps['monotonico']
   /** Só para testes: conteúdo no lugar do <Outlet />. */
   children?: ReactNode
+  /** Vitrine e testes: situação do caixa fixa, sem perguntar ao banco (ver ./portao.tsx). */
+  situacaoCaixa?: SituacaoCaixa
 }
 
-export default function MolduraCaixa({ fonteHora, monotonico, children }: MolduraCaixaProps) {
+export default function MolduraCaixa({ fonteHora, monotonico, children, situacaoCaixa }: MolduraCaixaProps) {
   const modo = useModoCaixa()
+  const lancarDoCaixaLivre = useLancarDoCaixaLivre()
   return (
-    <div
-      data-app={modo}
-      className="flex h-dvh flex-col overflow-hidden bg-fundo text-tinta"
-      // tecla do rodapé clicada não tira o foco do campo de busca
-      onMouseDownCapture={(e) => {
-        if ((e.target as Element).closest?.('footer [aria-keyshortcuts]')) e.preventDefault()
-      }}
-    >
-      <ProvedorRodape>
-        <ProvedorServidor fonte={fonteHora} monotonico={monotonico}>
-          <ProvedorConfirmar>
-            <Guarda />
-            <Topo />
-            <AbasDoCaixa />
-            <AvisoSemConexao />
-            <main className="relative min-h-0 flex-1 overflow-y-auto">{children ?? <Outlet />}</main>
-            <Rodape />
-          </ProvedorConfirmar>
-        </ProvedorServidor>
-      </ProvedorRodape>
-    </div>
+    <PortaoDeLogin>
+      <div
+        data-app={modo}
+        className="flex h-dvh flex-col overflow-hidden bg-fundo text-tinta"
+        // tecla do rodapé clicada não tira o foco do campo de busca
+        onMouseDownCapture={(e) => {
+          if ((e.target as Element).closest?.('footer [aria-keyshortcuts]')) e.preventDefault()
+        }}
+        onKeyDown={lancarDoCaixaLivre.aoTeclar}
+        onInput={lancarDoCaixaLivre.aoDigitar}
+      >
+        <ProvedorRodape>
+          <ProvedorServidor fonte={fonteHora} monotonico={monotonico}>
+            <ProvedorConfirmar>
+              <Guarda />
+              <Topo />
+              <AbasDoCaixa />
+              <AvisoSemConexao />
+              <main className="relative min-h-0 flex-1 overflow-y-auto">
+                <PortaoDoCaixa situacaoCaixa={situacaoCaixa}>{children ?? <Outlet />}</PortaoDoCaixa>
+              </main>
+              <Rodape />
+            </ProvedorConfirmar>
+          </ProvedorServidor>
+        </ProvedorRodape>
+      </div>
+    </PortaoDeLogin>
   )
+}
+
+/**
+ * No Caixa livre (D02) o primeiro produto abre a Venda em andamento (D04), que lança o item:
+ * leitura do leitor ou Enter na busca vão para a D04 com o texto em location.state.lancar; um nome
+ * digitado (primeira letra) vai para a D04 com location.state.abrirBusca, e a D04 abre a busca (D03).
+ * Números esperam o Enter: o leitor digita rápido e a troca de tela no meio da leitura perderia teclas.
+ * (A D02 não trata o Enter; quando tratar, o preventDefault dela tem prioridade.)
+ */
+function useLancarDoCaixaLivre() {
+  const { pathname } = useLocation()
+  const navegar = useNavigate()
+  const limpo = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  const ativo = telaExiste('D04') && limpo === caminhoDaTela('D02')
+  const ir = useCallback((lancar: string) => navegar(caminhoDaTela('D04'), { state: { lancar } }), [navegar])
+
+  useLeitorCodigo(({ codigo, restoNoCampo }) => ir(`${restoNoCampo}${codigo}`), {
+    ativo,
+    ignorar: () => !!document.querySelector('[aria-modal="true"]'),
+  })
+
+  const ehBusca = (alvo: EventTarget) =>
+    (alvo as HTMLElement).tagName === 'INPUT' && (alvo as HTMLElement).getAttribute('aria-label') === 'Buscar produto'
+
+  const aoTeclar = useCallback(
+    (e: KeyboardEventReact<HTMLDivElement>) => {
+      if (!ativo || e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing || !ehBusca(e.target)) return
+      const texto = (e.target as HTMLInputElement).value.trim()
+      if (!texto) return
+      e.preventDefault()
+      ir(texto)
+    },
+    [ativo, ir],
+  )
+
+  const aoDigitar = useCallback(
+    (e: FormEvent<HTMLDivElement>) => {
+      if (!ativo || !ehBusca(e.target)) return
+      const texto = (e.target as HTMLInputElement).value
+      if (/[a-zà-úç]/i.test(texto)) navegar(caminhoDaTela('D04'), { state: { abrirBusca: texto } })
+    },
+    [ativo, navegar],
+  )
+
+  return { aoTeclar, aoDigitar }
 }
 
 /** F1 a F11 presos no caixa e Esc sem dono: fora da Venda, volta para a Venda. */
@@ -49,9 +105,8 @@ function Guarda() {
   const navegar = useNavigate()
   const { pathname } = useLocation()
   const escSemDono = useCallback(() => {
-    const venda = modoDoCaminho(pathname) === 'nfce' ? caminhoDaTela('N01') : caminhoDaTela('D02')
-    if (pathname.replace(/\/+$/, '') === venda) return false
-    navegar(venda)
+    if (ehCaminhoDaVenda(pathname)) return false
+    navegar(modoDoCaminho(pathname) === 'nfce' ? caminhoDaTela('N01') : caminhoDaTela('D02'))
     return true
   }, [pathname, navegar])
   useGuardaDeTeclas(escSemDono)

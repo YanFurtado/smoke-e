@@ -4,6 +4,8 @@
 //
 //   /src/apps/caixa/_moldura/vitrine/index.html?url=/caixa
 //   ...&usuario=Ana&terminal=2
+//   ...&caixa=aberto | fechado | sem_caixa: situação do caixa fixa para o portão (não vai ao banco). Sem o
+//   parâmetro o portão deixa passar (o terminal da vitrine não é um terminal do banco).
 import '@/ui/estilos.css'
 import React, { Suspense } from 'react'
 import ReactDOM from 'react-dom/client'
@@ -12,6 +14,7 @@ import { listarTelas } from '@/app/roteador'
 import { definirSessaoTeste, LOJA_PNZ, TERMINAL_01 } from '@/lib/sessao/testes'
 import MolduraCaixa from '../moldura'
 import { caminhoDaTela } from '../navegacao'
+import type { SituacaoCaixa } from '../portao'
 
 const busca = new URLSearchParams(location.search)
 const numeroTerminal = Number(busca.get('terminal') ?? 1)
@@ -21,8 +24,15 @@ definirSessaoTeste({
   perfil: 'operador_caixa',
   permissoes: ['caixa.abrir', 'caixa.fechar', 'caixa.vender', 'nfce.vender', 'caixa.sangria', 'caixa.suprimento', 'clientes.ver'],
   loja: LOJA_PNZ,
-  terminal: { ...TERMINAL_01, numero: numeroTerminal, nome: `Terminal ${String(numeroTerminal).padStart(2, '0')}`, serieNfce: numeroTerminal },
+  terminal: {
+    ...TERMINAL_01,
+    id: `term-pnz-${String(numeroTerminal).padStart(2, '0')}`,
+    numero: numeroTerminal,
+    nome: `Terminal ${String(numeroTerminal).padStart(2, '0')}`,
+    serieNfce: numeroTerminal,
+  },
 })
+const situacaoCaixa = (busca.get('caixa') ?? undefined) as SituacaoCaixa | undefined
 
 const telas = listarTelas().filter((t) => t.app === 'caixa' && !t.semMoldura)
 
@@ -46,7 +56,7 @@ const roteador = createMemoryRouter(
   [
     {
       path: '/caixa',
-      element: <MolduraCaixa />,
+      element: <MolduraCaixa situacaoCaixa={situacaoCaixa} />,
       children: [
         ...telas.map(
           (t): RouteObject => ({
