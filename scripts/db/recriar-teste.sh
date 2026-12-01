@@ -52,7 +52,7 @@ create or replace function auth.jwt() returns jsonb language sql stable as \$\$
 grant execute on all functions in schema auth to anon, authenticated, service_role;
 SQL
 
-DB_NAME="$DB_TESTE" "$RAIZ/scripts/db/aplicar.sh"
+DB_NAME="$DB_TESTE" CHECAR_CORPOS=0 "$RAIZ/scripts/db/aplicar.sh"
 echo "→ dados de teste"
 DB_NAME="$DB_TESTE" "$RAIZ/scripts/db/semear.sh" | tail -8
 echo "Pronto: $DB_TESTE recriado. Testes: PDV_DB=$DB_TESTE (tests/rpc/executar.ts) ou DB_NAME=$DB_TESTE scripts/db/sql.sh arquivo.sql"
