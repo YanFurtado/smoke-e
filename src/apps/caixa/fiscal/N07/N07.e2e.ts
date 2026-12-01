@@ -2,7 +2,8 @@
 // sessão falsa: Arthur no Terminal 01). A nota e a função fiscal-emitir são respondidas aqui.
 import type { Page, Route } from '@playwright/test'
 import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../../tests/e2e/utilitarios/teste'
-import { NFCE_ID, notaRest } from './exemplo'
+import type { NotaRejeitada } from './dados'
+import { NFCE_ID, NOTA, notaRest } from './exemplo'
 
 const SERVIDOR = '2026-11-24T17:43:10-03:00'
 const vitrine = (extra = '') => `/src/apps/caixa/_moldura/vitrine/index.html?url=${encodeURIComponent(`/caixa/nfce/rejeicao?nfce=${NFCE_ID}${extra}`)}`
@@ -26,10 +27,14 @@ function responder(route: Route, corpo: unknown, status = 200) {
   })
 }
 
-async function abrir(page: Page, emitir?: { status: number; corpo: unknown }) {
+async function abrir(page: Page, emitir?: { status: number; corpo: unknown }, nota: NotaRejeitada = NOTA, codigoEsperado = '778 – Informado NCM inexistente', consultar?: { status: number; corpo: unknown }) {
   await fixarHora(page, SERVIDOR, { parado: true })
   await simularRpc(page, 'terminal_info', INFO)
-  await page.route(/\/rest\/v1\/nfce\?/, (r) => responder(r, notaRest()))
+  await page.route(/\/rest\/v1\/nfce\?/, (r) => responder(r, notaRest(nota)))
+  await page.route(/\/functions\/v1\/fiscal-consultar/, (r) => {
+    if (r.request().method() === 'OPTIONS') return responder(r, 'ok')
+    return responder(r, consultar?.corpo ?? {}, consultar?.status ?? 200)
+  })
   const chamadas: unknown[] = []
   await page.route(/\/functions\/v1\/fiscal-emitir/, (r) => {
     if (r.request().method() === 'OPTIONS') return responder(r, 'ok')
@@ -37,7 +42,7 @@ async function abrir(page: Page, emitir?: { status: number; corpo: unknown }) {
     return responder(r, emitir?.corpo ?? {}, emitir?.status ?? 200)
   })
   await page.goto(vitrine())
-  await expect(page.getByTestId('n07-codigo')).toHaveText('778 – Informado NCM inexistente', { timeout: 15_000 })
+  await expect(page.getByTestId('n07-codigo')).toHaveText(codigoEsperado, { timeout: 15_000 })
   return chamadas
 }
 
@@ -90,5 +95,34 @@ test.describe('N07 · Rejeição da SEFAZ', () => {
     await clicar(/Abandonar e cancelar a venda/)
     await expect(page.getByRole('dialog', { name: /senha/i }).or(page.getByText(/senha do supervisor/i)).first()).toBeVisible()
     await capturarTela(page, 'N07-abandonar', testInfo, { paginaInteira: false })
+  })
+
+  test('FS-02 · revisão: NFC-e sem resposta da SEFAZ não deixa abandonar e oferece Consultar na SEFAZ', { tag: '@captura' }, async ({ page }, testInfo) => {
+    const pendente = { ...NOTA, situacao: 'pendente', cstat: null, xmotivo: null }
+    await abrir(page, undefined, pendente, 'Sem resposta da SEFAZ')
+    await expect(page.getByRole('button', { name: 'Abandonar a venda' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Consultar na SEFAZ' })).toBeVisible()
+    await semRolagemLateral(page)
+    await capturarTela(page, 'N07-sem-resposta', testInfo, { paginaInteira: false })
+  })
+
+  test('FS-02 · revisão: Consultar na SEFAZ autorizada fecha a janela e avisa a venda', async ({ page }, testInfo) => {
+    const pendente = { ...NOTA, situacao: 'pendente', cstat: null, xmotivo: null }
+    await abrir(page, undefined, pendente, 'Sem resposta da SEFAZ', { status: 200, corpo: { nfce_id: NFCE_ID, situacao: 'autorizada', cstat: '100', motivo: 'Autorizado o uso da NF-e', protocolo: '126260000000009' } })
+    const consultar = page.getByRole('button', { name: 'Consultar na SEFAZ' })
+    if (testInfo.project.use.hasTouch) await consultar.tap()
+    else await consultar.click()
+    await expect(page.getByTestId('n07-resultado')).toHaveText(/^Autorizada: 2626/)
+    await expect(page.getByRole('dialog')).toBeHidden()
+  })
+
+  test('FS-02 · revisão: denegada vira mensagem de suporte, sem Emitir de novo nem Abandonar', { tag: '@captura' }, async ({ page }, testInfo) => {
+    const denegada = { ...NOTA, situacao: 'denegada', cstat: '301', xmotivo: 'Uso Denegado: Irregularidade fiscal do emitente' }
+    await abrir(page, undefined, denegada, '301 – Uso Denegado: Irregularidade fiscal do emitente')
+    await expect(page.getByText(/irregularidade fiscal da loja/)).toBeVisible()
+    await expect(page.getByRole('button', { name: /Emitir de novo/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Abandonar a venda' })).toHaveCount(0)
+    await semRolagemLateral(page)
+    await capturarTela(page, 'N07-denegada', testInfo, { paginaInteira: false })
   })
 })
