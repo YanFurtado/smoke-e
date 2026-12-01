@@ -1,5 +1,6 @@
 ---
 name: pdv-financeiro
+model: sonnet
 description: Financeiro do PDV Smoke House: venda a prazo, contas a receber, dar baixa (parcial, multa e juros), recibos, desfazer baixa, extrato, cobrança, contas a pagar e caixa geral.
 ---
 
