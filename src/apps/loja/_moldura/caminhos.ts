@@ -16,6 +16,16 @@ export const caminhoLoja = {
   categoria: (s: Sigla, slug: string) => `/loja/${s}/categoria/${slug}`,
   ofertas: (s: Sigla) => `/loja/${s}/categoria/ofertas`,
   busca: (s: Sigla, texto: string) => `/loja/${s}/busca?q=${encodeURIComponent(texto.trim())}`,
+  /** E08 como página (o painel abre com abrirPainel('carrinho')) */
+  carrinho: (s: Sigla) => `/loja/${s}/carrinho`,
+  /** E09 Seus dados (primeira etapa do checkout) */
+  checkout: (s: Sigla) => `/loja/${s}/checkout`,
+  /** E10 Entrega ou retirada */
+  checkoutEntrega: (s: Sigla) => `/loja/${s}/checkout/entrega`,
+  /** E11 Pagamento */
+  checkoutPagamento: (s: Sigla) => `/loja/${s}/checkout/pagamento`,
+  /** E12 Pedido enviado */
+  pedido: (s: Sigla, codigo: string) => `/loja/${s}/pedido/${encodeURIComponent(codigo)}`,
   /** E13: entrega, trocas, pagamento, promocoes, privacidade, termos, sobre */
   ajuda: (s: Sigla, slug: string) => `/loja/${s}/ajuda/${slug}`,
   /** E14 */

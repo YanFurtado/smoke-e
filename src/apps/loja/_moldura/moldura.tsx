@@ -4,6 +4,9 @@
     sem mudar a URL (o link do colaborador e o link de um produto continuam valendo depois do "Sim").
   - E02 Escolha da loja: tela cheia, sem topo.
   - Demais telas da vitrine (E03 a E15): topo, barra de baixo no celular, rodapé, WhatsApp e painéis.
+  - Modo checkout (E09 a E12) no celular: sem barra de baixo, rodapé e WhatsApp (a tela põe a própria barra
+    fixa embaixo). E09 a E11 também trocam o topo pelo reduzido ("Finalizar pedido", sem faixa de avisos nem
+    busca); a E12 (pedido enviado) mantém o topo normal, como na prévia. Tablet e computador: tudo normal.
     Exigem a sigla de uma loja na URL (/loja/pnz/...); sem ela, voltam para a E02.
   - E15 (link do colaborador, /loja/<sigla>/v/<nome>): só confere, grava e manda para a vitrine, que pede
     a idade. Passa direto, como as rotas de prévia de teste (código terminando em -previa).
@@ -22,12 +25,22 @@ import { IconeWhatsApp } from './Icones'
 import { listarPaineis } from './paineis'
 import { FaixaColaborador } from '../vitrine/E15'
 import { Rodape } from './Rodape'
+import { TopoCheckout } from './TopoCheckout'
 import { useTamanho } from '@/ui/useTamanho'
 import './moldura.css'
 
 const PAINEIS = listarPaineis()
 
 export type TipoTela = 'idade' | 'escolha' | 'vitrine' | 'area'
+
+/** Modo checkout (só no celular): 'etapas' = E09 a E11 (topo reduzido); 'pedido' = E12 (topo normal). */
+export type ModoCheckout = 'etapas' | 'pedido'
+
+export function modoCheckoutDaTela(codigo: string | undefined): ModoCheckout | null {
+  if (codigo === 'E09' || codigo === 'E10' || codigo === 'E11') return 'etapas'
+  if (codigo === 'E12') return 'pedido'
+  return null
+}
 
 /** Pelo código da tela: E01, E02, as outras E (e a página não encontrada) e o que passa direto. */
 export function tipoDaTela(codigo: string | undefined): TipoTela {
@@ -107,7 +120,7 @@ function Portaria() {
   if (lojasCarregando) return <Raiz>{null}</Raiz>
   if (!loja) return <Navigate to={caminhoLoja.escolher()} replace />
   return (
-    <Vitrine>
+    <Vitrine checkout={modoCheckoutDaTela(tela.codigo)}>
       <Outlet />
     </Vitrine>
   )
@@ -181,9 +194,10 @@ function AvisoCookies({ acimaDaBarra }: { acimaDaBarra: boolean }) {
   )
 }
 
-function Vitrine({ children }: { children: ReactNode }) {
+function Vitrine({ children, checkout = null }: { children: ReactNode; checkout?: ModoCheckout | null }) {
   const { loja, painel, fecharPainel } = useLojaAtual()
   const celular = useTamanho() === 'celular'
+  const modoCheckout = celular ? checkout : null
   const raiz = useRef<HTMLDivElement>(null)
   const topo = useRef<HTMLElement>(null)
 
@@ -203,7 +217,7 @@ function Vitrine({ children }: { children: ReactNode }) {
       window.removeEventListener('resize', medir)
       obs?.disconnect()
     }
-  }, [])
+  }, [modoCheckout])
 
   const Painel = painel ? PAINEIS[painel]?.Componente : undefined
 
@@ -215,15 +229,21 @@ function Vitrine({ children }: { children: ReactNode }) {
       >
         Pular para o conteúdo
       </a>
-      <FaixaAvisos loja={loja} />
-      <Cabecalho ref={topo} />
+      {modoCheckout === 'etapas' ? (
+        <TopoCheckout ref={topo} />
+      ) : (
+        <>
+          <FaixaAvisos loja={loja} />
+          <Cabecalho ref={topo} />
+        </>
+      )}
       <FaixaColaborador sigla={loja.sigla} />
       <main id="conteudo" tabIndex={-1} className="flex-1 outline-none" data-loja={loja.sigla}>
         {children}
       </main>
-      <Rodape espacoBarra={celular} />
-      {celular && <BarraInferior />}
-      <BotaoWhatsApp acimaDaBarra={celular} />
+      {!modoCheckout && <Rodape espacoBarra={celular} />}
+      {celular && !modoCheckout && <BarraInferior />}
+      {!modoCheckout && <BotaoWhatsApp acimaDaBarra={celular} />}
       {Painel && (
         <Suspense fallback={null}>
           <Painel fechar={fecharPainel} />
