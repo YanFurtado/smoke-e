@@ -1,5 +1,5 @@
 -- VE-05 · finalizar_venda contra o banco real: o que a tela D07 assume (pagamento misto, troco, crédito, desconto, troca, NFC-e)
--- requer: public.finalizar_venda(uuid, jsonb, numeric, numeric, jsonb, uuid, uuid), public.registrar_troca(uuid, uuid, jsonb, text, uuid), public.nfce
+-- requer: public.finalizar_venda(uuid, jsonb, numeric, numeric, jsonb, uuid, uuid), public.registrar_troca(uuid, uuid, jsonb, text, uuid, uuid), public.nfce
 --
 -- Dados: BD-08 (PNZ, Terminal 01, arthur/bruno/admin.teste). Tudo o que o teste cria some no rollback.
 select plan(38);

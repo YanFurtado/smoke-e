@@ -3,7 +3,7 @@
 --
 -- Dados: BD-08 (loja PNZ, sedas Zomo "3 por 2", Isqueiro Clipper e Bolador). O pedido é público (anon): nenhum login é preciso para criar.
 -- Preços e estoque dos produtos do teste são fixados dentro da transação. Relógio: app.agora em 03/12/2026 10:00; a maioridade é testada às 22:00 e 00:00.
-select plan(59);
+select plan(61);
 
 set local app.agora = '2026-12-03 10:00:00-03';
 
@@ -115,6 +115,12 @@ select is((select j ->> 'desconto_promocao' from p where k = 't2x2')::numeric, 0
 select is((select j ->> 'desconto_pix' from p where k = 't3x1pix')::numeric, 1.00::numeric, 'ECO-01 · Pix: 5% de (R$ 30,00 - R$ 10,00 de promoção) = R$ 1,00, e não 5% de R$ 30,00 = R$ 1,50');
 select is((select j ->> 'total' from p where k = 't3x1pix')::numeric, 19.00::numeric, 'ECO-01 · Pix: total R$ 30,00 - R$ 10,00 - R$ 1,00 = R$ 19,00');
 select is((select j ->> 'desconto_pix' from p where k = 't3x1')::numeric, 0.00::numeric, 'ECO-01 · débito não ganha desconto de Pix');
+-- a mensagem que a loja recebe no WhatsApp também é feita pelo servidor: vírgula nos centavos e ponto no milhar, como a tela
+do $$ begin insert into p values ('t_grande', pg_temp.pedir(pg_temp.carrinho('z2', 100))); end $$;
+select is((select j ->> 'mensagem_whatsapp' from p where k = 't3x1pix') like '%*Total: R$ 19,00*%', true,
+  'ECO-01 · mensagem do WhatsApp da loja: total com vírgula nos centavos (R$ 19,00)');
+select is((select j ->> 'mensagem_whatsapp' from p where k = 't_grande') like '%*Total: R$ 1.340,00*%', true,
+  'ECO-01 · mensagem do WhatsApp da loja: R$ 1.340,00 com ponto no milhar e vírgula nos centavos');
 select is((select j ->> 'total' from p where k = 't_misto')::numeric, 30.00::numeric, 'ECO-01 · 3 por 2 misto no débito: total R$ 30,00');
 
 -- o 3 por 2 desligado nas configurações da loja

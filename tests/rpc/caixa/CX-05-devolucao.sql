@@ -1,5 +1,5 @@
 -- CX-05 · devolução (P10): valor pago de fato, venda a prazo abate a parcela mais nova primeiro, reembolso pelo que sobra
--- requer: public.registrar_devolucao(uuid, jsonb, text, uuid, uuid, uuid, uuid), public.devolucoes, public.abatimentos, public.dar_baixa(uuid[], numeric, jsonb, numeric, boolean, uuid, uuid, uuid, uuid, uuid)
+-- requer: public.registrar_devolucao(uuid, jsonb, text, uuid, uuid, uuid, uuid, numeric, uuid), public.devolucoes, public.abatimentos, public.dar_baixa(uuid[], numeric, jsonb, numeric, boolean, uuid, uuid, uuid, uuid, uuid)
 --
 -- Dados: BD-08 (PNZ, Terminal 01, arthur/bruno/admin.teste). Tudo o que o teste cria some no rollback.
 -- Relógio: app.agora fixo em 03/12/2026 10:00 (e 10:05/10:10 no teste de desfazer baixa depois da devolução).
@@ -75,8 +75,8 @@ declare item uuid;
 begin
   perform pg_temp.como('arthur');
   select id into item from public.venda_itens where venda_id = p_venda and produto_id = p_produto and not cancelado limit 1;
-  return public.registrar_devolucao(p_venda, jsonb_build_array(jsonb_build_object('venda_item_id', item, 'quantidade', p_qtd)),
-                                    p_forma, p_forma_id, p_cliente, null, p_token);
+  return (public.registrar_devolucao(p_venda, jsonb_build_array(jsonb_build_object('venda_item_id', item, 'quantidade', p_qtd)),
+                                     p_forma, p_forma_id, p_cliente, null, p_token) ->> 'id')::uuid;
 end $$;
 create function pg_temp.parcela(p_venda uuid, p_n int) returns public.titulos language sql stable as $$
   select t from public.titulos t where t.venda_id = p_venda and t.parcela = p_n

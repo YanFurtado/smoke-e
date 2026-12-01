@@ -5,6 +5,9 @@
  *   npm run test:rpc:concorrente                  tudo (numeração + estoque)
  *   npm run test:rpc:concorrente -- numeracao     só a numeração (200 finalizações em 8 sessões)
  *   npm run test:rpc:concorrente -- estoque       só as corridas de estoque
+ *   npm run test:rpc:concorrente -- corridas      só as corridas entre duas sessões (mesmo uuid_local em troca e baixa,
+ *                                                 finalizar a mesma venda duas vezes, troca e devolução do mesmo item)
+ *   npm run test:rpc:concorrente -- --rodadas 8   quantas vezes repetir cada corrida (4 por padrão)
  *   npm run test:rpc:concorrente -- --total 400   outro total de finalizações (múltiplo de 8)
  *   npm run test:rpc:concorrente -- --estrito     "não testável" (sem pdv_teste) também reprova
  *
@@ -222,12 +225,33 @@ async function escolherProdutos(n: number, pular = 0): Promise<Produto[]> {
 async function abastecer(lojaIds: string[], produtos: Produto[], frente: number, fundo: number) {
   const ids = produtos.map((p) => q(p.id)).join(', ')
   const lojas = lojaIds.map(q).join(', ')
-  const r = await psql(`
+  const adm = (await escalar(`select u.auth_id from public.usuarios u join public.perfis p on p.id = u.perfil_id where p.eh_administrador and u.ativo limit 1;`))[0]
+  if (!adm) throw new Error('sem usuário administrador no pdv_teste')
+  // entradas e saídas de ajuste pelas RPCs (e não update direto), para o rastreio do produto continuar batendo com os saldos
+  const r = await comoUsuario(adm, `
     delete from public.reservas where loja_id in (${lojas}) and produto_id in (${ids});
-    insert into public.estoque_saldos (produto_id, loja_id, local)
-      select p, l, loc from unnest(array[${ids}]::uuid[]) p, unnest(array[${lojas}]::uuid[]) l, unnest(array['frente', 'fundo']) loc on conflict do nothing;
-    update public.estoque_saldos set quantidade = ${frente} where loja_id in (${lojas}) and produto_id in (${ids}) and local = 'frente';
-    update public.estoque_saldos set quantidade = ${fundo} where loja_id in (${lojas}) and produto_id in (${ids}) and local = 'fundo';`)
+    do $$
+    declare r record; atual int;
+    begin
+      for r in select l, p, loc, case loc when 'frente' then ${frente} else ${fundo} end as alvo
+               from unnest(array[${lojas}]::uuid[]) l, unnest(array[${ids}]::uuid[]) p, unnest(array['frente', 'fundo']) loc loop
+        atual := interno.saldo(r.l, r.p, r.loc);
+        if r.alvo > atual then perform public.estoque_entrada(r.l, r.p, r.loc, r.alvo - atual, 'ajuste_inventario');
+        elsif r.alvo < atual then perform public.estoque_saida(r.l, r.p, r.loc, atual - r.alvo, 'ajuste_inventario');
+        end if;
+      end loop;
+    end $$;`)
+  if (r.codigo !== 0) throw new Error(r.erros)
+}
+
+/** NFC-e criadas pelo teste ficam "aguardando autorização": marca como autorizadas em homologação, como o seed faz, para não travar o fechamento de caixa. */
+async function liberarNfce(tag: string) {
+  const r = await psql(`
+    update public.vendas set situacao = 'finalizada' where observacao = ${q(tag)} and situacao = 'aguardando_autorizacao';
+    update public.nfce set situacao = 'autorizada', ambiente = 2, tp_emis = 1, dh_emi = criado_em,
+      chave = '99' || lpad(serie::text, 3, '0') || lpad(numero::text, 9, '0') || lpad((abs(hashtext(id::text)) % 1000000000000000000)::text, 30, '0'),
+      protocolo = '9' || lpad(numero::text, 14, '0'), xmotivo = 'Autorizado o uso da NF-e (teste)'
+    where venda_id in (select id from public.vendas where observacao = ${q(tag)});`)
   if (r.codigo !== 0) throw new Error(r.erros)
 }
 
@@ -269,6 +293,7 @@ async function cenarioNumeracao(ts: Terminal[], total: number) {
   })
 
   const rs = await rodarSessoes(lista)
+  await liberarNfce(tag)
   const finalizadas = rs.reduce((a, r) => a + r.ok, 0)
   const falhou = rs.reduce((a, r) => a + r.falhas, 0)
   afirmar(finalizadas === por * sessoes && falhou === 0, `BD-04 · ${por * sessoes} finalizações concorrentes pela finalizar_venda, sem nenhum erro`,
@@ -363,13 +388,164 @@ async function cenarioEstoque(ts: Terminal[]) {
   afirmar(reservas === 0 && abertas === 0, 'BD-03 · as tentativas recusadas não deixaram reserva nem venda aberta', [`reservas ${reservas}, abertas ${abertas}`])
 }
 
+// ───────────────────────── cenário 3: corridas entre duas sessões ─────────────────────────
+
+async function comoUsuario(auth: string, sql: string): Promise<SaidaPsql> {
+  return psql(`select set_config('request.jwt.claims', ${q(JSON.stringify({ sub: auth, role: 'authenticated' }))}, false);\n${sql}`)
+}
+
+function retornos(r: ResultadoSessao): string[] {
+  return [...r.saidaPsql.erros.matchAll(/RETORNO (.+)/g)].map((m) => m[1].trim())
+}
+
+/** Abre uma venda DAV de `qtd` unidades de `p` e, se pedido, finaliza (à vista em PIX ou a prazo em 1x). Devolve o id da venda. */
+async function prepararVenda(t: Terminal, p: Produto, qtd: number, opcoes: { finalizar?: boolean; prazo?: boolean; cliente?: string } = {}): Promise<string> {
+  const total = `(select preco_venda * ${qtd} from public.produtos where id = ${q(p.id)}::uuid)`
+  const pagamento = opcoes.prazo
+    ? `jsonb_build_array(jsonb_build_object('forma_id', (select f.id from public.formas_pagamento f where f.loja_id = ${q(t.lojaId)}::uuid and f.tipo = 'prazo' order by f.ordem limit 1), 'valor', ${total})),
+       0, 0, jsonb_build_object('parcelas', 1, 'primeiro_vencimento', (public.hoje() + 30)::text)`
+    : `jsonb_build_array(jsonb_build_object('forma_id', ${q(t.forma)}::uuid, 'valor', ${total}))`
+  const r = await comoUsuario(t.auth, `
+    select public.abrir_venda(${q(t.id)}::uuid, 'dav') as v \\gset
+    select count(*) from public.lancar_item(:'v'::uuid, ${q(p.id)}::uuid, ${qtd});
+    ${opcoes.cliente ? `select public.definir_cliente_venda(:'v'::uuid, ${q(opcoes.cliente)}::uuid);` : ''}
+    ${opcoes.finalizar ? `select count(*) from public.finalizar_venda(:'v'::uuid, ${pagamento});` : ''}
+    select 'VENDA|' || :'v';`)
+  const id = linhas(r.saida).find((l) => l[0] === 'VENDA')?.[1]
+  if (r.codigo !== 0 || !id) throw new Error(`não consegui preparar a venda: ${r.erros}`)
+  return id
+}
+
+async function escalar(sql: string): Promise<string[]> {
+  const r = await psql(sql)
+  if (r.codigo !== 0) throw new Error(r.erros)
+  return linhas(r.saida)[0] ?? []
+}
+
+async function cenarioCorridas(ts: Terminal[], rodadas: number) {
+  console.log(`\n# BD-04 / CX-05 / BD-06 · corridas entre duas sessões ao mesmo tempo (${rodadas} rodadas cada)`)
+  const t1 = ts[0]
+  const [pa, pb, pc, pd] = await escolherProdutos(4, 8)
+  await abastecer([t1.lojaId], [pa, pb, pc, pd], 1000, 1000)
+  const loja = t1.lojaId
+  const saldo = async (p: Produto) => Number((await escalar(`select quantidade from public.estoque_saldos where loja_id = ${q(loja)}::uuid and produto_id = ${q(p.id)}::uuid and local = 'frente';`))[0])
+  const preco = async (p: Produto) => Number((await escalar(`select preco_venda from public.produtos where id = ${q(p.id)}::uuid;`))[0])
+  const falhasRodada: Record<string, string[]> = {}
+  const falhou = (cenario: string, msg: string) => (falhasRodada[cenario] ??= []).push(msg)
+  const iguais = (a: string[]) => a.length === 2 && a[0] === a[1]
+
+  // R1 · registrar_troca com o mesmo uuid_local em duas sessões
+  for (let i = 1; i <= rodadas; i++) {
+    const o = await prepararVenda(t1, pa, 1, { finalizar: true })
+    const d = await prepararVenda(t1, pb, 1) // a venda de destino já tem item: o crédito de troca vai para ela
+    const item = (await escalar(`select id from public.venda_itens where venda_id = ${q(o)}::uuid;`))[0]
+    const antes = await saldo(pa)
+    const u = randomUUID()
+    const corpo = `raise notice 'RETORNO %', public.registrar_troca(${q(o)}::uuid, ${q(d)}::uuid, ${q(JSON.stringify([{ venda_item_id: item, quantidade: 1 }]))}::jsonb, null, null, ${q(u)}::uuid);`
+    const rs = await rodarSessoes([1, 2].map((n) => ({ nome: `troca ${n}`, auth: t1.auth, iteracoes: 1, corpo })))
+    const ret = rs.flatMap(retornos)
+    const [n, credito, mov] = await escalar(`select (select count(*) from public.trocas where uuid_local = ${q(u)}::uuid),
+        (select credito_troca from public.vendas where id = ${q(d)}::uuid),
+        (select count(*) from public.estoque_movimentos where tipo = 'troca' and origem_id in (select id from public.trocas where uuid_local = ${q(u)}::uuid));`)
+    if (rs.some((r) => r.ok !== 1) || !iguais(ret)) falhou('R1', `rodada ${i}: retornos ${JSON.stringify(ret)}, ${JSON.stringify(resumirErros(rs))}`)
+    if (Number(n) !== 1) falhou('R1gravada', `rodada ${i}: ${n} trocas com o mesmo uuid_local`)
+    const depois = await saldo(pa)
+    if (Number(credito) !== (await preco(pa)) || Number(mov) !== 1 || depois !== antes + 1)
+      falhou('R1efeitos', `rodada ${i}: crédito ${credito} (esperado ${await preco(pa)}), movimentos ${mov}, estoque ${depois} (esperado ${antes + 1})`)
+    await comoUsuario(t1.auth, `select public.desfazer_troca(id) from public.trocas where uuid_local = ${q(u)}::uuid; select public.cancelar_venda_aberta(${q(d)}::uuid);`)
+  }
+  afirmar(!falhasRodada.R1, `CX-05 · registrar_troca com o mesmo uuid_local em 2 sessões ao mesmo tempo: as duas voltam com a mesma troca, sem erro (${rodadas} rodadas)`, falhasRodada.R1)
+  afirmar(!falhasRodada.R1gravada, 'CX-05 · o mesmo uuid_local gravou uma troca só, nunca duas', falhasRodada.R1gravada)
+  afirmar(!falhasRodada.R1efeitos, 'CX-05 · o crédito de troca e o estoque entraram uma vez só', falhasRodada.R1efeitos)
+
+  // R2 · dar_baixa com o mesmo uuid_local em duas sessões
+  const gerente = (await escalar(`select u.auth_id from public.usuarios u join public.perfis p on p.id = u.perfil_id where p.codigo = 'gerente' and u.ativo limit 1;`))[0]
+  const cliente = (await escalar(`insert into public.clientes (nome, telefone, limite_prazo) values ('Cliente QA BD-04 ' || gen_random_uuid(), '8799' || lpad(floor(random() * 10000000)::int::text, 7, '0'), 100000) returning id;`))[0]
+  for (let i = 1; i <= rodadas; i++) {
+    const v = await prepararVenda(t1, pc, 1, { finalizar: true, prazo: true, cliente })
+    const [tit, valorTitulo] = await escalar(`select id, valor from public.titulos where venda_id = ${q(v)}::uuid;`)
+    const u = randomUUID()
+    const corpo = `raise notice 'RETORNO %', public.dar_baixa(array[${q(tit)}::uuid], ${valorTitulo}, jsonb_build_array(jsonb_build_object('forma_id', ${q(t1.forma)}::uuid, 'valor', ${valorTitulo})), 0, false, null, null, null, ${q(u)}::uuid);`
+    const rs = await rodarSessoes([1, 2].map((n) => ({ nome: `baixa ${n}`, auth: gerente, iteracoes: 1, corpo })))
+    const ret = rs.flatMap(retornos)
+    const [n, restante, lanc, recibos] = await escalar(`select (select count(*) from public.baixas where uuid_local = ${q(u)}::uuid),
+        (select principal_aberto from public.titulos where id = ${q(tit)}::uuid),
+        (select count(*) from public.lancamentos where origem_tabela = 'baixas' and origem_id in (select id from public.baixas where uuid_local = ${q(u)}::uuid)),
+        (select count(*) from public.recibos where cliente_id = ${q(cliente)}::uuid and id in (select recibo_id from public.baixas where uuid_local = ${q(u)}::uuid));`)
+    if (rs.some((r) => r.ok !== 1) || !iguais(ret)) falhou('R2', `rodada ${i}: retornos ${JSON.stringify(ret)}, ${JSON.stringify(resumirErros(rs))}`)
+    if (Number(n) !== 1 || Number(recibos) !== 1) falhou('R2gravada', `rodada ${i}: ${n} baixas e ${recibos} recibos com o mesmo uuid_local`)
+    if (Number(restante) !== 0 || Number(lanc) !== 1) falhou('R2efeitos', `rodada ${i}: principal em aberto ${restante}, lançamentos ${lanc}`)
+  }
+  afirmar(!falhasRodada.R2, `BD-06 · dar_baixa com o mesmo uuid_local em 2 sessões ao mesmo tempo: as duas voltam com o mesmo recibo, sem erro (${rodadas} rodadas)`, falhasRodada.R2)
+  afirmar(!falhasRodada.R2gravada, 'BD-06 · o mesmo uuid_local gravou uma baixa e um recibo só', falhasRodada.R2gravada)
+  afirmar(!falhasRodada.R2efeitos, 'BD-06 · a parcela foi abatida e o dinheiro lançado uma vez só', falhasRodada.R2efeitos)
+
+  // R3 · finalizar_venda duas vezes na mesma venda, ao mesmo tempo
+  for (let i = 1; i <= rodadas; i++) {
+    const v = await prepararVenda(t1, pd, 2)
+    const antes = await saldo(pd)
+    const ultimo = Number((await escalar(`select ultimo from public.numeracoes where loja_id = ${q(loja)}::uuid and tipo = 'dav' and serie = 0;`))[0])
+    const pag = `jsonb_build_array(jsonb_build_object('forma_id', ${q(t1.forma)}::uuid, 'valor', (select preco_venda * 2 from public.produtos where id = ${q(pd.id)}::uuid)))`
+    const corpo = `perform public.finalizar_venda(${q(v)}::uuid, ${pag});`
+    const rs = await rodarSessoes([1, 2].map((n) => ({ nome: `finalizar ${n}`, auth: t1.auth, iteracoes: 1, corpo })))
+    const [pags, nUlt, vs] = await escalar(`select (select count(*) from public.venda_pagamentos where venda_id = ${q(v)}::uuid),
+        (select ultimo from public.numeracoes where loja_id = ${q(loja)}::uuid and tipo = 'dav' and serie = 0), (select situacao from public.vendas where id = ${q(v)}::uuid);`)
+    const okTotal = rs.reduce((x, r) => x + r.ok, 0)
+    const recusas = rs.reduce((x, r) => x + (r.erros.venda_nao_aberta ?? 0), 0)
+    if (okTotal !== 1 || recusas !== 1) falhou('R3', `rodada ${i}: finalizaram ${okTotal}, recusadas com "venda_nao_aberta" ${recusas}, ${JSON.stringify(resumirErros(rs))}`)
+    if (Number(pags) !== 1 || vs !== 'finalizada') falhou('R3gravada', `rodada ${i}: ${pags} pagamentos, situação ${vs}`)
+    const depois = await saldo(pd)
+    if (Number(nUlt) !== ultimo + 1 || depois !== antes - 2) falhou('R3efeitos', `rodada ${i}: numeração ${ultimo} → ${nUlt}, estoque ${antes} → ${depois} (esperado ${antes - 2})`)
+  }
+  afirmar(!falhasRodada.R3, `VE-05 · finalizar_venda 2 vezes ao mesmo tempo na mesma venda: uma finaliza e a outra é recusada (${rodadas} rodadas)`, falhasRodada.R3)
+  afirmar(!falhasRodada.R3gravada, 'VE-05 · a venda tem um pagamento só e fica "finalizada"', falhasRodada.R3gravada)
+  afirmar(!falhasRodada.R3efeitos, 'VE-05 · a corrida gastou um número de DAV só e baixou o estoque uma vez só', falhasRodada.R3efeitos)
+
+  // R4 · troca e devolução do mesmo item ao mesmo tempo (1 unidade vendida)
+  const vencedores: Record<string, number> = { troca: 0, devolucao: 0 }
+  for (let i = 1; i <= rodadas + 2; i++) {
+    const o = await prepararVenda(t1, pa, 1, { finalizar: true })
+    const d = await prepararVenda(t1, pb, 1)
+    const item = (await escalar(`select id from public.venda_itens where venda_id = ${q(o)}::uuid;`))[0]
+    const antes = await saldo(pa)
+    const itens = q(JSON.stringify([{ venda_item_id: item, quantidade: 1 }]))
+    const rs = await rodarSessoes([
+      { nome: 'troca', auth: t1.auth, iteracoes: 1, corpo: `perform pg_sleep(random() * 0.03); perform public.registrar_troca(${q(o)}::uuid, ${q(d)}::uuid, ${itens}::jsonb);` },
+      { nome: 'devolução', auth: t1.auth, iteracoes: 1, corpo: `perform pg_sleep(random() * 0.03); perform public.registrar_devolucao(${q(o)}::uuid, ${itens}::jsonb, 'dinheiro');` },
+    ])
+    const [nTroca, nDev, credito, devolvido] = await escalar(`select (select count(*) from public.trocas where venda_origem_id = ${q(o)}::uuid and situacao <> 'desfeita'),
+        (select count(*) from public.devolucoes where venda_id = ${q(o)}::uuid),
+        (select credito_troca from public.vendas where id = ${q(d)}::uuid), (select devolvido_valor from public.vendas where id = ${q(o)}::uuid);`)
+    const okTotal = rs.reduce((x, r) => x + r.ok, 0)
+    const recusas = rs.reduce((x, r) => x + (r.erros.quantidade_invalida ?? 0), 0)
+    if (okTotal !== 1 || recusas !== 1) falhou('R4', `rodada ${i}: passaram ${okTotal}, recusadas com "quantidade_invalida" ${recusas}, ${JSON.stringify(resumirErros(rs))}`)
+    if (Number(nTroca) + Number(nDev) !== 1) falhou('R4gravada', `rodada ${i}: ${nTroca} troca(s) e ${nDev} devolução(ões) do mesmo item de 1 unidade`)
+    const depois = await saldo(pa)
+    if (Number(credito) + Number(devolvido) !== (await preco(pa)) || depois !== antes + 1)
+      falhou('R4efeitos', `rodada ${i}: crédito de troca ${credito} + devolvido ${devolvido} (esperado ${await preco(pa)} no total), estoque ${antes} → ${depois} (esperado ${antes + 1})`)
+    if (Number(nTroca) === 1) {
+      vencedores.troca += 1
+      await comoUsuario(t1.auth, `select public.desfazer_troca(id) from public.trocas where venda_origem_id = ${q(o)}::uuid and situacao = 'aberta'; select public.cancelar_venda_aberta(${q(d)}::uuid);`)
+    } else {
+      vencedores.devolucao += 1
+      await comoUsuario(t1.auth, `select public.cancelar_venda_aberta(${q(d)}::uuid);`)
+    }
+  }
+  console.log(`# troca × devolução: a troca ganhou ${vencedores.troca} vez(es) e a devolução ${vencedores.devolucao}`)
+  afirmar(!falhasRodada.R4, `CX-05 · troca e devolução do mesmo item (1 unidade) ao mesmo tempo: só uma passa e a outra é recusada (${rodadas + 2} rodadas)`, falhasRodada.R4)
+  afirmar(!falhasRodada.R4gravada, 'CX-05 · o item de 1 unidade nunca foi devolvido e trocado juntos', falhasRodada.R4gravada)
+  afirmar(!falhasRodada.R4efeitos, 'CX-05 · o valor devolvido (crédito de troca ou devolução) e o estoque entraram uma vez só', falhasRodada.R4efeitos)
+}
+
 // ───────────────────────── principal ─────────────────────────
 
 async function principal(args: string[]): Promise<number> {
   const estrito = args.includes('--estrito')
   const iTotal = args.indexOf('--total')
   const total = iTotal >= 0 ? Number(args[iTotal + 1]) : 200
-  const quais = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--total')
+  const iRodadas = args.indexOf('--rodadas')
+  const rodadas = iRodadas >= 0 ? Number(args[iRodadas + 1]) : 4
+  const quais = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--total' && args[i - 1] !== '--rodadas')
   const rodar = (nome: string) => quais.length === 0 || quais.includes(nome)
 
   if (cfg.banco === 'postgres') {
@@ -397,6 +573,7 @@ async function principal(args: string[]): Promise<number> {
 
   if (rodar('numeracao')) await cenarioNumeracao(ts, total)
   if (rodar('estoque')) await cenarioEstoque(ts)
+  if (rodar('corridas')) await cenarioCorridas(ts, rodadas)
 
   console.log(`\n1..${numeroTeste}`)
   console.log(`Concorrência: ${numeroTeste - falhas} passaram, ${falhas} falharam · banco ${cfg.banco} (as vendas do teste ficam lá; scripts/db/recriar-teste.sh recomeça do zero)`)

@@ -1,5 +1,5 @@
 -- CX-05 · troca (P11): a janela Troca registra só os devolvidos e gera o crédito de troca, pelo valor pago de fato
--- requer: public.registrar_troca(uuid, uuid, jsonb, text, uuid), public.desfazer_troca(uuid), public.itens_para_troca(uuid), public.trocas
+-- requer: public.registrar_troca(uuid, uuid, jsonb, text, uuid, uuid), public.desfazer_troca(uuid), public.itens_para_troca(uuid), public.trocas
 --
 -- Dados: BD-08 (PNZ, Terminal 01, arthur/bruno/admin.teste). Tudo o que o teste cria some no rollback.
 -- Relógio: app.agora fixo em 03/12/2026 10:00; o prazo de troca (7 dias) é testado em 26/11 (dentro) e 25/11 (fora).
