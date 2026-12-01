@@ -32,6 +32,8 @@ function Aberta({ vendaId, aoFechar, aoConcluir }: Omit<PropsJanelaVenda, 'abert
   const primeiraOpcao = useRef<HTMLInputElement>(null)
   const campoObs = useRef<HTMLTextAreaElement>(null)
   const campoSenha = useRef<HTMLInputElement>(null)
+  // Trava síncrona contra duplo envio (Enter duas vezes): o estado `enviando` só vale no próximo render.
+  const emVoo = useRef(false)
 
   const [venda, setVenda] = useState<VendaDetalhe | null>(null)
   const [previa, setPrevia] = useState<PreviaCancelamento | null>(null)
@@ -63,7 +65,8 @@ function Aberta({ vendaId, aoFechar, aoConcluir }: Omit<PropsJanelaVenda, 'abert
   const podeEnviar = !!venda && !!previa && !bloqueado && !enviando
 
   async function executar() {
-    if (!podeEnviar) return
+    if (emVoo.current || !podeEnviar) return
+    emVoo.current = true
     setErro(null)
     setEnviando(true)
     try {
@@ -82,13 +85,26 @@ function Aberta({ vendaId, aoFechar, aoConcluir }: Omit<PropsJanelaVenda, 'abert
         setPasso(1)
         setErroObs(mensagem(e))
       } else if (codigo === 'cancelamento_bloqueado') {
-        // Mudou depois da prévia (devolução, baixa de parcela, caixa fechado): mostra o bloqueio de agora.
-        setPasso(1)
-        await ler()
+        // Uma resposta perdida deixa a venda já cancelada e a nova tentativa volta bloqueada ("não está finalizada"): conclui.
+        let atual: VendaDetalhe | null = null
+        try {
+          atual = await lerVenda(vendaId)
+        } catch {
+          /* sem conexão: cai no bloqueio mostrado abaixo */
+        }
+        if (atual?.situacao === 'cancelada') {
+          aoConcluir?.('DAV já cancelado')
+          aoFechar()
+        } else {
+          // Mudou depois da prévia (devolução, baixa de parcela, caixa fechado): mostra o bloqueio de agora.
+          setPasso(1)
+          await ler()
+        }
       } else {
         setErro(mensagem(e))
       }
     } finally {
+      emVoo.current = false
       setEnviando(false)
     }
   }

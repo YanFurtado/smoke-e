@@ -1,5 +1,5 @@
 // D17 · Cancelar venda finalizada (CX-03): motivo → senha do supervisor → "o que acontece" vindo do banco.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ErroRpc } from '@/lib/rpc'
 import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
@@ -259,6 +259,68 @@ describe('D17 · Cancelar venda finalizada', () => {
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Cancelar venda' })).getByRole('button', { name: /Cancelar venda/ }))
     expect(await screen.findByText('Caixa fechado')).toBeInTheDocument()
     expect(aoConcluir).not.toHaveBeenCalled()
+  })
+})
+
+describe('D17 · cancelamento repetido, duplo envio e crédito de troca', () => {
+  it('CX-03 · resposta perdida: a nova tentativa volta "bloqueado", a venda já está cancelada e a janela conclui como já cancelado', async () => {
+    comoSupervisor()
+    const aoConcluir = vi.fn()
+    const aoFechar = vi.fn()
+    m.cancelar.mockRejectedValue(new ErroRpc('cancelamento_bloqueado', 'Esta venda não está finalizada'))
+    await abrir({ aoConcluir, aoFechar })
+    m.lerVenda.mockResolvedValue({ ...venda1482(), situacao: 'cancelada' })
+    fireEvent.click(botaoCancelar())
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Cancelar venda' })).getByRole('button', { name: /Cancelar venda/ }))
+    await waitFor(() => expect(aoConcluir).toHaveBeenCalledWith('DAV já cancelado'))
+    expect(aoFechar).toHaveBeenCalled()
+    expect(screen.queryByText('Esta venda não está finalizada')).not.toBeInTheDocument()
+  })
+
+  it('CX-03 · bloqueado de verdade (venda ainda finalizada): não conclui, mostra o bloqueio de agora', async () => {
+    comoSupervisor()
+    const aoConcluir = vi.fn()
+    m.cancelar.mockRejectedValue(new ErroRpc('cancelamento_bloqueado', 'Venda que já teve devolução não pode ser cancelada'))
+    await abrir({ aoConcluir })
+    m.lerPrevia.mockResolvedValue({ ...PREVIA, pode_cancelar: false, bloqueio: 'Venda que já teve devolução não pode ser cancelada' })
+    fireEvent.click(botaoCancelar())
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Cancelar venda' })).getByRole('button', { name: /Cancelar venda/ }))
+    expect(await screen.findByText('Venda que já teve devolução não pode ser cancelada')).toBeInTheDocument()
+    expect(aoConcluir).not.toHaveBeenCalled()
+  })
+
+  it('CX-03 · dois envios no mesmo instante (antes do render) cancelam uma vez só', async () => {
+    let liberar: (id: string) => void = () => {}
+    m.cancelar.mockReturnValue(new Promise<string>((r) => (liberar = r)))
+    await abrir()
+    fireEvent.click(botaoCancelar())
+    const s = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.change(within(s).getByLabelText('Senha'), { target: { value: 'abc123' } })
+    const form = s.querySelector('form') as HTMLFormElement
+    await act(async () => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(m.cancelar).toHaveBeenCalledTimes(1))
+    await act(async () => liberar('canc-1'))
+    expect(m.autorizar).toHaveBeenCalledTimes(1)
+    expect(m.cancelar).toHaveBeenCalledTimes(1)
+  })
+
+  it('CX-03 · a prévia mostra o crédito de troca que a venda usou, quando o banco manda', async () => {
+    m.lerPrevia.mockResolvedValue({ ...PREVIA, credito_troca: 25 })
+    await abrir()
+    const efeitos = screen.getByRole('region', { name: 'O que acontece' })
+    expect(within(efeitos).getByText('Crédito de troca usado na venda')).toBeInTheDocument()
+    expect(within(efeitos).getByText('R$ 25,00')).toBeInTheDocument()
+  })
+
+  it('CX-03 · sem crédito de troca na prévia (ou zero), a linha não aparece', () => {
+    expect(efeitosDoCancelamento(PREVIA).some((e) => e.chave === 'credito-troca')).toBe(false)
+    expect(efeitosDoCancelamento({ ...PREVIA, credito_troca: 0 }).some((e) => e.chave === 'credito-troca')).toBe(false)
+    const e = efeitosDoCancelamento({ ...PREVIA, credito_troca: 12.5 }).find((x) => x.chave === 'credito-troca')
+    expect(e).toMatchObject({ texto: 'Crédito de troca usado na venda', valor: 12.5 })
   })
 })
 

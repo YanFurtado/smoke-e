@@ -38,6 +38,8 @@ export function efeitosDoCancelamento(p: PreviaCancelamento): Efeito[] {
   if (p.sai_do_historico) efeitos.push({ chave: 'historico', icone: 'pessoa', texto: 'A compra sai do histórico do cliente' })
   if (p.dinheiro_devolver > 0) efeitos.push({ chave: 'dinheiro', icone: 'moeda', texto: 'Devolver em dinheiro', valor: p.dinheiro_devolver })
   if (p.credito_volta > 0) efeitos.push({ chave: 'credito', icone: 'pessoa', texto: 'Crédito do cliente que volta', valor: p.credito_volta })
+  // Crédito de troca que a venda usou (o banco manda em previa_cancelamento.credito_troca quando a venda tinha uma troca).
+  if ((p.credito_troca ?? 0) > 0) efeitos.push({ chave: 'credito-troca', icone: 'transferir', texto: 'Crédito de troca usado na venda', valor: p.credito_troca })
   p.estornos.forEach((e, i) => efeitos.push({ chave: `estorno-${i}`, icone: 'transferir', texto: rotuloDoEstorno(e), valor: e.valor }))
   if (p.prazo_cancelado > 0) efeitos.push({ chave: 'prazo', icone: 'doc', texto: 'O que falta pagar a prazo é cancelado', valor: p.prazo_cancelado })
   return efeitos
