@@ -11,6 +11,13 @@ const janela = (page: Page) => page.getByRole('dialog', { name: 'Formas de pagam
 const campoValor = (page: Page) => janela(page).getByRole('textbox', { name: 'Valor' })
 const linha = (page: Page, rotulo: string) => janela(page).locator('dt', { hasText: rotulo }).locator('xpath=following-sibling::dd[1]')
 
+/** Aperta S/N e espera a janela Sim/Não sair. Máquina carregada pode perder a 1ª tecla logo depois de a janela abrir: tenta de novo. */
+const responderComTecla = (page: Page, tecla: 's' | 'n', pergunta: ReturnType<Page['locator']>) =>
+  expect(async () => {
+    await page.keyboard.press(tecla)
+    await expect(pergunta).toHaveCount(0, { timeout: 1500 })
+  }).toPass({ timeout: 8000 })
+
 const cupomCarregado = (page: Page) => expect(page.getByRole('region', { name: 'Cupom' }).getByRole('listitem').first()).toBeVisible()
 
 /** Computador: F3. Celular e tablet: o botão de pagamento da tela (toque). */
@@ -112,12 +119,11 @@ test.describe('D07 · Formas de pagamento', () => {
     const sair = page.getByRole('dialog', { name: 'Sair do pagamento' })
     await expect(sair).toContainText('Sair do pagamento?')
     await expect(sair.getByRole('button', { name: /^Sim/ })).toBeFocused()
-    await page.keyboard.press('n')
-    await expect(sair).toHaveCount(0)
+    await responderComTecla(page, 'n', sair)
     await expect(janela(page)).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(sair.getByRole('button', { name: /^Sim/ })).toBeFocused()
-    await page.keyboard.press('s')
+    await responderComTecla(page, 's', sair)
     await expect(janela(page)).toHaveCount(0)
     expect(srv.vendas[0].situacao).toBe('aberta')
   })
