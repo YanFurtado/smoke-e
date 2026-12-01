@@ -77,14 +77,20 @@ final class ServicoSefaz
     }
 
     /**
-     * Autorização síncrona (indSinc=1). Sem resposta da SEFAZ volta "sem_resposta" com o XML
-     * assinado: quem chamou decide pela contingência (FS-06), nunca este serviço sozinho.
+     * Autorização síncrona (indSinc=1). Sem resposta da SEFAZ volta "sem_resposta": quem chamou decide pela contingência
+     * (FS-06), nunca este serviço sozinho.
+     *
+     * Regra de ouro: depois de transmitir, NENHUMA exceção sai daqui (nem 422 nem 500). A SEFAZ pode ter autorizado, e a
+     * Edge Function só consegue consultar e recuperar a nota se receber a resposta. Tudo que não deu para ler vira
+     * `sem_resposta`, e `rejeitada` só quando a SEFAZ devolveu o protocolo da nota com um cStat de rejeição.
      *
      * @return array<string,mixed>
      */
     public function autorizar(Tools $tools, string $assinado, int $ambiente): array
     {
         $this->config->exigirTransmissao($ambiente);
+        // Antes de transmitir: um erro aqui ainda é 422, porque nada saiu.
+        $chaveXml = self::chaveDoXml($assinado);
         try {
             $resp = $tools->sefazEnviaLote([$assinado], (string) random_int(100000000000000, 999999999999999), 1);
             $st = (new Standardize())->toStd($resp);
@@ -96,10 +102,27 @@ final class ServicoSefaz
         } catch (\Throwable $e) {
             return ['situacao' => 'sem_resposta', 'motivo' => 'sem resposta da SEFAZ: ' . mb_substr($e->getMessage(), 0, 300)];
         }
+        try {
+            return $this->lerResposta($tools, $assinado, $chaveXml, $ambiente, $resp, $st);
+        } catch (\Throwable $e) {
+            return ['situacao' => 'sem_resposta', 'motivo' => 'resposta da SEFAZ não lida (a nota pode ter sido autorizada): ' . mb_substr($e->getMessage(), 0, 200)];
+        }
+    }
 
+    /**
+     * @param \stdClass $st resposta já convertida (retEnviNFe ou retConsReciNFe)
+     * @return array<string,mixed>
+     */
+    private function lerResposta(Tools $tools, string $assinado, string $chaveXml, int $ambiente, string $resp, \stdClass $st): array
+    {
         $prot = $st->protNFe->infProt ?? null;
-        $cstat = (string) ($prot->cStat ?? $st->cStat ?? '');
-        $motivo = (string) ($prot->xMotivo ?? $st->xMotivo ?? '');
+        if ($prot === null) {
+            // Lote sem o protocolo da nota (103 recebido, 105 em processamento, 106 não localizado, serviço parado, falha do lote…): a
+            // SEFAZ não disse que a nota foi rejeitada, e ela pode estar processando ou já autorizada. Nunca "rejeitada".
+            return ['situacao' => 'sem_resposta', 'cstat' => (string) ($st->cStat ?? ''), 'motivo' => (string) ($st->xMotivo ?? '')];
+        }
+        $cstat = (string) ($prot->cStat ?? '');
+        $motivo = (string) ($prot->xMotivo ?? '');
         $base = [
             'cstat' => $cstat,
             'motivo' => $motivo,
@@ -107,27 +130,40 @@ final class ServicoSefaz
             'protocolo' => (string) ($prot->nProt ?? ''),
             'data_autorizacao' => (string) ($prot->dhRecbto ?? ''),
         ];
-        if (in_array($cstat, ['100', '150'], true)) {
-            return ['situacao' => 'autorizada', 'xml_autorizado' => Complements::toAuthorize($assinado, $resp)] + $base;
+        if (in_array($cstat, ['100', '150'], true) || in_array($cstat, self::DENEGADA, true)) {
+            $autorizada = in_array($cstat, ['100', '150'], true);
+            try {
+                return ['situacao' => $autorizada ? 'autorizada' : 'denegada', 'xml_autorizado' => Complements::toAuthorize($assinado, $resp)] + $base;
+            } catch (\Throwable) {
+                // A SEFAZ respondeu, mas o procNFe não foi montado: o XML assinado está com quem chamou, a consulta monta de novo.
+                return ['situacao' => 'sem_resposta'] + $base + ['aviso' => 'procNFe não montado; consulte a nota para recuperar'];
+            }
         }
-        if (in_array($cstat, self::DENEGADA, true)) {
-            return ['situacao' => 'denegada', 'xml_autorizado' => Complements::toAuthorize($assinado, $resp)] + $base;
-        }
-        // 204/539: duplicidade (reenvio do mesmo número). Consulta pela chave para recuperar o protocolo.
+        // 204/539: duplicidade (reenvio do mesmo número). A SEFAZ já tem uma nota com este número: pode estar autorizada, e então
+        // abandonar a venda e inutilizar o número seria inutilizar um número autorizado. A chave que vale é a que a SEFAZ conhece:
+        // no 204 é a deste XML; no 539 ("com diferença na chave") vem no xMotivo ([chNFe:...]) e é outra, a da tentativa anterior.
+        // Tudo que não for "autorizada" volta sem_resposta, com o que a consulta disse em `duplicidade`: nunca "rejeitada".
         if (in_array($cstat, ['204', '539'], true)) {
-            $chave = self::chaveDoXml($assinado);
-            $c = $this->consultar($tools, $chave, $ambiente);
-            if (($c['situacao'] ?? '') === 'autorizada' && !empty($c['protocolo_xml'])) {
-                try {
-                    // Só casa se o XML reenviado for o mesmo (mesmo digest); senão a nota autorizada é outra.
-                    $xmlAut = Complements::toAuthorize($assinado, $c['protocolo_xml']);
+            $chaveSefaz = $cstat === '539' ? self::chaveDoMotivo($motivo) : $chaveXml;
+            if ($chaveSefaz === null) {
+                return ['situacao' => 'sem_resposta'] + $base;
+            }
+            $c = $this->consultar($tools, $chaveSefaz, $ambiente);
+            $base['duplicidade'] = ['chave' => $chaveSefaz, 'situacao' => $c['situacao'] ?? 'outra', 'cstat' => $c['cstat'] ?? '', 'motivo' => $c['motivo'] ?? ''];
+            if (($c['situacao'] ?? '') !== 'autorizada') {
+                return ['situacao' => 'sem_resposta'] + $base;
+            }
+            if ($chaveSefaz === $chaveXml && !empty($c['protocolo_xml'])) {
+                // Só casa se o XML reenviado for o mesmo (mesmo digest); senão o XML que vale é o da tentativa anterior.
+                $xmlAut = self::procNfe($assinado, $c['protocolo_xml']);
+                if ($xmlAut !== null) {
                     return ['situacao' => 'autorizada', 'xml_autorizado' => $xmlAut,
-                        'cstat' => $c['cstat'], 'motivo' => $c['motivo'], 'chave' => $chave, 'protocolo' => $c['protocolo'],
+                        'cstat' => $c['cstat'], 'motivo' => $c['motivo'], 'chave' => $chaveXml, 'protocolo' => $c['protocolo'],
                         'data_autorizacao' => $c['data_autorizacao'] ?? ''];
-                } catch (\Throwable) {
-                    $base['motivo'] .= ' (o número já foi autorizado com outro XML: recupere o XML original antes de reemitir)';
                 }
             }
+            return ['situacao' => 'ja_autorizada', 'chave_autorizada' => $chaveSefaz, 'protocolo' => $c['protocolo'],
+                'data_autorizacao' => $c['data_autorizacao'] ?? ''] + $base;
         }
         return ['situacao' => 'rejeitada'] + $base;
     }
@@ -158,8 +194,9 @@ final class ServicoSefaz
             'motivo' => (string) ($st->xMotivo ?? ''),
             'protocolo' => (string) ($prot->nProt ?? ''),
             'data_autorizacao' => (string) ($prot->dhRecbto ?? ''),
-            // retorno bruto: o Complements usa para juntar o protocolo ao XML assinado
+            // retorno bruto: o Complements usa para juntar o protocolo ao XML assinado; o procEventoNFe do cancelamento sai dele
             'protocolo_xml' => $situacao === 'autorizada' ? $resp : null,
+            'resposta_xml' => $resp,
         ];
     }
 
@@ -179,24 +216,50 @@ final class ServicoSefaz
         }
         if ($chaveSubstituta !== null) {
             self::conferirChave($chaveSubstituta);
-            $resp = $tools->sefazCancelaPorSubstituicao($chave, $just, $protocolo, $chaveSubstituta, $this->config->verProc);
-            $tipo = '110112';
-        } else {
-            $resp = $tools->sefazCancela($chave, $just, $protocolo);
-            $tipo = '110111';
+        }
+        $tipo = $chaveSubstituta !== null ? '110112' : '110111';
+        try {
+            $resp = $chaveSubstituta !== null
+                ? $tools->sefazCancelaPorSubstituicao($chave, $just, $protocolo, $chaveSubstituta, $this->config->verProc)
+                : $tools->sefazCancela($chave, $just, $protocolo);
+        } catch (\Throwable $e) {
+            // O evento pode ter sido registrado e a resposta se perdido: quem chamou manda consultar (200 com sem_resposta, não 500).
+            return ['sem_resposta' => true, 'ja_cancelada' => false, 'tipo_evento' => $tipo, 'cancelada' => false, 'cstat' => '', 'motivo' => 'sem resposta da SEFAZ: ' . mb_substr($e->getMessage(), 0, 300), 'protocolo' => '', 'data_evento' => '', 'xml_evento' => null];
         }
         $st = (new Standardize())->toStd($resp);
         $ev = $st->retEvento->infEvento ?? $st;
         $cstat = (string) ($ev->cStat ?? $st->cStat ?? '');
         $ok = in_array($cstat, ['135', '155'], true);
+        $motivo = (string) ($ev->xMotivo ?? $st->xMotivo ?? '');
+        $protocolo = (string) ($ev->nProt ?? '');
+        $jaCancelada = false;
+        $xmlEvento = null;
+        if ($cstat === '573') {
+            // Duplicidade de evento: o cancelamento já foi registrado (a resposta anterior se perdeu). A consulta pela chave confirma.
+            $c = $this->consultar($tools, $chave, $ambiente);
+            if (($c['situacao'] ?? '') === 'cancelada') {
+                $ok = true;
+                $jaCancelada = true;
+                $motivo = ($c['motivo'] ?? '') !== '' ? (string) $c['motivo'] : $motivo;
+                // O procEventoNFe do cancelamento original vem dentro da consulta: protocolo e XML do evento.
+                $evCons = is_string($c['resposta_xml'] ?? null) ? self::eventoDeCancelamento($c['resposta_xml']) : null;
+                if ($evCons !== null) {
+                    $xmlEvento = $evCons['xml'];
+                    $protocolo = $evCons['protocolo'] !== '' ? $evCons['protocolo'] : $protocolo;
+                } elseif (($c['protocolo'] ?? '') !== '') {
+                    $protocolo = (string) $c['protocolo'];
+                }
+            }
+        }
         return [
+            'ja_cancelada' => $jaCancelada,
             'tipo_evento' => $tipo,
             'cancelada' => $ok,
             'cstat' => $cstat,
-            'motivo' => (string) ($ev->xMotivo ?? $st->xMotivo ?? ''),
-            'protocolo' => (string) ($ev->nProt ?? ''),
+            'motivo' => $motivo,
+            'protocolo' => $protocolo,
             'data_evento' => (string) ($ev->dhRegEvento ?? ''),
-            'xml_evento' => $ok ? self::xmlDoEvento($tools, $resp) : null,
+            'xml_evento' => $jaCancelada ? $xmlEvento : ($ok ? self::xmlDoEvento($tools, $resp) : null),
         ];
     }
 
@@ -247,6 +310,59 @@ final class ServicoSefaz
         } catch (\Throwable $e) {
             throw new ErroValidacao(['DANFE não gerado: ' . mb_substr($e->getMessage(), 0, 300)]);
         }
+    }
+
+    /** "[chNFe:2626...44 dígitos][nProt:...]" no xMotivo da rejeição 539: a chave com que a SEFAZ já tem este número. */
+    public static function chaveDoMotivo(string $motivo): ?string
+    {
+        return preg_match('/chNFe\s*[:=]\s*(\d{44})/i', $motivo, $m) === 1 ? $m[1] : null;
+    }
+
+    /**
+     * procNFe (o XML autorizado) a partir do XML assinado que a loja guardou e da resposta da consulta. Null quando o XML
+     * guardado não é o da nota autorizada (digest diferente): quem chamou avisa, não inventa.
+     */
+    public static function procNfe(string $assinado, string $respostaConsulta): ?string
+    {
+        try {
+            return Complements::toAuthorize($assinado, $respostaConsulta);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * procEventoNFe do cancelamento (110111 ou 110112, homologado) dentro de uma resposta de consulta (retConsSitNFe).
+     *
+     * @return array{xml:string, protocolo:string, cstat:string}|null
+     */
+    public static function eventoDeCancelamento(string $respostaConsulta): ?array
+    {
+        $dom = new \DOMDocument();
+        if (!@$dom->loadXML($respostaConsulta)) {
+            return null;
+        }
+        $xp = new \DOMXPath($dom);
+        $xp->registerNamespace('n', 'http://www.portalfiscal.inf.br/nfe');
+        foreach ($xp->query('//n:procEventoNFe') ?: [] as $proc) {
+            $tp = $xp->evaluate('string(n:evento/n:infEvento/n:tpEvento)', $proc);
+            $cstat = (string) $xp->evaluate('string(n:retEvento/n:infEvento/n:cStat)', $proc);
+            if (in_array($tp, ['110111', '110112'], true) && in_array($cstat, ['135', '136', '155'], true)) {
+                $xml = $dom->saveXML($proc);
+                return $xml === false ? null : [
+                    'xml' => $xml,
+                    'protocolo' => (string) $xp->evaluate('string(n:retEvento/n:infEvento/n:nProt)', $proc),
+                    'cstat' => $cstat,
+                ];
+            }
+        }
+        return null;
+    }
+
+    /** dhEmi do XML assinado (a hora que vale na nota; o banco grava a do XML autorizado). */
+    public static function dhEmiDoXml(string $xml): ?string
+    {
+        return preg_match('/<dhEmi>([^<]+)<\/dhEmi>/', $xml, $m) === 1 ? $m[1] : null;
     }
 
     public static function chaveDoXml(string $xml): string

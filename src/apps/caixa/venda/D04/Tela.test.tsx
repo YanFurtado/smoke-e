@@ -51,6 +51,11 @@ vi.mock('../D06/banco', async () => {
   }
 })
 
+// Troca, Devolução e Crédito do cliente têm janelas com testes próprios; aqui só o encaixe (janelas-falsas.tsx)
+vi.mock('@/apps/caixa/movimentos/D18', async () => (await import('./janelas-falsas')).d18Falso)
+vi.mock('@/apps/caixa/movimentos/D19', async () => (await import('./janelas-falsas')).d19Falso)
+vi.mock('@/apps/caixa/movimentos/D21', async () => (await import('./janelas-falsas')).d21Falso)
+
 // F1 (D13) e F2 (D14) leem clientes do banco: dados de teste do D13; definir_cliente_venda vai ao servidor em memória.
 const rpcCliente = vi.hoisted(() => ({ definirClienteVenda: vi.fn() }))
 vi.mock('@/lib/rpc', async (original) => {
@@ -250,20 +255,53 @@ describe('D04 · Venda em andamento', () => {
     expect(screen.getByRole('main').querySelector('button[aria-keyshortcuts="F6"]')).toHaveTextContent('Cancelar cupom')
   })
 
-  it('VE-03 · sem estoque na frente: aviso com o fundo, produto não entra; Esc volta à busca com o texto selecionado', async () => {
+  it('VE-02 · sem estoque na frente (pela busca): janela D05 com o fundo, produto não entra; Esc volta à busca com o cadastro selecionado', async () => {
     vendaCom([['p-9001', 1]])
     montar()
     await esperar()
     await digitar('9001')
-    expect(screen.getByText('Sem estoque na frente de loja. Há 3 no fundo de loja: peça a reposição')).toBeInTheDocument()
+    const aviso = screen.getByRole('dialog', { name: 'Produto sem estoque' })
+    expect(aviso).toHaveTextContent('Sem estoque na frente de loja')
+    expect(aviso).toHaveTextContent('Há 3 no fundo de loja: peça a reposição')
+    expect(aviso).toHaveTextContent('Narguilé Triton Mini')
+    expect(aviso).toHaveTextContent('O produto não entrou na venda')
     expect(linhasDoCupom()).toHaveLength(1)
     await tecla('Escape')
-    expect(screen.queryByText(/Sem estoque/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Produto sem estoque' })).not.toBeInTheDocument()
     // a busca volta com o cadastro selecionado: a próxima leitura substitui
     const el = document.activeElement as HTMLInputElement
     expect(screen.getByRole('dialog', { name: 'Busca de produto' })).toContainElement(el)
     expect(el).toHaveValue('009001')
     expect([el.selectionStart, el.selectionEnd]).toEqual([0, 6])
+  })
+
+  it('VE-02 · sem estoque na frente (pelo leitor): Esc volta à barra com o código lido selecionado', async () => {
+    vendaCom([['p-9001', 1]])
+    montar()
+    await esperar()
+    for (const ch of '7898950239001') fireEvent.keyDown(document.body, { key: ch })
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Produto sem estoque' })).toBeInTheDocument(), { timeout: 4000 })
+    expect(linhasDoCupom()).toHaveLength(1)
+    await tecla('Escape')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const el = busca() as HTMLInputElement
+    expect(el).toHaveFocus()
+    expect(el).toHaveValue('7898950239001')
+    expect([el.selectionStart, el.selectionEnd]).toEqual([0, 13])
+  })
+
+  it('VE-02 · produto em falta na frente e no fundo: "Em falta na frente e no fundo"', async () => {
+    estado.srv.produtos.find((p) => p.id === 'p-9001')!.fundo = 0
+    estado.srv.produtos.find((p) => p.id === 'p-9001')!.frente = 0
+    vendaCom([['p-6264', 1]])
+    montar()
+    await esperar()
+    await digitar('9001')
+    const aviso = screen.getByRole('dialog', { name: 'Produto sem estoque' })
+    expect(aviso).toHaveTextContent('Em falta na frente e no fundo')
+    expect(aviso).not.toHaveTextContent('peça a reposição')
+    expect(linhasDoCupom()).toHaveLength(1)
   })
 
   it('VE-04 · F7 guarda a atual e abre outra; não abre com a atual vazia; máximo 4', async () => {
@@ -342,7 +380,8 @@ describe('D04 · Venda em andamento', () => {
     montar()
     await esperar()
     await digitar('9001')
-    expect(screen.getByText('Sem estoque na frente de loja. Há 3 no fundo de loja: peça a reposição')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Produto sem estoque' })).toHaveTextContent('Há 3 no fundo de loja: peça a reposição')
+    expect(screen.getByRole('dialog', { name: 'Produto sem estoque' })).toHaveTextContent('Reservado em vendas abertas')
     expect(linhasDoCupom()).toHaveLength(1)
   })
 
@@ -440,7 +479,7 @@ describe('D04 · Venda em andamento', () => {
     expect(within(screen.getByRole('dialog', { name: 'Identificar cliente' })).getByRole('searchbox', { name: 'Buscar cliente' })).toHaveValue('Joana Prado')
   })
 
-  it('VE-07 · F11 abre o menu (D11): Trocar de venda apagada com uma venda só; Troca sem tela mostra aviso; Identifica cliente abre o F1', async () => {
+  it('VE-07 · F11 abre o menu (D11): Trocar de venda apagada com uma venda só; Troca abre a janela da D18; Identifica cliente abre o F1', async () => {
     vendaCom([['p-6264', 1]])
     montar()
     await esperar()
@@ -451,7 +490,7 @@ describe('D04 · Venda em andamento', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Troca' }))
     await esperar()
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    expect(screen.getByText('Troca ainda não disponível neste caixa')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Troca (teste)' })).toBeInTheDocument()
     await tecla('Escape')
 
     fireEvent.click(screen.getByRole('button', { name: 'Menu principal' })) // o ☰ ao lado da busca

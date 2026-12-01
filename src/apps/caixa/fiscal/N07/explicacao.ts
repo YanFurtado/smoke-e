@@ -69,14 +69,14 @@ const MAPA: Record<string, Modelo> = {
     suporte: true,
   },
   '204': {
-    oQueAconteceu: 'A SEFAZ já recebeu uma nota com este número. Pode ser que ela já esteja autorizada.',
-    oQueCorrigir: ['Emita de novo: o sistema consulta a SEFAZ e recupera a autorização, se houver'],
-    tentarDeNovo: true,
+    oQueAconteceu: 'A SEFAZ já recebeu uma nota com este número. Ela pode já estar autorizada, por isso o sistema não deixa abandonar a venda.',
+    oQueCorrigir: ['Toque em Consultar na SEFAZ: se a nota já foi autorizada, a venda é finalizada com ela', 'Se continuar assim, avise o suporte: o número pode estar autorizado e não pode ser inutilizado'],
+    suporte: true,
   },
   '539': {
-    oQueAconteceu: 'A SEFAZ já recebeu uma nota com este número e outra chave.',
-    oQueCorrigir: ['Emita de novo: o sistema consulta a SEFAZ', 'Se continuar, abandone a venda e lance de novo (o número vai para a inutilização)'],
-    tentarDeNovo: true,
+    oQueAconteceu: 'A SEFAZ já recebeu uma nota com este número e outra chave. Ela pode já estar autorizada, por isso o sistema não deixa abandonar a venda.',
+    oQueCorrigir: ['Toque em Consultar na SEFAZ: se a nota já foi autorizada, a venda é finalizada com ela', 'Se continuar assim, avise o suporte: o número pode estar autorizado e não pode ser inutilizado'],
+    suporte: true,
   },
   '108': {
     oQueAconteceu: 'O serviço da SEFAZ está parado no momento.',
@@ -116,7 +116,7 @@ export function explicarDenegada(cstat: string | null): Explicacao {
   const motivo = (cstat && MOTIVO_DENEGACAO[cstat]) || 'situação irregular da loja ou do cliente'
   return {
     oQueAconteceu: `A SEFAZ negou o uso desta NFC-e por ${motivo}. Isso não se corrige no cadastro do produto, e emitir de novo não resolve.`,
-    oQueCorrigir: ['Avise o suporte e o contador com o número da nota e o código da SEFAZ', 'A venda continua aguardando e o caixa não fecha até o suporte resolver'],
+    oQueCorrigir: ['Avise o suporte e o contador com o número da nota e o código da SEFAZ', 'Enquanto o contador não decide, o administrador pode cancelar a venda (saída provisória); sem isso a venda fica aguardando e o caixa não fecha'],
     suporte: true,
   }
 }
@@ -126,7 +126,7 @@ export function explicarSemResposta(temChave: boolean): Explicacao {
   return temChave
     ? {
         oQueAconteceu: 'A SEFAZ não respondeu a tempo. A nota pode ter sido autorizada mesmo assim, por isso o sistema não deixa abandonar a venda.',
-        oQueCorrigir: ['Toque em Consultar na SEFAZ: se ela já autorizou, a venda é finalizada', 'Se a SEFAZ não conhece a nota, emita de novo: a venda mantém o mesmo número'],
+        oQueCorrigir: ['Toque em Consultar na SEFAZ: se ela já autorizou, a venda é finalizada', 'Se a SEFAZ responder que não conhece a nota, aparece o Emitir de novo: a venda mantém o mesmo número'],
         tentarDeNovo: true,
       }
     : {
@@ -135,6 +135,10 @@ export function explicarSemResposta(temChave: boolean): Explicacao {
         tentarDeNovo: true,
       }
 }
+
+/** cStat de duplicidade: a SEFAZ já tem uma nota com este número, que pode estar autorizada. Nunca se abandona nem se inutiliza. */
+export const DUPLICIDADE = ['204', '539']
+export const ehDuplicidade = (cstat: string | null | undefined) => !!cstat && DUPLICIDADE.includes(cstat)
 
 export function explicar(cstat: string | null, codigoProduto: string | null): Explicacao {
   const m = (cstat && MAPA[cstat]) || GENERICA

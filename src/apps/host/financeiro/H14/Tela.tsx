@@ -1,27 +1,30 @@
 // H14 · Ficha do cliente a prazo (/host/financeiro/receber/<cliente_id>) · FI-01. Esc volta para a lista (H13).
 // Cabeçalho com limite, em aberto, vencido e disponível; Cobrar no WhatsApp, Extrato e Limite e bloqueio
 // (senha do administrador; limite abaixo do devido aceito com o aviso do banco). Abas Parcelas (multa e juros
-// do banco, marcar e Dar baixa), Compras a prazo e Pagamentos e recibos. Dar baixa (H15), Recibo e Desfazer
-// baixa (H16) chegam nas próximas ondas: os botões já estão aqui e avisam.
+// do banco, marcar e Dar baixa → H15), Compras a prazo e Pagamentos e recibos (Recibo e Desfazer baixa abrem a
+// H16; Extrato abre a janela com imprimir, PDF e WhatsApp).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ErroRpc, type ExtratoCliente } from '@/lib/rpc'
-import { autorizacaoCancelada, useAutorizacao, useSessao } from '@/lib/sessao'
+import { autorizacaoCancelada, temPermissao, useAutorizacao, useSessao } from '@/lib/sessao'
 import { Abas, Aviso, BarraCelular, Botao, Quadro, cx, reais, useTamanho, useTeclas, type TomAviso } from '@/ui'
 import { AbaCompras } from './AbaCompras'
 import { AbaParcelas } from './AbaParcelas'
 import { AbaRecibos } from './AbaRecibos'
-import { carregarExtrato, carregarParcelas, carregarRecibos, salvarLimite, totalHoje } from './dados'
+import { carregarExtrato, carregarFicha, carregarParcelas, carregarRecibos, salvarLimite, totalHoje } from './dados'
+import { caminhoBaixa } from '../H15/regras'
+import { caminhoRecibo } from '../H16/regras'
+import { JanelaExtrato } from '../H16/JanelaExtrato'
 import { JanelaCobrar, JanelaLimite, JanelaProdutos, LinkVoltar } from './Janelas'
+import { pegarRecado } from './recado'
 import {
   CAMINHO_H13,
   documentoFormatado,
+  lojasDasParcelas,
   mensagemCobranca,
   numeroRecibo,
-  resumoPrazo,
   telefoneFormatado,
   telefoneWhatsapp,
-  TOTAL_DE_LOJAS,
   type AbaFicha,
   type FiltroParcelas,
   type Parcela,
@@ -64,21 +67,28 @@ export default function TelaFichaPrazo() {
   const [total, setTotal] = useState<{ ids: string; valor: number } | null>(null)
   const [reciboSel, setReciboSel] = useState<string | null>(null)
   const [produtosDe, setProdutosDe] = useState<string | null>(null)
-  const [janela, setJanela] = useState<'limite' | 'cobrar' | null>(null)
+  const [janela, setJanela] = useState<'limite' | 'cobrar' | 'extrato' | null>(null)
   const [mensagem, setMensagem] = useState<Mensagem | null>(null)
   const aut = useAutorizacao({ lojaId })
+
+  // Recado deixado pela H15 (Baixa feita. Recibo 0144). Lido no efeito, não na renderização: o React pode renderizar duas vezes.
+  useEffect(() => {
+    const r = pegarRecado(clienteId)
+    if (r) setMensagem(r)
+  }, [clienteId])
 
   const carregarTudo = useCallback(async () => {
     if (!lojaId || !clienteId) return
     setErro(null)
     try {
-      const [e, p, r] = await Promise.all([carregarExtrato(clienteId), carregarParcelas(clienteId), carregarRecibos(clienteId)])
+      const [e, p, r, f] = await Promise.all([carregarExtrato(clienteId), carregarParcelas(clienteId), carregarRecibos(clienteId), carregarFicha(clienteId)])
       if (!e.cliente) throw new ErroRpc('cliente_inexistente', 'Cliente não encontrado')
       setExtrato(e)
       setParcelas(p)
       setRecibos(r)
-      setResumo(resumoPrazo(e))
-      setMarcadas((m) => new Set([...m].filter((id) => p.aberto.some((x) => x.titulo_id === id))))
+      setResumo(f)
+      const fora = lojasDasParcelas(p.aberto, lojaId).deOutraLoja
+      setMarcadas((m) => new Set([...m].filter((id) => p.aberto.some((x) => x.titulo_id === id) && !fora.has(id))))
       setCursor((c) => c ?? p.aberto[0]?.titulo_id ?? null)
       setReciboSel((s) => s ?? r[0]?.recibo_id ?? null)
     } catch (e) {
@@ -90,6 +100,8 @@ export default function TelaFichaPrazo() {
     void carregarTudo()
   }, [carregarTudo, tentativa])
 
+  // Parcelas de outra loja não marcam: dar_baixa é de uma loja só e a baixa vale para a loja da sessão (loja_id vem do banco).
+  const lojasParcelas = useMemo(() => lojasDasParcelas(parcelas?.aberto ?? [], lojaId), [parcelas, lojaId])
   // Total de hoje das parcelas marcadas: simular_baixa (multa e juros pelo banco).
   const idsMarcadas = useMemo(() => [...marcadas].sort(), [marcadas])
   const chaveMarcadas = idsMarcadas.join(',')
@@ -137,18 +149,18 @@ export default function TelaFichaPrazo() {
       return n
     })
 
-  const darBaixa = () =>
-    setMensagem({
-      tom: 'info',
-      titulo: 'Dar baixa ainda não está disponível',
-      texto: `A tela de baixa (H15) entra na próxima etapa. ${marcadas.size === 1 ? 'A parcela marcada soma' : `As ${marcadas.size} parcelas marcadas somam`} ${totalAtual != null ? reais(totalAtual) : '…'} hoje.`,
-    })
-  const verRecibo = (r: ReciboLinha) =>
-    setMensagem({ tom: 'info', titulo: `Recibo ${numeroRecibo(r.numero)}`, texto: 'A impressão do recibo (H16) entra numa próxima etapa.' })
-  const desfazer = (r: ReciboLinha) =>
-    setMensagem({ tom: 'info', titulo: `Desfazer a baixa do recibo ${numeroRecibo(r.numero)}`, texto: 'Desfazer baixa (motivo e senha do administrador) entra junto com o recibo (H16).' })
-  const verExtrato = () =>
-    setMensagem({ tom: 'info', titulo: 'Extrato', texto: 'Imprimir, PDF, Excel e WhatsApp do extrato entram numa próxima etapa. As compras e parcelas estão na aba Compras a prazo.' })
+  const darBaixa = () => {
+    if (marcadas.size === 0) return
+    if (!temPermissao('financeiro.baixa')) {
+      setMensagem({ tom: 'aviso', titulo: 'Sem permissão para dar baixa', texto: 'Peça a quem tem a função Dar baixa em parcelas (administrador, gerente ou faturista)' })
+      return
+    }
+    navegar(caminhoBaixa(clienteId, idsMarcadas))
+  }
+  const verRecibo = (r: ReciboLinha) => navegar(caminhoRecibo(clienteId, r.recibo_id))
+  // Desfazer da aba abre o recibo já com a janela do motivo e da senha do administrador
+  const desfazer = (r: ReciboLinha) => navegar(caminhoRecibo(clienteId, r.recibo_id, { desfazer: true }))
+  const verExtrato = () => setJanela('extrato')
 
   async function gravarLimite(limite: number, bloqueado: boolean) {
     if (!extrato) return
@@ -180,9 +192,25 @@ export default function TelaFichaPrazo() {
   const linhaCliente = [documentoFormatado(c?.documento), telefoneFormatado(c?.telefone)].filter(Boolean).join(' · ')
   const compraProdutos = extrato?.compras.find((x) => x.venda_id === produtosDe) ?? null
   const nomeLoja = sessao?.loja.nome ?? 'Smoke House'
-  // Sem ficha_prazo, o em aberto soma só o que o usuário enxerga: com uma loja só, o disponível pode estar maior que o real.
-  const veTodasAsLojas = (sessao?.lojas.length ?? 0) >= TOTAL_DE_LOJAS
   const temMarcadas = aba === 'parcelas' && marcadas.size > 0
+  // Cabeçalho do extrato em A4: loja da sessão, quem emite e a hora do servidor (a do extrato lido).
+  const contextoExtrato = useMemo(
+    () => ({
+      empresa: { nomeFantasia: sessao?.loja.nome ?? 'Smoke House', loja: sessao?.loja.sigla ?? '', cidade: sessao?.loja.cidade ?? '', uf: sessao?.loja.uf ?? '', cnpj: null },
+      usuario: sessao?.usuario.nome ?? '',
+      emitidoEm: extrato?.agora ?? '',
+    }),
+    [sessao, extrato?.agora],
+  )
+  const siglaDa = (id: string) => sessao?.lojas.find((l) => l.id === id)?.sigla ?? 'outra loja'
+  const avisoDeLoja: Mensagem | null =
+    lojasParcelas.deOutraLoja.size > 0
+      ? {
+          tom: 'aviso',
+          titulo: `${lojasParcelas.deOutraLoja.size === 1 ? 'Uma parcela é' : `${lojasParcelas.deOutraLoja.size} parcelas são`} da loja ${lojasParcelas.outrasLojas.map(siglaDa).join(', ')}`,
+          texto: `Dar baixa vale só para as parcelas da loja atual (${sessao?.loja.sigla ?? ''}). Troque de loja para dar baixa nas outras`,
+        }
+      : null
 
   return (
     <div className={cx('flex flex-col gap-5', celular && temMarcadas && 'pb-[88px]')}>
@@ -225,16 +253,26 @@ export default function TelaFichaPrazo() {
         <Quadro
           rotulo="Limite"
           valor={resumo ? reais(resumo.limite) : '—'}
-          nota={resumo?.bloqueado ? 'Bloqueado para o prazo' : resumo && resumo.limite <= 0 ? 'Não compra a prazo' : undefined}
+          nota={
+            resumo?.bloqueadoVendas
+              ? 'Vendas bloqueadas'
+              : resumo?.bloqueadoPrazo
+                ? 'Bloqueado para o prazo'
+                : resumo && resumo.limite <= 0
+                  ? 'Não compra a prazo'
+                  : undefined
+          }
         />
         <Quadro rotulo="Em aberto" valor={resumo ? reais(resumo.em_aberto) : '—'} />
         <Quadro rotulo="Vencido" tom={resumo && resumo.vencido > 0 ? 'erro' : 'normal'} valor={resumo ? reais(resumo.vencido) : '—'} />
-        <Quadro
-          rotulo="Disponível"
-          valor={resumo ? reais(resumo.disponivel) : '—'}
-          nota={resumo && !veTodasAsLojas ? 'Nas lojas que você vê' : undefined}
-        />
+        <Quadro rotulo="Disponível" valor={resumo ? reais(resumo.disponivel) : '—'} />
       </section>
+
+      {avisoDeLoja && (
+        <Aviso tom={avisoDeLoja.tom} titulo={avisoDeLoja.titulo}>
+          {avisoDeLoja.texto}
+        </Aviso>
+      )}
 
       {mensagem && (
         <Aviso
@@ -269,6 +307,7 @@ export default function TelaFichaPrazo() {
             aoMoverCursor={setCursor}
             aoProdutos={setProdutosDe}
             aoDarBaixa={darBaixa}
+            foraDaLoja={lojasParcelas.deOutraLoja}
           />
         )}
         {aba === 'compras' && <AbaCompras compras={extrato?.compras ?? null} />}
@@ -306,7 +345,7 @@ export default function TelaFichaPrazo() {
           aberta={janela === 'limite'}
           nome={extrato.cliente.nome}
           limite={resumo.limite}
-          bloqueado={resumo.bloqueado}
+          bloqueado={resumo.bloqueadoPrazo}
           emAberto={resumo.em_aberto}
           aoFechar={() => setJanela(null)}
           aoSalvar={gravarLimite}
@@ -320,6 +359,15 @@ export default function TelaFichaPrazo() {
           mensagemInicial={mensagemCobranca(extrato, nomeLoja, (n) => reais(n))}
           aoFechar={() => setJanela(null)}
           aoEnviar={enviarWhatsapp}
+        />
+      )}
+      {extrato && sessao && (
+        <JanelaExtrato
+          aberta={janela === 'extrato'}
+          extrato={extrato}
+          contexto={contextoExtrato}
+          nomeLoja={nomeLoja}
+          aoFechar={() => setJanela(null)}
         />
       )}
       {aut.janela}

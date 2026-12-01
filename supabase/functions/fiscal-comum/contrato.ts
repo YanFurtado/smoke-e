@@ -47,6 +47,14 @@ export interface ConsultarSaida {
   cstat: string
   motivo: string
   protocolo: string | null
+  /** Autorizada: o procNFe e o DANFE montados com o XML assinado que ficou guardado (bucket `fiscal`). */
+  xml_path?: string | null
+  danfe_path?: string | null
+  /** dhEmi do XML autorizado (gravado em nfce.dh_emi). */
+  dh_emi?: string
+  avisos?: string[]
+  /** Nota achada cancelada na SEFAZ: o evento do sistema foi registrado e a venda estornada (fiscal_registrar_evento). */
+  venda_estornada?: boolean
 }
 
 // ---------------------------------------------------------------- fiscal-cancelar
@@ -69,6 +77,8 @@ export interface CancelarSaida {
   motivo: string
   protocolo: string | null
   xml_evento_path: string | null
+  /** cStat 573 (duplicidade de evento): o cancelamento já estava registrado e a consulta pela chave confirmou. */
+  ja_cancelada?: boolean
 }
 
 // ---------------------------------------------------------------- fiscal-inutilizar
@@ -119,6 +129,12 @@ export interface PreparoEmissao {
   numero: number
   /** Corpo para o nfe-service, sem certificado nem CSC. */
   payload: Record<string, unknown>
+  /**
+   * PEDIDO ao pdv-banco: situação e chave da nota LIDAS SOB A TRAVA do preparo (hoje o handler lê antes, como o usuário, e a leitura
+   * pode ficar velha). Quando o banco devolver, o handler passa a usar estes.
+   */
+  nfce_situacao?: string
+  nfce_chave?: string | null
 }
 
 /** fiscal_segredos_loja(p_loja_id) — só service_role. Nunca volta para o navegador. */

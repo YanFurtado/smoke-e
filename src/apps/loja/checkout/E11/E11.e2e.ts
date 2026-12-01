@@ -22,7 +22,19 @@ const RASCUNHO = {
   entrega: { tipo: 'entrega', bairro: 'Areia Branca', rua: 'Rua Dr. Pacífico da Luz', numero: '214', complemento: '', referencia: '', taxa: 7 },
   atualizadoEm: '2026-12-01T13:00:00.000Z',
 }
-const CRIADO = { pedido_id: 'p1', codigo: 'PNZ-1043', total: 98, mensagem_whatsapp: '*Pedido PNZ-1043* · Smoke House PNZ', whatsapp_loja: '5587988257595' }
+const CRIADO = {
+  pedido_id: 'p1',
+  codigo: 'PNZ-1043',
+  total: 98,
+  mensagem_whatsapp: '*Pedido PNZ-1043* · Smoke House PNZ',
+  whatsapp_loja: '5587988257595',
+  criado_em: '2026-12-01T18:20:00+00:00',
+  subtotal: 96,
+  desconto_promocao: 5,
+  desconto_pix: 0,
+  taxa_entrega: 7,
+  itens: CARRINHO.map((c, i) => ({ produto_id: c.produtoId, codigo: i + 1, descricao: c.nome, unidade: 'UN', quantidade: c.quantidade, preco_unitario: c.preco, total: c.preco * c.quantidade })),
+}
 
 async function abrir(page: Page) {
   await page.goto('/loja/pnz/checkout/pagamento')
@@ -74,6 +86,19 @@ test.describe('E11 · Checkout · pagamento', () => {
     await page.getByRole('button', { name: /Confirmar pedido/ }).click()
     await expect(page.getByText(/O valor para o troco é menor que o total \(R\$\s108,00\)/)).toBeVisible()
     expect(chamadas).toHaveLength(0)
+  })
+
+  test('E11 · servidor recusa o troco (troco_insuficiente): a recusa aparece no campo do troco, com o foco nele', async ({ page }) => {
+    const texto = 'O troco precisa ser para um valor igual ou maior que o total do pedido (R$ 108,00).'
+    await simularRpc(page, 'loja_criar_pedido', { code: 'P0001', message: texto, hint: 'troco_insuficiente', details: null }, { status: 400 })
+    await abrir(page)
+    await page.getByRole('radio', { name: /Dinheiro/ }).check()
+    await page.getByLabel('Troco para quanto?').fill('100')
+    await page.getByRole('checkbox', { name: /Confirmo que tenho 18 anos/ }).check()
+    await page.getByRole('button', { name: /Confirmar pedido/ }).click()
+    await expect(page.getByText(texto)).toBeVisible()
+    await expect(page.getByLabel('Troco para quanto?')).toBeFocused()
+    await expect(page.getByRole('alert')).toHaveCount(0)
   })
 
   test('E11 · sem o 18+ não envia', async ({ page }) => {

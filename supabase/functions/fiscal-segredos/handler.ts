@@ -3,9 +3,9 @@
 // o cifrado no banco. Nunca devolve CSC nem senha. Quem pode: usuário com fiscal.configurar na loja, ou
 // outro usuário que autorizou com a senha (token de autorizar()).
 //
-// Ordem (revisão do N07/H25): 1) confere só a permissão, sem gastar o token nem registrar nada; 2) cifra e
-// valida o segredo; 3) só então registra a autorização (fiscal_autorizar_segredos: gasta o token e grava em
-// `autorizacoes` quem trocou) e grava. Senha do .pfx errada não deixa troca registrada que não aconteceu.
+// Ordem: 1) fiscal_conferir_segredos (como o usuário): confere a permissão ou o token SEM gastar nada e SEM gravar, antes de falar com o
+// nfe-service; 2) cifra e valida o segredo; 3) fiscal_gravar_segredos (service_role, com p_usuario_id, p_acao e p_token): grava a
+// autorização (quem trocou) e o segredo NA MESMA TRANSAÇÃO. Segredo inválido, ou gravação que falha, não gasta o token nem registra troca.
 import { BUCKET_CERTIFICADOS, codigoDoErroRpc, statusDoErroRpc, type Deps, type ErroRpc } from '../fiscal-comum/deps.ts'
 import { deBase64, erro } from '../fiscal-comum/http.ts'
 
@@ -60,30 +60,28 @@ export async function segredos(deps: Deps, corpo: unknown): Promise<{ status: nu
   const loja = await deps.lerComoUsuario<{ codigo: string }>('lojas', 'codigo', { id: e.loja_id })
   if (!loja?.codigo) return erro(404, 'loja não encontrada')
 
-  // 1) Só a permissão. Com token (quem não tem fiscal.configurar autorizou com a senha) não há como conferir sem
-  // gastá-lo: ele é conferido e gasto no passo 3, depois do segredo validado.
-  if (!e.token_autorizacao) {
-    const pode = await deps.rpcUsuario('config_fiscal', { p_loja_id: e.loja_id })
-    if (pode.error) {
-      // Sem a permissão: fiscal_autorizar_segredos sem token recusa pedindo a senha (supervisor ou administrador,
-      // conforme a permissão) e não grava nada. Devolve o código estável para a tela abrir a senha certa.
-      const pedido = await deps.rpcUsuario('fiscal_autorizar_segredos', { p_loja_id: e.loja_id, p_acao: e.acao, p_token: null })
-      return recusar(pedido.error ?? pode.error)
-    }
-  }
-  // 3) Registra quem trocou (e gasta o token). Chamada depois de validar o segredo e antes de gravar.
-  const autorizar = async (): Promise<ReturnType<typeof recusar> | null> => {
-    const aut = await deps.rpcUsuario('fiscal_autorizar_segredos', { p_loja_id: e.loja_id, p_acao: e.acao, p_token: e.token_autorizacao ?? null })
-    return aut.error ? recusar(aut.error) : null
+  // 1) Confere a permissão (ou o token) sem gastar nada. O banco devolve o usuário que vai constar na autorização.
+  const conf = await deps.rpcUsuario<{ ok: boolean; usuario_id: string }>('fiscal_conferir_segredos', {
+    p_loja_id: e.loja_id, p_acao: e.acao, p_token: e.token_autorizacao ?? null,
+  })
+  if (conf.error || !conf.data?.usuario_id) return recusar(conf.error ?? { message: 'não foi possível conferir a permissão' })
+  const usuarioId = conf.data.usuario_id
+
+  // 3) Grava a autorização e o segredo na mesma transação (fiscal_gravar_segredos). Regra de negócio (P0001) volta com o código estável
+  // (token vencido ou usado nesse meio tempo, por exemplo); o resto é falha de gravação.
+  const gravar = async (dados: Record<string, unknown>, falha: string): Promise<{ status: number; corpo: unknown } | null> => {
+    const g = await deps.rpcServico('fiscal_gravar_segredos', {
+      p_loja_id: e.loja_id, p_dados: dados, p_usuario_id: usuarioId, p_acao: e.acao, p_token: e.token_autorizacao ?? null,
+    })
+    if (!g.error) return null
+    return g.error.code === 'P0001' ? recusar(g.error) : erro(500, falha)
   }
 
   if (e.acao === 'csc') {
     const c = await deps.servico('/v1/segredos/cifrar', { loja: loja.codigo, proposito: 'csc', valor: e.csc })
     if (c.status !== 200 || typeof c.corpo.cifrado !== 'string') return erro(c.status === 0 ? 504 : 502, 'serviço fiscal não cifrou o CSC')
-    const negada = await autorizar()
-    if (negada) return negada
-    const g = await deps.rpcServico('fiscal_gravar_segredos', { p_loja_id: e.loja_id, p_dados: { csc: c.corpo.cifrado, csc_id: e.csc_id } })
-    if (g.error) return erro(500, 'falha ao gravar o CSC')
+    const falhou = await gravar({ csc: c.corpo.cifrado, csc_id: e.csc_id }, 'falha ao gravar o CSC')
+    if (falhou) return falhou
     return { status: 200, corpo: { ok: true } }
   }
 
@@ -97,8 +95,6 @@ export async function segredos(deps: Deps, corpo: unknown): Promise<{ status: nu
   })
   if (val.status !== 200) return erro(val.status === 0 ? 504 : 422, 'certificado não conferido', { erros: (val.corpo.erros as string[]) ?? [] })
   if (val.corpo.valido !== true) return erro(422, String(val.corpo.motivo ?? 'certificado inválido'))
-  const negada = await autorizar()
-  if (negada) return negada
 
   const caminho = `${loja.codigo}/a1-${carimbo(deps.agora())}.pfx`
   if (!(await deps.gravar(BUCKET_CERTIFICADOS, caminho, deBase64(e.pfx_base64!), 'application/x-pkcs12'))) {
@@ -106,10 +102,10 @@ export async function segredos(deps: Deps, corpo: unknown): Promise<{ status: nu
   }
   const titular = typeof val.corpo.titular === 'string' ? val.corpo.titular : null
   const validade = typeof val.corpo.valido_ate === 'string' ? val.corpo.valido_ate : null
-  const g = await deps.rpcServico('fiscal_gravar_segredos', {
-    p_loja_id: e.loja_id,
-    p_dados: { certificado_path: caminho, certificado_senha: senhaCifrada, certificado_titular: titular, certificado_validade: validade },
-  })
-  if (g.error) return erro(500, 'falha ao gravar o certificado')
+  const falhou = await gravar(
+    { certificado_path: caminho, certificado_senha: senhaCifrada, certificado_titular: titular, certificado_validade: validade },
+    'falha ao gravar o certificado',
+  )
+  if (falhou) return falhou
   return { status: 200, corpo: { titular, validade } }
 }

@@ -15,11 +15,17 @@ export interface AbaParcelasProps {
   aoMoverCursor: (tituloId: string) => void
   aoProdutos: (vendaId: string) => void
   aoDarBaixa: () => void
+  /** Parcelas de outra loja que não a da sessão: não marcam (a baixa vale para a loja atual). */
+  foraDaLoja?: ReadonlySet<string>
 }
 
 const v = (n: number) => reais(n, { simbolo: false })
 
-export function AbaParcelas({ porFiltro, filtro, aoFiltrar, marcadas, aoMarcar, cursor, aoMoverCursor, aoProdutos, aoDarBaixa }: AbaParcelasProps) {
+const NINGUEM: ReadonlySet<string> = new Set()
+const DICA_OUTRA_LOJA = 'Parcela da outra loja: troque de loja para dar baixa nela'
+
+export function AbaParcelas({ porFiltro, filtro, aoFiltrar, marcadas, aoMarcar, cursor, aoMoverCursor, aoProdutos, aoDarBaixa, foraDaLoja = NINGUEM }: AbaParcelasProps) {
+  const marcavel = (p: Parcela) => podeMarcar(p) && !foraDaLoja.has(p.titulo_id)
   const tamanho = useTamanho()
   const base = useId()
   const caixa = useRef<HTMLDivElement>(null)
@@ -42,7 +48,7 @@ export function AbaParcelas({ porFiltro, filtro, aoFiltrar, marcadas, aoMarcar, 
     else if (e.key === 'ArrowUp') mover(i < 0 ? 0 : i - 1)
     else if (e.key === 'Home') mover(0)
     else if (e.key === 'End') mover(linhas.length - 1)
-    else if (e.key === ' ' && i >= 0 && podeMarcar(linhas[i])) aoMarcar(linhas[i].titulo_id)
+    else if (e.key === ' ' && i >= 0 && marcavel(linhas[i])) aoMarcar(linhas[i].titulo_id)
     else if (e.key === 'Enter' && marcadas.size > 0) aoDarBaixa()
     else return
     e.preventDefault()
@@ -61,7 +67,8 @@ export function AbaParcelas({ porFiltro, filtro, aoFiltrar, marcadas, aoMarcar, 
         tabIndex={-1}
         aria-label={`Marcar parcela ${p.parcela} de ${p.total_parcelas} da venda ${numeroVenda(p.venda_numero)}`}
         checked={marcadas.has(p.titulo_id)}
-        disabled={!podeMarcar(p)}
+        disabled={!marcavel(p)}
+        title={foraDaLoja.has(p.titulo_id) ? DICA_OUTRA_LOJA : undefined}
         onChange={() => aoMarcar(p.titulo_id)}
         onClick={(e) => e.stopPropagation()}
         className="peer absolute inset-0 m-0 cursor-pointer appearance-none rounded-tecla border border-tinta/30 bg-cartao checked:border-app checked:bg-app disabled:cursor-not-allowed disabled:opacity-30"
@@ -86,7 +93,7 @@ export function AbaParcelas({ porFiltro, filtro, aoFiltrar, marcadas, aoMarcar, 
               aria-selected={marcadas.has(p.titulo_id)}
               onClick={() => {
                 aoMoverCursor(p.titulo_id)
-                if (podeMarcar(p)) aoMarcar(p.titulo_id)
+                if (marcavel(p)) aoMarcar(p.titulo_id)
               }}
               className={cx(
                 'relative flex min-h-16 cursor-pointer items-start gap-3 rounded-linha px-3 py-2.5',
@@ -102,6 +109,7 @@ export function AbaParcelas({ porFiltro, filtro, aoFiltrar, marcadas, aoMarcar, 
                 <span className={cx('text-meta', p.dias_atraso > 0 && p.situacao === 'aberto' ? 'text-erro' : 'text-apagado')}>
                   {p.dias_atraso > 0 && p.situacao === 'aberto' ? `Venc. ${diaMes(p.vencimento)} · ${dias(p.dias_atraso)} de atraso` : `Venc. ${data(p.vencimento)}`}
                 </span>
+                {foraDaLoja.has(p.titulo_id) && <span className="text-meta text-apagado">Outra loja · troque de loja para dar baixa</span>}
               </div>
               <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
                 <span className="font-mono text-corpo font-medium">{reais(p.situacao === 'aberto' ? p.total_hoje : p.valor)}</span>

@@ -3,7 +3,11 @@
 import { useState } from 'react'
 import { useSituacaoNoPortao } from '@/apps/caixa/_moldura'
 import { CadastroRapido } from '@/apps/caixa/clientes/D14'
+import { JanelaTroca } from '@/apps/caixa/movimentos/D18'
+import { JanelaDevolucao } from '@/apps/caixa/movimentos/D19'
 import { JanelaSangria, JanelaSuprimento } from '@/apps/caixa/movimentos/D20'
+import { JanelaCreditoCliente } from '@/apps/caixa/movimentos/D21'
+import { reais } from '@/ui'
 import { IdentificarCliente } from '@/apps/caixa/clientes/D13'
 import { GRUPOS_MENU, type AcaoMenu } from '@/apps/caixa/venda/D11'
 
@@ -22,21 +26,60 @@ export function useDesativadasPeloCaixa(): AcaoMenu[] {
 
 const ROTULOS = Object.fromEntries(GRUPOS_MENU.flat().map((i) => [i.acao, i.rotulo])) as Record<AcaoMenu, string>
 
-/** Itens do menu que abrem uma janela de movimento do caixa (D20). */
-export type AcaoMovimento = 'sangria' | 'suprimento'
-export const ehMovimento = (acao: AcaoMenu): acao is AcaoMovimento => acao === 'sangria' || acao === 'suprimento'
+/** Itens do menu que abrem uma janela do caixa por cima da venda: Sangria e Suprimento (D20), Troca (D18), Devolução (D19), Crédito (D21). */
+export type AcaoMovimento = 'sangria' | 'suprimento' | 'troca' | 'devolucao' | 'credito_cliente'
+const MOVIMENTOS: AcaoMenu[] = ['sangria', 'suprimento', 'troca', 'devolucao', 'credito_cliente']
+export const ehMovimento = (acao: AcaoMenu): acao is AcaoMovimento => MOVIMENTOS.includes(acao)
 
-/** Sangria e Suprimento (D20, pdv-caixa): a janela acha o caixa aberto do terminal e o dinheiro na gaveta. */
-export function JanelasDeMovimento({ acao, aoFechar }: { acao: AcaoMovimento | null; aoFechar: () => void }) {
+export interface JanelasDeMovimentoProps {
+  acao: AcaoMovimento | null
+  aoFechar: () => void
+  /**
+   * Venda aberta da tela de venda (D04): a Troca põe o Crédito de troca nela. No Caixa livre (D02) não há venda: a janela da
+   * Troca usa a venda vazia do terminal (ou abre uma) e leva o operador à venda.
+   */
+  vendaId?: string | null
+  /** Cliente da venda (F1): o Crédito do cliente vem preenchido. */
+  cliente?: { id: string; nome: string; telefone?: string | null } | null
+  /** Gravou e vale um aviso na tela ("Troca registrada…", "Devolução registrada…", "Crédito lançado…"). */
+  aoAvisar?: (titulo: string) => void
+  /** A troca mudou o cupom (crédito de troca entrou na venda): a tela relê. */
+  aoMudarCupom?: () => void
+}
+
+/**
+ * Janelas do menu principal que o caixa abre por cima da venda. Cada uma acha o caixa aberto do terminal sozinha:
+ * Sangria e Suprimento (D20), Troca (D18, vendaDestinoId = a venda da tela), Devolução (D19: pede o número do DAV) e
+ * Crédito do cliente (D21).
+ */
+export function JanelasDeMovimento({ acao, aoFechar, vendaId, cliente, aoAvisar, aoMudarCupom }: JanelasDeMovimentoProps) {
   return (
     <>
       <JanelaSangria aberta={acao === 'sangria'} aoFechar={aoFechar} />
       <JanelaSuprimento aberta={acao === 'suprimento'} aoFechar={aoFechar} />
+      <JanelaTroca
+        aberta={acao === 'troca'}
+        aoFechar={aoFechar}
+        vendaDestinoId={vendaId ?? null}
+        aoTrocar={() => aoMudarCupom?.()}
+        aoConcluir={(aviso) => aviso && aoAvisar?.(aviso)}
+      />
+      <JanelaDevolucao
+        aberta={acao === 'devolucao'}
+        aoFechar={aoFechar}
+        aoConcluir={(aviso) => aviso && aoAvisar?.(aviso)}
+      />
+      <JanelaCreditoCliente
+        aberta={acao === 'credito_cliente'}
+        aoFechar={aoFechar}
+        clienteInicial={cliente ? { id: cliente.id, nome: cliente.nome, telefone: cliente.telefone ?? null } : null}
+        aoConcluir={(_id, c, valor) => aoAvisar?.(`Crédito de ${reais(valor)} lançado para ${c.nome}`)}
+      />
     </>
   )
 }
 
-/** Aviso para as ações do menu cuja tela ainda não chegou (Troca D18, Devolução D19, Crédito D21, D12…). */
+/** Aviso para as ações do menu sem tela no caixa (hoje só Configurações, que é do HOST). */
 export function avisoSemTela(acao: AcaoMenu): string {
   return `${ROTULOS[acao] ?? 'Esta função'} ainda não disponível neste caixa`
 }

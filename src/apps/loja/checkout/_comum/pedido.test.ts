@@ -1,161 +1,188 @@
 import { describe, expect, test } from 'vitest'
-import { assinaturaPedido, lerMensagemPedido, montarPedido, pagamentoConfere } from './pedido'
-import { falhaIncerta, marcarRecusada, novoRascunho, prepararTentativa, type RascunhoPedido } from './rascunho'
+import type { PedidoCriado } from '@/lib/rpc'
+import { entregaConfere, itensConferem, montarPedidoEnviado, pagamentoConfere, type ContextoPedido } from './pedido'
+import { comUuidNovo, falhaIncerta, novoRascunho } from './rascunho'
 
-const CABECALHO = ['*Pedido PNZ-1043* · Smoke House PNZ', '', '*Cliente:* Mariana Albuquerque', '*WhatsApp:* 87988412207', '', '*Itens*']
-
-describe('E11/E12 · itens e totais lidos da mensagem do servidor', () => {
-  test('E12 · entrega com 3 por 2: itens, subtotal, promoção, taxa e total', () => {
-    const m = [
-      ...CABECALHO,
-      '• 2x Seda Zomo King Size Brown — R$ 10,00',
-      '• 1x Isqueiro maçarico Smoking — R$ 1.045,50',
-      '',
-      'Subtotal: R$ 1.055,50',
-      'Promoção 3 por 2: -R$ 5,00',
-      'Entrega: R$ 7,00',
-      '',
-      '*Endereço:* Rua Dr. Pacífico da Luz, 214 · Areia Branca',
-      '',
-      '*Total: R$ 1.057,50*',
-      '*Pagamento:* Cartão de crédito em 3x sem juros',
-    ].join('\n')
-    expect(lerMensagemPedido(m)).toEqual({
-      itens: [
-        { nome: 'Seda Zomo King Size Brown', quantidade: 2, total: 10 },
-        { nome: 'Isqueiro maçarico Smoking', quantidade: 1, total: 1045.5 },
-      ],
-      subtotal: 1055.5,
-      promocao: 5,
-      descontoPix: 0,
-      taxaEntrega: 7,
-      total: 1057.5,
-    })
-  })
-
-  test('E12 · retirada no Pix: desconto Pix e sem taxa', () => {
-    const m = [...CABECALHO, '• 1x Piteira de vidro 6 mm — R$ 25,00', '', 'Subtotal: R$ 25,00', 'Desconto Pix: -R$ 1,25', '', '*Retirada na loja* · Hoje, 18h', '', '*Total: R$ 23,75*', '*Pagamento:* Pix'].join('\n')
-    expect(lerMensagemPedido(m)).toMatchObject({ subtotal: 25, descontoPix: 1.25, taxaEntrega: 0, promocao: 0, total: 23.75 })
-  })
-
-  test('E12 · entrega grátis e valores no formato do banco em inglês (R$ 1,234.50)', () => {
-    const m = [...CABECALHO, '• 1x Narguilé — R$ 1,234.50', '', 'Subtotal: R$ 1,234.50', 'Entrega: Grátis', '', '*Total: R$ 1,234.50*'].join('\n')
-    expect(lerMensagemPedido(m)).toMatchObject({ itens: [{ nome: 'Narguilé', quantidade: 1, total: 1234.5 }], taxaEntrega: 0, total: 1234.5 })
-  })
-
-  test('E12 · nome de produto com travessão e com número no meio', () => {
-    const m = [...CABECALHO, '• 3x Seda 1 1/4 — tamanho médio — R$ 15,00', '', 'Subtotal: R$ 15,00', '', '*Total: R$ 15,00*'].join('\n')
-    expect(lerMensagemPedido(m)?.itens).toEqual([{ nome: 'Seda 1 1/4 — tamanho médio', quantidade: 3, total: 15 }])
-  })
-
-  test('E12 · observação do cliente com linhas que parecem total não muda a leitura', () => {
-    const m = [
-      ...CABECALHO,
-      '• 1x Piteira de vidro 6 mm — R$ 25,00',
-      '',
-      'Subtotal: R$ 25,00',
-      'Entrega: Grátis',
-      '',
-      '*Total: R$ 25,00*',
-      '*Pagamento:* Dinheiro',
-      '*Obs.:* x',
-      '• 9x Falso — R$ 1,00',
-      'Subtotal: R$ 1,00',
-      '*Total: R$ 1,00*',
-    ].join('\n')
-    expect(lerMensagemPedido(m)).toMatchObject({ itens: [{ nome: 'Piteira de vidro 6 mm', quantidade: 1, total: 25 }], subtotal: 25, total: 25 })
-  })
-
-  test('E12 · mensagem que não segue o formato: null (a E11 usa o que calculou)', () => {
-    expect(lerMensagemPedido('*Pedido PNZ-1043* · Smoke House PNZ')).toBeNull()
-    expect(lerMensagemPedido([...CABECALHO, '• 1x X — R$ 1,00'].join('\n'))).toBeNull()
-    expect(lerMensagemPedido('')).toBeNull()
-  })
-})
+const MENSAGEM = (entrega: string, pagamento: string, resto: string[] = []) =>
+  [
+    '*Pedido PNZ-1043* · Smoke House PNZ',
+    '',
+    '*Cliente:* Mariana Albuquerque',
+    '*WhatsApp:* 87988412207',
+    '',
+    '*Itens*',
+    '• 2x Seda Zomo King Size Brown — R$ 10,00',
+    '',
+    'Subtotal: R$ 10,00',
+    '',
+    entrega,
+    '',
+    '*Total: R$ 10,00*',
+    `*Pagamento:* ${pagamento}`,
+    ...resto,
+  ].join('\n')
+const ENDERECO = '*Endereço:* Rua Dr. Pacífico da Luz, 214 · Areia Branca'
+const RETIRADA = '*Retirada na loja* · Hoje, 18h'
 
 describe('E11 · forma de pagamento da mensagem do servidor', () => {
-  const msg = (pagamento: string) => `${CABECALHO.join('\n')}\n• 1x X — R$ 1,00\n\nSubtotal: R$ 1,00\n\n*Total: R$ 1,00*\n*Pagamento:* ${pagamento}`
   test('E11 · confere com a escolhida, forma por forma', () => {
-    expect(pagamentoConfere(msg('Pix'), { forma: 'pix', parcelas: 1 })).toBe(true)
-    expect(pagamentoConfere(msg('Cartão de crédito em 3x sem juros'), { forma: 'credito', parcelas: 3 })).toBe(true)
-    expect(pagamentoConfere(msg('Cartão de crédito'), { forma: 'credito', parcelas: 1 })).toBe(true)
-    expect(pagamentoConfere(msg('Cartão de débito'), { forma: 'debito', parcelas: 1 })).toBe(true)
-    expect(pagamentoConfere(msg('Carteira digital'), { forma: 'carteira', parcelas: 1 })).toBe(true)
-    expect(pagamentoConfere(msg('Dinheiro · troco para R$ 100,00'), { forma: 'dinheiro', parcelas: 1, troco_para: 100 })).toBe(true)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Pix'), { forma: 'pix', parcelas: 1 })).toBe(true)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Cartão de crédito em 3x sem juros'), { forma: 'credito', parcelas: 3 })).toBe(true)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Cartão de crédito'), { forma: 'credito', parcelas: 1 })).toBe(true)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Cartão de débito'), { forma: 'debito', parcelas: 1 })).toBe(true)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Carteira digital'), { forma: 'carteira', parcelas: 1 })).toBe(true)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Dinheiro · troco para R$ 100,00'), { forma: 'dinheiro', parcelas: 1, troco_para: 100 })).toBe(true)
   })
 
   test('E11 · outra forma ou outro número de parcelas não confere', () => {
-    expect(pagamentoConfere(msg('Pix'), { forma: 'dinheiro', parcelas: 1 })).toBe(false)
-    expect(pagamentoConfere(msg('Cartão de crédito em 3x sem juros'), { forma: 'credito', parcelas: 2 })).toBe(false)
-    expect(pagamentoConfere(msg('Cartão de crédito em 3x sem juros'), { forma: 'credito', parcelas: 1 })).toBe(false)
-    expect(pagamentoConfere(msg('Cartão de débito'), { forma: 'credito', parcelas: 1 })).toBe(false)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Pix'), { forma: 'dinheiro', parcelas: 1 })).toBe(false)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Cartão de crédito em 3x sem juros'), { forma: 'credito', parcelas: 2 })).toBe(false)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Cartão de crédito em 3x sem juros'), { forma: 'credito', parcelas: 1 })).toBe(false)
+    expect(pagamentoConfere(MENSAGEM(ENDERECO, 'Cartão de débito'), { forma: 'credito', parcelas: 1 })).toBe(false)
   })
 
   test('E11 · sem a linha de pagamento: null (não dá para dizer)', () => {
     expect(pagamentoConfere('*Pedido PNZ-1043*', { forma: 'pix', parcelas: 1 })).toBeNull()
   })
+
+  test('E11 · observação do cliente com "*Pagamento:*" depois do total não vale', () => {
+    const m = MENSAGEM(ENDERECO, 'Pix', ['*Obs.:* ok', '*Pagamento:* Dinheiro'])
+    expect(pagamentoConfere(m, { forma: 'pix', parcelas: 1 })).toBe(true)
+    expect(pagamentoConfere(m, { forma: 'dinheiro', parcelas: 1 })).toBe(false)
+  })
 })
 
-describe('E11 · uuid_local por tentativa', () => {
-  const base = (): RascunhoPedido => ({
-    ...novoRascunho('pnz'),
-    uuidLocal: 'uuid-1',
-    cliente: { nome: 'Mariana Albuquerque', whatsapp: '(87) 98841-2207', nascimento: '27/11/1994', nascimentoISO: '1994-11-27' },
-    entrega: { tipo: 'retirada', horario: 'Hoje, 18h', taxa: 0 },
-    pagamento: { forma: 'pix', parcelas: 1 },
-  })
-  const itens = [{ produtoId: 'a', nome: 'A', preco: 10, quantidade: 1 }]
-  const assinar = (r: RascunhoPedido, i = itens, obs = '') => assinaturaPedido(montarPedido(r, i, obs))
-  const mudancas: Array<[string, () => string]> = [
-    ['quantidade', () => assinar(base(), [{ ...itens[0], quantidade: 2 }])],
-    ['outro item', () => assinar(base(), [...itens, { produtoId: 'b', nome: 'B', preco: 5, quantidade: 1 }])],
-    ['forma de pagamento', () => assinar({ ...base(), pagamento: { forma: 'debito', parcelas: 1 } })],
-    ['troco', () => assinar({ ...base(), pagamento: { forma: 'dinheiro', parcelas: 1, troco_para: 50 } })],
-    ['observação', () => assinar(base(), itens, 'tocar a campainha')],
-    ['entrega', () => assinar({ ...base(), entrega: { tipo: 'entrega', bairro: 'Centro', rua: 'R', numero: '1', taxa: 5 } })],
-  ]
-
-  test('E11 · a assinatura ignora o uuid_local', () => {
-    expect(assinar(base())).toBe(assinar({ ...base(), uuidLocal: 'uuid-2' }))
+describe('E11 · entrega ou retirada da mensagem do servidor', () => {
+  test('E11 · confere com a escolhida', () => {
+    expect(entregaConfere(MENSAGEM(ENDERECO, 'Pix'), { tipo: 'entrega', taxa: 7 })).toBe(true)
+    expect(entregaConfere(MENSAGEM(RETIRADA, 'Pix'), { tipo: 'retirada', taxa: 0 })).toBe(true)
   })
 
-  test('E11 · falha incerta é rede e servidor; o resto é resposta do banco com a transação desfeita', () => {
+  test('E11 · entrega no servidor e retirada na tela (ou o contrário) não confere', () => {
+    expect(entregaConfere(MENSAGEM(ENDERECO, 'Pix'), { tipo: 'retirada', taxa: 0 })).toBe(false)
+    expect(entregaConfere(MENSAGEM(RETIRADA, 'Pix'), { tipo: 'entrega', taxa: 7 })).toBe(false)
+  })
+
+  test('E11 · sem as duas linhas: null; observação depois do total não vale', () => {
+    expect(entregaConfere('*Pedido PNZ-1043*', { tipo: 'entrega', taxa: 7 })).toBeNull()
+    const m = MENSAGEM(RETIRADA, 'Pix', ['*Obs.:* x', '*Endereço:* Rua Falsa'])
+    expect(entregaConfere(m, { tipo: 'retirada', taxa: 0 })).toBe(true)
+  })
+})
+
+describe('E11 · itens do servidor e do carrinho', () => {
+  const linha = (produtoId: string, quantidade: number) => ({ produtoId, nome: produtoId, quantidade, precoUnitario: 1, total: quantidade })
+  test('E11 · mesmos produtos e quantidades (em qualquer ordem) conferem', () => {
+    expect(itensConferem([linha('a', 2), linha('b', 1)], [{ produtoId: 'b', quantidade: 1 }, { produtoId: 'a', quantidade: 2 }])).toBe(true)
+  })
+
+  test.each([
+    ['quantidade diferente', [linha('a', 3), linha('b', 1)]],
+    ['produto a menos', [linha('a', 2)]],
+    ['produto a mais', [linha('a', 2), linha('b', 1), linha('c', 1)]],
+    ['outro produto', [linha('a', 2), linha('c', 1)]],
+  ])('E11 · %s não confere', (_nome, servidor) => {
+    expect(itensConferem(servidor, [{ produtoId: 'a', quantidade: 2 }, { produtoId: 'b', quantidade: 1 }])).toBe(false)
+  })
+})
+
+describe('E11/E12 · pedido que a E12 mostra, montado só com o que o servidor devolveu', () => {
+  const criado: PedidoCriado = {
+    pedido_id: 'p1',
+    codigo: 'PNZ-1043',
+    total: 98,
+    mensagem_whatsapp: MENSAGEM(ENDERECO, 'Cartão de crédito em 3x sem juros'),
+    whatsapp_loja: '+55 (87) 98825-7595',
+    criado_em: '2026-12-01T18:20:00+00:00',
+    subtotal: 96,
+    desconto_promocao: 5,
+    desconto_pix: 0,
+    taxa_entrega: 7,
+    itens: [
+      { produto_id: 'zomo', codigo: 1, descricao: 'Seda Zomo King Size Brown', unidade: 'UN', quantidade: 2, preco_unitario: 5, total: 10 },
+      { produto_id: 'macarico', codigo: 4, descricao: 'Isqueiro maçarico Smoking', unidade: 'UN', quantidade: 1, preco_unitario: 45, total: 45 },
+    ],
+  }
+  const contexto: ContextoPedido = {
+    sigla: 'pnz',
+    whatsappLoja: '5587000000000',
+    entrega: { tipo: 'entrega', bairro: 'Areia Branca', rua: 'Rua Dr. Pacífico da Luz', numero: '214', taxa: 7 },
+    pagamento: { forma: 'credito', parcelas: 3 },
+    cliente: { nome: 'Mariana Albuquerque', whatsapp: '(87) 98841-2207', nascimento: '27/11/1994' },
+    prazoEntrega: '20 a 60 min',
+    carrinho: [
+      { produtoId: 'zomo', quantidade: 2 },
+      { produtoId: 'macarico', quantidade: 1 },
+    ],
+    totalNaTela: 98,
+    chegouAntes: false,
+  }
+
+  test('E12 · itens, totais, hora e WhatsApp saem do retorno do servidor; confere com a tela', () => {
+    const p = montarPedidoEnviado(criado, contexto)
+    expect(p).toMatchObject({
+      versao: 2,
+      sigla: 'pnz',
+      codigo: 'PNZ-1043',
+      total: 98,
+      whatsappLoja: '5587988257595',
+      criadoEm: '2026-12-01T18:20:00+00:00',
+      totais: { subtotal: 96, promocao: 5, descontoPix: 0, taxaEntrega: 7 },
+      chegouAntes: false,
+      conferir: null,
+    })
+    expect(p.itens).toEqual([
+      { produtoId: 'zomo', nome: 'Seda Zomo King Size Brown', quantidade: 2, precoUnitario: 5, total: 10 },
+      { produtoId: 'macarico', nome: 'Isqueiro maçarico Smoking', quantidade: 1, precoUnitario: 45, total: 45 },
+    ])
+    expect(p).not.toHaveProperty('enviadoEm')
+  })
+
+  test('E12 · sem WhatsApp no retorno, vale o da loja da moldura', () => {
+    expect(montarPedidoEnviado({ ...criado, whatsapp_loja: null }, contexto).whatsappLoja).toBe('5587000000000')
+  })
+
+  test('E12 · números que chegam como texto (numeric do banco) viram número', () => {
+    const texto = { ...criado, total: '98.00', subtotal: '96.00', desconto_promocao: '5.00', taxa_entrega: '7.00' } as unknown as PedidoCriado
+    expect(montarPedidoEnviado(texto, contexto)).toMatchObject({ total: 98, totais: { subtotal: 96, promocao: 5, taxaEntrega: 7 }, conferir: null })
+  })
+
+  test('E12 · cada diferença com a tela liga o seu aviso', () => {
+    expect(montarPedidoEnviado(criado, { ...contexto, totalNaTela: 93.45 }).conferir).toEqual({
+      totalNaTela: 93.45,
+      totalDiferente: true,
+      itensDiferentes: false,
+      pagamentoDiferente: false,
+      entregaDiferente: false,
+    })
+    expect(montarPedidoEnviado(criado, { ...contexto, carrinho: [{ produtoId: 'zomo', quantidade: 3 }, { produtoId: 'macarico', quantidade: 1 }] }).conferir).toMatchObject({ itensDiferentes: true, totalDiferente: false })
+    expect(montarPedidoEnviado(criado, { ...contexto, pagamento: { forma: 'pix', parcelas: 1 } }).conferir).toMatchObject({ pagamentoDiferente: true })
+    expect(montarPedidoEnviado(criado, { ...contexto, entrega: { tipo: 'retirada', taxa: 0 } }).conferir).toMatchObject({ entregaDiferente: true })
+  })
+
+  test('E12 · diferença de menos de meio centavo não conta', () => {
+    expect(montarPedidoEnviado(criado, { ...contexto, totalNaTela: 98.004 }).conferir).toBeNull()
+  })
+
+  test('E12 · "chegou antes" vai junto', () => {
+    expect(montarPedidoEnviado(criado, { ...contexto, chegouAntes: true }).chegouAntes).toBe(true)
+  })
+})
+
+describe('E11 · falha incerta e uuid novo', () => {
+  test('E11 · incerta é rede e servidor; o resto é resposta do banco com a transação desfeita', () => {
     expect(falhaIncerta('sem_conexao')).toBe(true)
     expect(falhaIncerta('erro_servidor')).toBe(true)
     expect(falhaIncerta(undefined)).toBe(true) // erro que nem veio do banco
-    for (const codigo of ['sem_estoque', 'parcelas_invalidas', 'produto_indisponivel', 'recusado', 'valor_invalido']) expect(falhaIncerta(codigo)).toBe(false)
+    for (const codigo of ['sem_estoque', 'parcelas_invalidas', 'troco_insuficiente', 'uuid_local_em_uso', 'produto_indisponivel', 'recusado']) expect(falhaIncerta(codigo)).toBe(false)
   })
 
-  test('E11 · primeira tentativa guarda a assinatura (ainda não recusada) e fica com o uuid do rascunho', () => {
-    const r = prepararTentativa(base(), assinar(base()))
-    expect(r.uuidLocal).toBe('uuid-1')
-    expect(r.tentativa).toEqual({ assinatura: assinar(base()), recusada: false })
-  })
-
-  test.each(mudancas)('E11 · mudou %s depois de falha incerta (ou de envio sem resposta): o uuid fica', (_nome, nova) => {
-    const primeira = prepararTentativa(base(), assinar(base()))
-    const segunda = prepararTentativa(primeira, nova())
-    expect(segunda.uuidLocal).toBe('uuid-1')
-    expect(segunda.tentativa).toEqual({ assinatura: nova(), recusada: false })
-  })
-
-  test('E11 · recusada e o mesmo pedido de novo: o mesmo uuid', () => {
-    const recusada = marcarRecusada(prepararTentativa(base(), assinar(base())))
-    expect(recusada.tentativa?.recusada).toBe(true)
-    expect(prepararTentativa(recusada, assinar(recusada)).uuidLocal).toBe('uuid-1')
-  })
-
-  test.each(mudancas)('E11 · mudou %s depois de recusa de regra: uuid novo, e a nova tentativa começa não recusada', (_nome, nova) => {
-    const recusada = marcarRecusada(prepararTentativa(base(), assinar(base())))
-    const segunda = prepararTentativa(recusada, nova())
-    expect(segunda.uuidLocal).not.toBe('uuid-1')
-    expect(segunda.uuidLocal).toMatch(/^[0-9a-f-]{36}$/)
-    expect(segunda.tentativa).toEqual({ assinatura: nova(), recusada: false })
-    // se essa também falhar de forma incerta e a pessoa mudar de novo, o segundo uuid fica
-    expect(prepararTentativa(segunda, assinar(base(), itens, 'outra mudança')).uuidLocal).toBe(segunda.uuidLocal)
-  })
-
-  test('E11 · marcarRecusada sem tentativa anterior não inventa nada', () => {
-    expect(marcarRecusada(base()).tentativa).toBeUndefined()
+  test('E11 · uuid novo troca o uuid, é um uuid v4 e zera o envio incerto', () => {
+    const r = { ...novoRascunho('pnz'), uuidLocal: 'uuid-1', envioIncerto: true }
+    const novo = comUuidNovo(r)
+    expect(novo.uuidLocal).not.toBe('uuid-1')
+    expect(novo.uuidLocal).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(novo.envioIncerto).toBe(false)
+    expect(novo.cliente).toBe(r.cliente)
   })
 })

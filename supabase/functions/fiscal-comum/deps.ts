@@ -22,6 +22,10 @@ export interface Deps {
   lerComoUsuario<T>(tabela: string, colunas: string, filtro: Record<string, string>): Promise<T | null>
   baixar(bucket: string, caminho: string): Promise<Uint8Array | null>
   gravar(bucket: string, caminho: string, bytes: Uint8Array, tipo: string): Promise<boolean>
+  /** Caminhos dos arquivos de uma pasta do bucket (service_role). Lança se o Storage falhar. */
+  listar(bucket: string, pasta: string): Promise<string[]>
+  /** Último evento de cancelamento da nota (service_role): onde registrar o retorno quando a consulta acha a nota cancelada. */
+  eventoDeCancelamento(nfceId: string): Promise<{ id: string; situacao: string } | null>
   /** URL assinada curta de um arquivo do bucket privado (service_role). */
   urlAssinada(bucket: string, caminho: string, segundos: number): Promise<string | null>
   servico(rota: string, corpo: Record<string, unknown>): Promise<RespostaServico>

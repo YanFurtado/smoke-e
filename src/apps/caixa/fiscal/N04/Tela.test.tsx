@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderComRoteador } from '../../../../../tests/unit/utilitarios/render'
 import { definirSessaoTeste } from '@/lib/sessao/testes'
+import * as n06dados from '../N06/dados'
 import * as dados from './dados'
 import { DETALHE, NOTAS } from './exemplo'
 import Tela from './Tela'
@@ -13,7 +14,17 @@ vi.mock('./dados', () => ({
   urlArquivo: vi.fn(),
   consultarSefaz: vi.fn(),
 }))
+// A N06 (Cancelar NFC-e) abre por cima da N04: o que ela pede ao banco e à função fiscal-cancelar é simulado aqui.
+vi.mock('../N06/dados', async (orig) => ({
+  ...(await orig<typeof import('../N06/dados')>()),
+  agoraServidor: vi.fn(),
+  listarAutorizadores: vi.fn(),
+  pedirToken: vi.fn(),
+  cancelar: vi.fn(),
+  prazoDaNota: vi.fn(),
+}))
 const m = vi.mocked(dados)
+const n06 = vi.mocked(n06dados)
 
 function abrir() {
   return renderComRoteador(<Tela />, { url: '/caixa/nfce/notas', caminho: '/caixa/nfce/notas' })
@@ -63,13 +74,12 @@ describe('N04 · Notas emitidas', () => {
     expect(det).toHaveTextContent('− 5,00')
   })
 
-  test('FS-08 · menu ⋯ abre o DANFE pela URL assinada; Cancelar fica desligado (N06)', async () => {
+  test('FS-08 · menu ⋯ abre o DANFE pela URL assinada', async () => {
     const abrirJanela = vi.fn(() => ({ location: { href: '' }, close: vi.fn() }) as unknown as Window)
     vi.stubGlobal('open', abrirJanela)
     abrir()
     fireEvent.click(await screen.findByRole('button', { name: 'Ações da NFC-e 4.823' }))
     const menu = screen.getByRole('menu', { name: 'Ações da nota' })
-    expect(within(menu).getByRole('menuitem', { name: /Cancelar NFC-e/ })).toBeDisabled()
     fireEvent.click(within(menu).getByRole('menuitem', { name: /Reimprimir DANFE/ }))
     await waitFor(() => expect(m.urlArquivo).toHaveBeenCalledWith(NOTAS[0].id, 'danfe'))
     expect(abrirJanela).toHaveBeenCalled()
@@ -82,6 +92,39 @@ describe('N04 · Notas emitidas', () => {
     const menu = screen.getByRole('menu', { name: 'Ações da nota' })
     expect(within(menu).getByRole('menuitem', { name: /Reimprimir DANFE/ })).toBeDisabled()
     expect(within(menu).getByRole('menuitem', { name: /Abrir XML/ })).toBeDisabled()
+    expect(within(menu).getByRole('menuitem', { name: /Cancelar NFC-e/ })).toBeDisabled()
+  })
+
+  test('FS-08 · Cancelar NFC-e só vale em nota autorizada (cancelada e em contingência ficam desligados)', async () => {
+    abrir()
+    for (const [numero, habilitado] of [['4.823', true], ['4.820', false], ['1.206', false]] as const) {
+      fireEvent.click(await screen.findByRole('button', { name: `Ações da NFC-e ${numero}` }))
+      const item = within(screen.getByRole('menu', { name: 'Ações da nota' })).getByRole('menuitem', { name: /Cancelar NFC-e/ })
+      if (habilitado) expect(item).toBeEnabled()
+      else expect(item).toBeDisabled()
+      fireEvent.keyDown(window, { key: 'Escape' })
+    }
+  })
+
+  test('FS-08 · Cancelar NFC-e abre a N06 com a nota; cancelada, a lista recarrega e a tela avisa', async () => {
+    n06.prazoDaNota.mockResolvedValue({ cancelavelAte: '2026-11-24T18:12:51-03:00', agora: '2026-11-24T17:59:51-03:00', prazoMin: 30, base: 'emissao' })
+    n06.agoraServidor.mockResolvedValue('2026-11-24T17:59:51-03:00')
+    n06.listarAutorizadores.mockResolvedValue([{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
+    n06.pedirToken.mockResolvedValue('11111111-1111-4111-8111-111111111111')
+    n06.cancelar.mockResolvedValue({ status: 200, cancelada: true, cstat: '135', protocolo: '1' })
+    abrir()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações da NFC-e 4.823' }))
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Ações da nota' })).getByRole('menuitem', { name: /Cancelar NFC-e/ }))
+    const janela = await screen.findByRole('dialog', { name: 'Cancelar NFC-e 4.823' })
+    expect(janela).toHaveTextContent('R$ 95,00')
+    fireEvent.change(within(janela).getByLabelText('Motivo do cancelamento'), { target: { value: 'Cliente desistiu da compra e o Pix foi devolvido' } })
+    await within(janela).findByText('Carla · Supervisor de caixa')
+    fireEvent.change(within(janela).getByLabelText(/Senha/), { target: { value: '4321' } })
+    fireEvent.click(within(janela).getByRole('button', { name: /Cancelar NFC-e/ }))
+    await waitFor(() => expect(n06.cancelar).toHaveBeenCalledWith(NOTAS[0].id, 'Cliente desistiu da compra e o Pix foi devolvido', '11111111-1111-4111-8111-111111111111'))
+    expect(await screen.findByText('NFC-e 4.823 cancelada na SEFAZ. A venda não foi estornada: cancele a venda em DAVs emitidos.')).toBeInTheDocument()
+    await waitFor(() => expect(m.listarNotas).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('dialog', { name: /Cancelar NFC-e/ })).toBeNull()
   })
 
   test('FS-08 · consultar na SEFAZ chama a função e recarrega a lista', async () => {
