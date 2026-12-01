@@ -129,7 +129,20 @@ function doBanco(l: LinhaLojaLojas, extra: (typeof COMPLEMENTO)[Sigla]): Pick<Lo
   }
 }
 
-export function paraLojaPublica(l: LinhaLojaLojas): LojaPublica | null {
+export function paraLojaPublica(bruta: LinhaLojaLojas): LojaPublica | null {
+  // o banco pode devolver campo nulo (loja com cadastro incompleto): texto vazio no lugar
+  const t = (v: unknown) => (typeof v === 'string' ? v : '')
+  const l = {
+    ...bruta,
+    codigo: t(bruta.codigo),
+    cidade: t(bruta.cidade),
+    uf: t(bruta.uf),
+    endereco: t(bruta.endereco),
+    numero: t(bruta.numero),
+    bairro: t(bruta.bairro),
+    whatsapp: t(bruta.whatsapp),
+    eta: t(bruta.eta),
+  }
   const sigla = l.codigo.toLowerCase()
   if (!ehSigla(sigla)) return null
   const extra = COMPLEMENTO[sigla]
@@ -140,8 +153,8 @@ export function paraLojaPublica(l: LinhaLojaLojas): LojaPublica | null {
     codigo: l.codigo,
     cidade: l.cidade,
     uf: l.uf,
-    nome: `${l.cidade} · ${l.uf}`,
-    endereco: [rua, l.bairro, `${l.cidade}-${l.uf}`, cep(l.cep)].filter(Boolean).join(' · '),
+    nome: [l.cidade, l.uf].filter(Boolean).join(' · '),
+    endereco: [rua, l.bairro, [l.cidade, l.uf].filter(Boolean).join('-'), cep(l.cep)].filter(Boolean).join(' · '),
     enderecoCurto: comBairro.length <= 34 ? comBairro : rua,
     whatsapp: l.whatsapp.replace(/\D/g, ''),
     whatsappRotulo: rotuloWhatsapp(l.whatsapp),
