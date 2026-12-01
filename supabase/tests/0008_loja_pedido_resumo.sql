@@ -84,10 +84,15 @@ begin
     'loja_pedido_por_uuid devolve o pedido criado';
   assert not exists (select 1 from public.loja_pedido_por_uuid('cccccccc-0000-4000-8000-0000000000ff')), 'uuid que não existe: nenhuma linha';
   assert not exists (select 1 from public.loja_pedido_por_uuid(null)), 'uuid nulo: nenhuma linha';
-  -- o cliente mudou o carrinho depois de perder a resposta: criar com o mesmo uuid devolve o primeiro pedido, não faz outro
-  select * into r3 from public.loja_criar_pedido('PNZ', jsonb_set(pedido, '{itens}', jsonb_build_array(jsonb_build_object('produto_id', b.id, 'quantidade', 3))));
-  assert r3.pedido_id = r.pedido_id and r3.itens = r.itens and (select count(*) from public.pedidos_site where uuid_local = uid) = 1,
-    'carrinho mudado com o mesmo uuid devolve o primeiro pedido';
+  -- o cliente mudou o carrinho depois de perder a resposta: o mesmo uuid com outros itens é recusado (0872), não gera outro pedido
+  begin
+    perform public.loja_criar_pedido('PNZ', jsonb_set(pedido, '{itens}', jsonb_build_array(jsonb_build_object('produto_id', b.id, 'quantidade', 3))));
+    raise exception 'devia recusar o uuid com outros itens';
+  exception when others then
+    get stacked diagnostics h = pg_exception_hint;
+    assert h = 'uuid_local_em_uso', coalesce(h, sqlerrm);
+  end;
+  assert (select count(*) from public.pedidos_site where uuid_local = uid) = 1, 'segue um pedido só';
   raise notice 'ok loja_pedido_por_uuid: devolve o pedido criado (código %), vazio para uuid desconhecido ou nulo', r.codigo;
 
   -- troco: menor que o total é recusado e não deixa pedido nem reserva; igual ou maior passa e fica gravado
