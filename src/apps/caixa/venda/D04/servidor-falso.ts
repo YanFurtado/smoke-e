@@ -29,8 +29,15 @@ interface VendaFalsa {
   terminal_id: string
   loja_id: string
   tipo: 'dav' | 'nfce'
-  situacao: 'aberta' | 'cancelada' | 'finalizada'
+  situacao: 'aberta' | 'cancelada' | 'finalizada' | 'aguardando_autorizacao'
   ordem: number
+  numero: number | null
+  desconto: number
+  acrescimo: number
+  troco: number
+  credito_troca: number
+  pagamentos: { forma_id: string; forma: string; tipo: string; valor: number }[]
+  finalizada_em: string | null
   cliente: { id: string; nome: string; documento: string | null } | null
   itens: ItemFalso[]
 }
@@ -39,10 +46,30 @@ export class ErroFalso extends Error {
   constructor(
     readonly codigo: string,
     mensagem: string,
+    readonly detalhe?: string,
   ) {
     super(mensagem)
   }
 }
+
+export interface FormaFalsa {
+  id: string
+  nome: string
+  tipo: string
+  aceita_troco: boolean
+}
+
+export const FORMAS_TESTE: FormaFalsa[] = [
+  { id: 'f-din', nome: 'Dinheiro', tipo: 'dinheiro', aceita_troco: true },
+  { id: 'f-pix', nome: 'Pix', tipo: 'pix', aceita_troco: false },
+  { id: 'f-deb', nome: 'Débito', tipo: 'debito', aceita_troco: false },
+  { id: 'f-cre', nome: 'Crédito', tipo: 'credito', aceita_troco: false },
+  { id: 'f-prz', nome: 'PRAZO', tipo: 'prazo', aceita_troco: false },
+  { id: 'f-ccl', nome: 'Crédito do cliente', tipo: 'credito_cliente', aceita_troco: false },
+]
+
+/** Limite de desconto sem senha da loja (Configurações › Regras do caixa, padrão 5%). */
+export const LIMITE_DESCONTO = 5
 
 export const PRODUTOS_TESTE: ProdutoFalso[] = [
   { id: 'p-6264', codigo: 6264, descricao: 'Seda Zomo King Size Brown', codigo_barras: '7898950236264', preco: 5, frente: 40, fundo: 20, minimo: 6 },
@@ -60,6 +87,10 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
   const vendas: VendaFalsa[] = []
   const ouvintes = new Set<(m: MudancaFalsa) => void>()
   let seq = 0
+  let numeroDav = 0
+  const saldoCliente = new Map<string, number>()
+  const tokens = new Set<string>()
+  const centavos = (n: number) => Math.round(n * 100)
 
   const ativos = (v: VendaFalsa) => v.itens.filter((i) => !i.cancelado)
   const qtd = (v: VendaFalsa) => ativos(v).reduce((s, i) => s + i.quantidade, 0)
@@ -95,7 +126,10 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       const vazia = doTerminal.find((v) => qtd(v) === 0)
       if (vazia) return vazia.id
       if (doTerminal.length >= 4) throw new ErroFalso('limite_vendas', 'Máximo de 4 vendas abertas por caixa')
-      const v: VendaFalsa = { id: `venda-${++seq}`, terminal_id: terminalId, loja_id: lojaId, tipo, situacao: 'aberta', ordem: seq, cliente: null, itens: [] }
+      const v: VendaFalsa = {
+        id: `venda-${++seq}`, terminal_id: terminalId, loja_id: lojaId, tipo, situacao: 'aberta', ordem: seq, cliente: null, itens: [],
+        numero: null, desconto: 0, acrescimo: 0, troco: 0, credito_troca: 0, pagamentos: [], finalizada_em: null,
+      }
       vendas.push(v)
       avisar(v, false)
       return v.id
@@ -110,7 +144,7 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
           posicao: i + 1,
           qtd_itens: qtd(v),
           total: total(v),
-          credito_troca: 0,
+          credito_troca: v.credito_troca,
           cliente_id: v.cliente?.id ?? (null as unknown as string),
           cliente_primeiro_nome: v.cliente ? v.cliente.nome.split(' ')[0] : (null as unknown as string),
           aberta_em: new Date(Date.UTC(2026, 11, 1, 13, 0, v.ordem)).toISOString(),
@@ -159,10 +193,22 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
         cliente_id: v.cliente?.id ?? null,
         cliente: v.cliente ? { ...v.cliente, telefone: null } : null,
         qtd_itens: qtd(v),
+        numero: v.numero,
         subtotal: total(v),
-        total: total(v),
-        credito_troca: 0,
+        desconto_valor: v.desconto,
+        desconto_itens: 0,
+        acrescimo_valor: v.acrescimo,
+        total: Math.round((total(v) - v.desconto + v.acrescimo) * 100) / 100,
+        troco: v.troco,
+        credito_troca: v.credito_troca,
         observacao: null,
+        aberta_em: new Date(Date.UTC(2026, 11, 1, 13, 0, v.ordem)).toISOString(),
+        finalizada_em: v.finalizada_em,
+        loja: { codigo: 'PNZ', nome: 'Smoke House PNZ', nome_fantasia: 'Smoke House', razao_social: null, cnpj: null, ie: null, endereco: null, numero: null, bairro: null, cidade: 'Petrolina', uf: 'PE', telefone: null, provisorio: true },
+        terminal: { numero: Number(v.terminal_id.slice(-2)) || 1, nome: `Terminal ${v.terminal_id.slice(-2)}` },
+        operador: 'Arthur',
+        caixa_de: 'Arthur',
+        pagamentos: v.pagamentos.map((p, i) => ({ id: `pg-${i}`, forma_id: p.forma_id, forma: p.forma, tipo: p.tipo, valor: p.valor, parcelas: 1, ativo: true })),
         itens: v.itens.map((i) => {
           const p = catalogo.find((x) => x.id === i.produto_id)!
           return {
@@ -208,6 +254,102 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       v.itens.forEach((i) => (i.cancelado = true))
       v.situacao = 'cancelada'
       avisar(v)
+    },
+
+    /** Crédito de troca (P11) que a venda traz da troca/devolução. */
+    definirCreditoTroca(vendaId: string, valor: number) {
+      aberta(vendaId).credito_troca = valor
+      avisar(aberta(vendaId))
+    },
+
+    saldoDoCliente: (clienteId: string) => saldoCliente.get(clienteId) ?? 0,
+
+    /** Saldo de crédito do cliente (para a forma Crédito do cliente aparecer). */
+    definirSaldo(clienteId: string, saldo: number) {
+      saldoCliente.set(clienteId, saldo)
+    },
+
+    formas(clienteId?: string | null) {
+      const saldo = clienteId ? (saldoCliente.get(clienteId) ?? 0) : 0
+      return FORMAS_TESTE.filter((f) => f.tipo !== 'credito_cliente' || saldo > 0).map((f, i) => ({
+        ...f,
+        ordem: i,
+        permite_parcelar: f.tipo === 'credito',
+        max_parcelas: f.tipo === 'credito' ? 3 : 1,
+        saldo_cliente: f.tipo === 'credito_cliente' ? saldo : 0,
+      }))
+    },
+
+    autorizadores() {
+      return [{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }]
+    },
+
+    autorizar(acao: string, autorizadorId: string, senha: string) {
+      if (autorizadorId !== 'u-carla') throw new ErroFalso('autorizador_inexistente', 'Escolha quem autoriza')
+      if (senha !== '1234') throw new ErroFalso('senha_incorreta', 'Senha incorreta')
+      const t = `tok-${++seq}-${acao}`
+      tokens.add(t)
+      return t
+    },
+
+    /** As mesmas regras de dinheiro, estoque e número de finalizar_venda (0320), numa "transação" só. */
+    finalizar(vendaId: string, pagamentos: { forma_id: string; valor: number }[], desconto = 0, acrescimo = 0, tokenDesconto?: string | null) {
+      const v = aberta(vendaId)
+      if (!ativos(v).length) throw new ErroFalso('venda_vazia', 'A venda não tem itens')
+      for (const pid of new Set(ativos(v).map((i) => i.produto_id))) {
+        const p = catalogo.find((x) => x.id === pid)!
+        const daVenda = ativos(v).filter((i) => i.produto_id === pid).reduce((s, i) => s + i.quantidade, 0)
+        const outros = reservado(pid) - daVenda
+        if (p.frente - outros < daVenda) throw new ErroFalso('sem_estoque_frente', `${p.descricao}: Sem estoque na frente de loja`)
+      }
+      if (desconto < 0 || acrescimo < 0) throw new ErroFalso('valor_invalido', 'Desconto e acréscimo não podem ser negativos')
+      const bruto = centavos(total(v))
+      const totalV = bruto - centavos(desconto) + centavos(acrescimo)
+      if (totalV < 0) throw new ErroFalso('desconto_maior_que_total', 'O desconto não pode passar do total')
+      const pct = bruto > 0 ? Math.round((centavos(desconto) / bruto) * 10000) / 100 : 0
+      if (pct > LIMITE_DESCONTO) {
+        if (!tokenDesconto || !tokens.has(tokenDesconto)) {
+          throw new ErroFalso('senha_supervisor', 'Esta função pede a senha do supervisor', 'venda.desconto_acima_limite')
+        }
+        tokens.delete(tokenDesconto) // uso único
+      }
+      // Crédito de troca (P11) entra primeiro; o que passar do total é a sobra.
+      const troca = Math.min(centavos(v.credito_troca), totalV)
+      const sobra = centavos(v.credito_troca) - troca
+      const restante = totalV - troca
+      let pago = 0
+      let semTroco = 0
+      let trocoMax = 0
+      let credito = 0
+      const gravar: VendaFalsa['pagamentos'] = []
+      for (const pg of pagamentos) {
+        const f = FORMAS_TESTE.find((x) => x.id === pg.forma_id)
+        if (!f) throw new ErroFalso('forma_invalida', 'Forma de pagamento inválida')
+        const valor = centavos(pg.valor)
+        if (valor <= 0) throw new ErroFalso('valor_invalido', `Informe um valor maior que zero em ${f.nome}`)
+        if (f.tipo === 'credito_cliente') {
+          if (!v.cliente) throw new ErroFalso('cliente_obrigatorio', 'Crédito do cliente exige o cliente identificado (F1)')
+          credito += valor
+          if (credito > centavos(saldoCliente.get(v.cliente.id) ?? 0)) throw new ErroFalso('credito_insuficiente', 'O valor passa do saldo do cliente')
+        }
+        if (f.tipo === 'prazo') throw new ErroFalso('prazo_desligado', 'Venda a prazo desligada')
+        if (f.aceita_troco) trocoMax += valor
+        else semTroco += valor
+        if (semTroco > restante) throw new ErroFalso('valor_acima_restante', `${f.nome} não aceita troco: o valor não pode passar do restante`)
+        pago += valor
+        gravar.push({ forma_id: f.id, forma: f.nome, tipo: f.tipo, valor: valor / 100 })
+      }
+      if (pago < restante) throw new ErroFalso('pagamento_incompleto', `Falta pagar R$ ${((restante - pago) / 100).toFixed(2).replace('.', ',')}`)
+      const troco = pago - restante
+      if (troco > trocoMax) throw new ErroFalso('troco_invalido', 'Troco só em forma que aceita troco')
+      if (sobra > 0 && !v.cliente) throw new ErroFalso('cliente_obrigatorio', 'A sobra da troca vira crédito: identifique o cliente (F1)')
+      // passou tudo: número da loja, baixa da frente, pagamentos, crédito
+      const numero = ++numeroDav
+      for (const it of ativos(v)) catalogo.find((x) => x.id === it.produto_id)!.frente -= it.quantidade
+      if (v.cliente && (credito || sobra)) saldoCliente.set(v.cliente.id, Math.round(((saldoCliente.get(v.cliente.id) ?? 0) * 100 - credito + sobra)) / 100)
+      Object.assign(v, { situacao: v.tipo === 'nfce' ? 'aguardando_autorizacao' : 'finalizada', numero, desconto, acrescimo, troco: troco / 100, pagamentos: gravar, finalizada_em: new Date(Date.UTC(2026, 11, 1, 13, 30)).toISOString() })
+      avisar(v)
+      return { venda_id: v.id, tipo: v.tipo, numero, serie: v.tipo === 'nfce' ? 1 : 0, total: totalV / 100, troco: troco / 100, sobra_credito: sobra / 100, nfce_id: v.tipo === 'nfce' ? `nfce-${numero}` : null }
     },
 
     definirCliente(vendaId: string, cliente: VendaFalsa['cliente']) {
