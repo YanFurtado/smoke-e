@@ -5,13 +5,14 @@
 // A sobra sem produto novo vira crédito do cliente ao finalizar, e isso exige cliente identificado (F1).
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Aviso, Botao, Campo, cx, Icone, Janela, Marcacao, reais, useTeclas } from '@/ui'
+import { Aviso, Botao, Campo, Janela, reais, useTeclas } from '@/ui'
 import { ErroRpc } from '@/lib/rpc'
 import { caminhoDaTela, useSessaoCaixa } from '@/apps/caixa/_moldura'
 import { IdentificarCliente } from '@/apps/caixa/clientes/D13'
 import { CadastroRapido } from '@/apps/caixa/clientes/D14'
 import { Passos } from '../D16/Passos'
 import { CamposSupervisor, useSupervisor } from '../D16/supervisor'
+import { ItensDevolvidos } from './ItensDevolvidos'
 import type { PropsJanelaVenda } from '../D16/tipos'
 import {
   abrirVendaDoTerminal,
@@ -310,57 +311,7 @@ function Aberta({ vendaId, vendaDestinoId = null, aoFechar, aoConcluir, aoTrocar
 
               {venda && (
                 <div className="grid gap-5 tablet:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-                  <section aria-label="Itens devolvidos" className="min-w-0">
-                    <div className="mb-2 flex items-baseline justify-between">
-                      <h3 className="text-destaque font-medium">Itens devolvidos</h3>
-                      <span className="font-mono text-celula text-secundario">
-                        {escolhidos.length} de {itens.length}
-                      </span>
-                    </div>
-                    <ul className="flex flex-col rounded-cartao border border-linha bg-cartao px-4">
-                      {itens.map((i) => {
-                        const q = qtds[i.itemId] ?? 0
-                        const sem = i.disponivel <= 0
-                        const preco = precoDe(i.itemId)
-                        return (
-                          <li key={i.itemId} className="flex min-h-14 items-center gap-2 border-t border-linha py-2 first:border-t-0">
-                            <Marcacao
-                              className="min-w-0 flex-1"
-                              checked={q > 0}
-                              disabled={sem}
-                              onChange={(e) => mudarQtd(i, e.target.checked ? i.disponivel : 0)}
-                              aria-label={i.descricao}
-                              rotulo={
-                                <span className="flex min-w-0 flex-1 items-center gap-3">
-                                  <span aria-hidden className="font-mono text-meta text-apagado">
-                                    {String(ordem(i.itemId)).padStart(3, '0')}
-                                  </span>
-                                  <span className="flex min-w-0 flex-col">
-                                    <span className="truncate text-corpo">{i.descricao}</span>
-                                    <span className="font-mono text-meta text-apagado">
-                                      {sem ? 'já trocado ou devolvido' : `${i.disponivel} × ${preco != null ? num(preco) : '—'} · pago ${num(i.valorUnitario)}`}
-                                    </span>
-                                  </span>
-                                </span>
-                              }
-                            />
-                            {q > 0 && i.disponivel > 1 && (
-                              <span className="flex shrink-0 items-center gap-1" role="group" aria-label={`Quantidade de ${i.descricao}`}>
-                                <Botao tamanho="compacto" variante="fantasma" aria-label={`Menos uma unidade de ${i.descricao}`} onClick={() => mudarQtd(i, q - 1)} disabled={q <= 1}>
-                                  <Icone nome="menos" />
-                                </Botao>
-                                <span className="w-6 text-center font-mono text-celula">{q}</span>
-                                <Botao tamanho="compacto" variante="fantasma" aria-label={`Mais uma unidade de ${i.descricao}`} onClick={() => mudarQtd(i, q + 1)} disabled={q >= i.disponivel}>
-                                  <Icone nome="mais" />
-                                </Botao>
-                              </span>
-                            )}
-                            <span className={cx('w-16 shrink-0 text-right font-mono text-corpo', q === 0 && 'text-apagado')}>{num(i.valorUnitario * (q > 0 ? q : i.disponivel))}</span>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </section>
+                  <ItensDevolvidos titulo="Itens devolvidos" itens={itens} qtds={qtds} aoMudar={mudarQtd} preco={precoDe} ordem={ordem} />
 
                   <section aria-label="Crédito de troca" className="flex min-w-0 flex-col gap-3">
                     <h3 className="text-destaque font-medium">Crédito de troca</h3>
