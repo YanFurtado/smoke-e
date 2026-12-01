@@ -452,8 +452,10 @@ export default function VendaEmAndamento() {
         <CancelarD06
           item={cancelando}
           aoConcluir={(cancelou) => {
+            const numero = cancelando.numero
             setCancelando(null)
             if (cancelou) void recarregar().catch(() => {})
+            else setTexto(`-${numero}`) // voltou sem cancelar: o "-2" continua na busca, como com o Sim/Não da moldura
           }}
         />
       )}

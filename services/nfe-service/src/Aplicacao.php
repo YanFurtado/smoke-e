@@ -121,6 +121,12 @@ final class Aplicacao
         $r = $this->sefaz->autorizar($tools, $assinado, $p['ambiente']);
         $out = $out + ['situacao' => $r['situacao'], 'cstat' => $r['cstat'] ?? null, 'motivo' => $r['motivo'] ?? null,
             'protocolo' => $r['protocolo'] ?? null, 'data_autorizacao' => $r['data_autorizacao'] ?? null];
+        // Duplicidade (204/539): a chave com que a SEFAZ já tem o número e o que a consulta respondeu sobre ela.
+        foreach (['chave_autorizada', 'duplicidade'] as $k) {
+            if (isset($r[$k])) {
+                $out[$k] = $r[$k];
+            }
+        }
         if (isset($r['xml_autorizado'])) {
             $out['xml_base64'] = base64_encode($r['xml_autorizado']);
             if ($r['situacao'] === 'autorizada') {
@@ -137,13 +143,35 @@ final class Aplicacao
         return $out;
     }
 
-    /** @param array<string,mixed> $req @return array<string,mixed> */
+    /**
+     * Consulta pela chave. Com `xml_assinado_base64` (o XML que a loja guardou ao assinar) e a nota autorizada, devolve também o
+     * procNFe (`xml_base64`) e o DANFE: é como se recupera uma nota autorizada cuja resposta se perdeu. Se o XML guardado não é o
+     * da nota autorizada (digest diferente), `xml_base64` vem null com um aviso.
+     *
+     * @param array<string,mixed> $req @return array<string,mixed>
+     */
     private function consultar(array $req): array
     {
         [$loja, $amb, $emit] = $this->cabecalho($req);
         $tools = $this->sefaz->tools($emit, $amb, $this->credenciais->resolver($req, $loja));
         $r = $this->sefaz->consultar($tools, (string) ($req['chave'] ?? ''), $amb);
+        $resposta = $r['protocolo_xml'] ?? null;
         unset($r['protocolo_xml']);
+        $guardado = isset($req['xml_assinado_base64']) ? base64_decode((string) $req['xml_assinado_base64'], true) : false;
+        if (($r['situacao'] ?? '') === 'autorizada' && is_string($guardado) && $guardado !== '' && is_string($resposta)) {
+            $proc = ServicoSefaz::procNfe($guardado, $resposta);
+            $r['xml_base64'] = $proc !== null ? base64_encode($proc) : null;
+            if ($proc === null) {
+                $r['avisos'] = ['o XML guardado não é o da nota autorizada: não foi possível montar o procNFe'];
+            } else {
+                try {
+                    $r['danfe_pdf_base64'] = base64_encode(ServicoSefaz::danfe($proc));
+                } catch (ErroValidacao $e) {
+                    $r['danfe_pdf_base64'] = null; // DANFE é acessório: a nota já está autorizada
+                    $r['avisos'] = [$e->getMessage()];
+                }
+            }
+        }
         return $r;
     }
 

@@ -88,7 +88,7 @@ describe('E04 · Resultado da busca', () => {
     renderApp('/loja/pnz/busca?q=zomo')
     expect(await screen.findByRole('heading', { level: 1, name: /Resultado para zomo/i })).toBeInTheDocument()
     expect(within(await grade()).getAllByRole('article')).toHaveLength(6)
-    expect(screen.getByRole('searchbox', { name: 'Buscar produtos' })).toHaveValue('zomo')
+    expect(screen.getByRole('combobox', { name: 'Buscar produtos' })).toHaveValue('zomo')
   })
 
   test('E04 · busca sem resultado sugere buscas comuns', async () => {
