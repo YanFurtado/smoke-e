@@ -46,6 +46,7 @@ const tecla = (key: string, extra: KeyboardEventInit = {}) => fireEvent.keyDown(
 // a tela é lazy: carrega o módulo uma vez antes, para o primeiro teste não esperar a transformação
 // a paginação roda no jsdom: com a suíte inteira em paralelo, 1 s de espera não basta
 configure({ asyncUtilTimeout: 8000 })
+vi.setConfig({ testTimeout: 20_000 })
 
 beforeAll(async () => {
   await import('./Tela')

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '@/apps/loja/_moldura/armazenamento'
@@ -32,7 +32,7 @@ function preparar(carrinho: unknown[] = CARRINHO) {
 
 async function abrir() {
   const r = renderApp('/loja/pnz/checkout')
-  await screen.findByRole('heading', { level: 1, name: /Finalizar pedido/i })
+  await screen.findByRole('heading', { level: 1, name: /Finalizar pedido/i }, { timeout: 4000 })
   return r
 }
 
@@ -57,16 +57,23 @@ describe('E09 · Checkout · dados', () => {
   })
 
   test('E09 · resumo da loja PNZ com 3 por 2 e Pix: total R$ 86,45', async () => {
+    // a resposta do catálogo só chega quando o teste mandar: nada depende de quanto tempo a máquina leva
+    let responder: (linhas: typeof CATALOGO) => void = () => {}
+    vi.mocked(rpc.lojaCatalogo).mockImplementation(() => new Promise((ok) => (responder = ok)))
     preparar()
     await abrir()
-    const resumo = screen.getByRole('complementary', { name: 'Resumo do pedido · loja PNZ' })
+    const resumo = await screen.findByRole('complementary', { name: 'Resumo do pedido · loja PNZ' })
+    await waitFor(() => expect(rpc.lojaCatalogo).toHaveBeenCalledWith({ p_loja: 'PNZ', p_ids: expect.arrayContaining(['zomo', 'piteira']) }))
+    expect(resumo).toHaveAttribute('aria-busy', 'true')
     expect(within(resumo).getByText('6 itens')).toBeInTheDocument()
     expect(within(resumo).getAllByRole('listitem')).toHaveLength(5)
-    await waitFor(() => expect(within(resumo).getByText('Promoção 3 por 2')).toBeInTheDocument())
+
+    act(() => responder(CATALOGO))
+    await waitFor(() => expect(resumo).toHaveAttribute('aria-busy', 'false'))
+    expect(await within(resumo).findByText('R$ 86,45')).toBeInTheDocument()
+    expect(within(resumo).getByText('Promoção 3 por 2')).toBeInTheDocument()
     expect(within(resumo).getByText('-R$ 5,00')).toBeInTheDocument()
     expect(within(resumo).getByText('-R$ 4,55')).toBeInTheDocument()
-    expect(within(resumo).getByText('R$ 86,45')).toBeInTheDocument()
-    expect(rpc.lojaCatalogo).toHaveBeenCalledWith({ p_loja: 'PNZ', p_ids: expect.arrayContaining(['zomo', 'piteira']) })
   })
 
   test('E09 · sem resposta do catálogo: resumo sem promoção e com aviso', async () => {

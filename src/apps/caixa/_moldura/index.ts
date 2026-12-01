@@ -25,10 +25,17 @@
 //   useModoCaixa()        'dav' | 'nfce' (pelo endereço: /caixa/nfce… é NFC-e)
 //   caminhoDaTela('D22')  caminho absoluto de outra tela do caixa pelo código
 //   APLICATIVOS           endereço de cada aplicativo (o menu ☰ do celular usa)
+//   telaExiste('D01')     a tela já está juntada (rota.tsx registrado)
+//   ehCaminhoDaVenda(p)   p é a aba Venda (D02, D04 ou N01)
+//
+// Portão (./portao.tsx): sem login vai para /host/entrar?volta=<rota>; na aba Venda, sem caixa → D01,
+// caixa fechado → D23, aberto → D02 (ou D04 com venda aberta com itens). No Caixa livre, o primeiro
+// produto (leitor ou Enter na busca) abre a D04 com o texto em location.state.lancar.
 
 export { useTeclasDaTela, type TeclaDaTela } from './teclas'
 export { useConfirmar, type PedidoConfirmacao } from './confirmar'
 export { useHoraServidor, useAgoraServidor, useSituacaoServidor, type SituacaoServidor } from './servidor'
 export { formatarHora, formatarData, FUSO_DA_LOJA } from './relogio'
 export { useSessaoCaixa, nomeDoTerminal, type SessaoCaixa } from './sessao'
-export { useModoCaixa, caminhoDaTela, APLICATIVOS, type ModoCaixa } from './navegacao'
+export { useModoCaixa, caminhoDaTela, telaExiste, ehCaminhoDaVenda, APLICATIVOS, type ModoCaixa } from './navegacao'
+export type { SituacaoCaixa } from './portao'
