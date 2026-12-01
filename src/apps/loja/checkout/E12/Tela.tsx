@@ -55,6 +55,7 @@ function Passo({ icone, titulo, children }: { icone: NomeIcone | 'whats'; titulo
 }
 
 function textoPagamento(p: PedidoEnviado): string {
+  if (p.conferir?.pagamentoDiferente) return 'Pela forma de pagamento escrita na mensagem do pedido'
   const onde = p.entrega.tipo === 'entrega' ? 'na entrega' : 'na retirada'
   switch (p.pagamento.forma) {
     case 'pix':
@@ -159,42 +160,71 @@ export default function PedidoEnviadoTela() {
             Envie o pedido pelo WhatsApp da loja {loja.codigo} para confirmar o pagamento e {destino}
           </p>
 
-          <section aria-label="Resumo do pedido" className="mt-6 rounded-cartao border border-loja-linha bg-loja-cartao p-4 tablet:p-5">
-            <ul className="grid gap-2 text-sm">
-              {pedido.itens.map((i, n) => (
-                <li key={`${n}-${i.nome}`} className="flex justify-between gap-4">
-                  <span>
-                    {i.quantidade}× {i.nome}
-                  </span>
-                  <span className="shrink-0">{reais(i.total)}</span>
-                </li>
-              ))}
-            </ul>
-            <dl className="mt-4 grid gap-2 border-t border-loja-linha pt-4 text-sm">
-              {pedido.totais.promocao > 0 && (
-                <div className="flex justify-between gap-4 text-loja-verde-escuro">
-                  <dt>Promoção 3 por 2</dt>
-                  <dd>-{reais(pedido.totais.promocao)}</dd>
-                </div>
-              )}
-              {pedido.totais.descontoPix > 0 && (
-                <div className="flex justify-between gap-4 text-loja-verde-escuro">
-                  <dt>Desconto Pix</dt>
-                  <dd>-{reais(pedido.totais.descontoPix)}</dd>
-                </div>
-              )}
-              <div className="flex justify-between gap-4 text-loja-secundario">
-                <dt>{entrega.tipo === 'entrega' ? `Entrega · ${entrega.bairro}` : `Retirada · ${entrega.horario ?? ''}`}</dt>
-                <dd className="text-loja-texto">{entrega.tipo === 'entrega' && pedido.totais.taxaEntrega ? reais(pedido.totais.taxaEntrega) : 'Grátis'}</dd>
+          {pedido.conferir && (
+            <div role="alert" className="mt-5 flex gap-2.5 rounded-controle border border-loja-erro/40 bg-[#fbe9e9] px-4 py-3 text-sm text-loja-texto">
+              <Icone nome="aviso" tamanho={18} className="mt-0.5 shrink-0 text-loja-erro" />
+              <div>
+                <p className="font-semibold">Confira antes de enviar</p>
+                <p className="mt-0.5 leading-5">
+                  {pedido.conferir.totalDiferente && (
+                    <>
+                      O total deste pedido é {reais(pedido.total)}, e a tela de pagamento mostrava {reais(pedido.conferir.totalNaTela)}.{' '}
+                    </>
+                  )}
+                  {pedido.conferir.pagamentoDiferente && <>A forma de pagamento do pedido registrado não é a que você escolheu agora. </>}
+                  O pedido que vale é o que está registrado na loja, com a mensagem que aparece aqui. Se não for o que você queria, avise a loja pelo WhatsApp.
+                </p>
               </div>
-            </dl>
-            <div className="mt-4 flex items-start justify-between gap-4 border-t border-loja-linha pt-4">
+            </div>
+          )}
+
+          <section aria-label="Resumo do pedido" className="mt-6 rounded-cartao border border-loja-linha bg-loja-cartao p-4 tablet:p-5">
+            {pedido.itens && pedido.totais ? (
+              <>
+                <ul className="grid gap-2 text-sm">
+                  {pedido.itens.map((i, n) => (
+                    <li key={`${n}-${i.nome}`} className="flex justify-between gap-4">
+                      <span>
+                        {i.quantidade}× {i.nome}
+                      </span>
+                      <span className="shrink-0">{reais(i.total)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <dl className="mt-4 grid gap-2 border-t border-loja-linha pt-4 text-sm">
+                  {pedido.totais.promocao > 0 && (
+                    <div className="flex justify-between gap-4 text-loja-verde-escuro">
+                      <dt>Promoção 3 por 2</dt>
+                      <dd>-{reais(pedido.totais.promocao)}</dd>
+                    </div>
+                  )}
+                  {pedido.totais.descontoPix > 0 && (
+                    <div className="flex justify-between gap-4 text-loja-verde-escuro">
+                      <dt>Desconto Pix</dt>
+                      <dd>-{reais(pedido.totais.descontoPix)}</dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-4 text-loja-secundario">
+                    <dt>{entrega.tipo === 'entrega' ? `Entrega · ${entrega.bairro}` : `Retirada · ${entrega.horario ?? ''}`}</dt>
+                    <dd className="text-loja-texto">{entrega.tipo === 'entrega' && pedido.totais.taxaEntrega ? reais(pedido.totais.taxaEntrega) : 'Grátis'}</dd>
+                  </div>
+                </dl>
+              </>
+            ) : (
+              <p className="text-sm text-loja-secundario">Os itens e os descontos estão na mensagem do pedido{celular ? ', logo abaixo' : ', ao lado'}.</p>
+            )}
+            <div className={`mt-4 flex items-start justify-between gap-4 ${pedido.itens ? 'border-t border-loja-linha pt-4' : ''}`}>
               <div>
                 <p className="text-base font-semibold">Total</p>
-                <p className="text-[13px] text-loja-secundario">{rotuloPagamento(pedido.pagamento, pedido.total)}</p>
+                {pedido.itens && !pedido.conferir?.pagamentoDiferente && <p className="text-[13px] text-loja-secundario">{rotuloPagamento(pedido.pagamento, pedido.total)}</p>}
               </div>
               <p className="text-[22px] font-bold">{reais(pedido.total)}</p>
             </div>
+            {celular && !pedido.itens && (
+              <div className="mt-4 rounded-controle bg-[#d9fdd3] px-3.5 py-3 text-[13px] leading-[19px] text-loja-texto" data-mensagem>
+                <MensagemFormatada texto={pedido.mensagemWhatsApp} />
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="e12-passos" className="mt-6">
