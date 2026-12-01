@@ -192,3 +192,54 @@ test('FI-01 · Cobrar no WhatsApp: mensagem pronta com as vencidas e o valor de 
   const aberto = await page.evaluate(() => (window as unknown as { abertos: string[] }).abertos)
   expect(aberto).toEqual(['https://wa.me/5587991027754?text=Ol%C3%A1%2C%20Rafael.%20Teste'])
 })
+
+test('FI-03 · Extrato: total em aberto hoje do servidor, PDF baixa o arquivo e WhatsApp abre o wa.me', async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { abertos: string[] }
+    w.abertos = []
+    window.open = ((url: string) => {
+      w.abertos.push(String(url))
+      return null
+    }) as typeof window.open
+  })
+  await abrir(page)
+  await tocar(page.getByRole('button', { name: /Extrato/ }), testInfo)
+  const janela = page.getByRole('dialog', { name: 'Extrato · Rafael Coelho Nunes' })
+  await expect(janela.getByTestId('extrato-total')).toHaveText('R$ 703,56')
+  await expect(janela.getByText('Parcelas vencidas').locator('xpath=following-sibling::dd')).toHaveText('2')
+
+  const [arquivo] = await Promise.all([page.waitForEvent('download'), tocar(janela.getByRole('button', { name: 'PDF' }), testInfo)])
+  expect(arquivo.suggestedFilename()).toBe('extrato-rafael-coelho-nunes_2026-11-24.pdf')
+  const caminho = await arquivo.path()
+  const { readFileSync } = await import('node:fs')
+  const bytes = readFileSync(caminho)
+  expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-')
+  expect(bytes.toString('latin1')).toContain('Rafael Coelho Nunes')
+
+  await tocar(janela.getByRole('button', { name: /WhatsApp/ }), testInfo)
+  const abertos = await page.evaluate(() => (window as unknown as { abertos: string[] }).abertos)
+  expect(abertos).toHaveLength(1)
+  expect(abertos[0].startsWith('https://wa.me/5587991027754?text=')).toBe(true)
+  expect(decodeURIComponent(abertos[0].split('?text=')[1])).toContain('Segue o extrato do seu crediário')
+})
+
+test('FI-03 · Extrato: Imprimir põe as folhas A4 na página só enquanto imprime', async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { folhasAoImprimir: string | null }
+    w.folhasAoImprimir = null
+    window.print = () => {
+      w.folhasAoImprimir = document.querySelector('.rl-impressao')?.textContent ?? ''
+      window.dispatchEvent(new Event('afterprint'))
+    }
+  })
+  await abrir(page)
+  await tocar(page.getByRole('button', { name: /Extrato/ }), testInfo)
+  const janela = page.getByRole('dialog', { name: 'Extrato · Rafael Coelho Nunes' })
+  await tocar(janela.getByRole('button', { name: 'Imprimir' }), testInfo)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { folhasAoImprimir: string | null }).folhasAoImprimir)).not.toBeNull()
+  const texto = await page.evaluate(() => (window as unknown as { folhasAoImprimir: string }).folhasAoImprimir)
+  expect(texto).toContain('Extrato a prazo · Rafael Coelho Nunes')
+  expect(texto).toContain('Vencida há 37 dias')
+  expect(texto).toContain('703,56')
+  await expect(page.locator('.rl-impressao')).toHaveCount(0)
+})

@@ -10,7 +10,7 @@ import { autorizacaoCancelada, pedeSenha, useAutorizacao, useSessao } from '@/li
 import { Aviso, Botao, Campo, CampoSelecao, Chave, Icone, Tecla, cx, reais, useTamanho, useTeclas } from '@/ui'
 import { deixarRecado } from '../H14/recado'
 import { data } from '../H14/regras'
-import { carregarBaixa, confirmarBaixa, simular, type DadosBaixa, type PedidoBaixa, type PedidoSimulacao } from './dados'
+import { carregarBaixa, confirmarBaixa, numeroDoRecibo, simular, type DadosBaixa, type PedidoBaixa, type PedidoSimulacao } from './dados'
 import { gravarMarca, lerMarca, limparMarca, type MarcaIncerta } from './marca'
 import { Parcelas, type LinhaBaixa } from './Parcelas'
 import {
@@ -50,6 +50,9 @@ export default function TelaDarBaixa() {
   const [params] = useSearchParams()
   const ids = useMemo(() => idsDaUrl(params.get('p')), [params])
   const chaveIds = ids.join(',')
+  // Depois de desfazer uma baixa errada (H16): a baixa certa leva o recibo desfeito, que o recibo novo substitui.
+  const substitui = params.get('substitui')
+  const [numeroSubstituido, setNumeroSubstituido] = useState<number | null>(null)
   const { sessao } = useSessao()
   const lojaId = sessao?.loja.id ?? null
   const tamanho = useTamanho()
@@ -110,6 +113,15 @@ export default function TelaDarBaixa() {
 
   // Parcelas, nome, data de hoje e formas. Baixa nova (outras parcelas na URL) = chave nova. Se o navegador guarda a
   // marca de uma baixa que saiu sem resposta (F5, outra aba, voltar à ficha), a tela confere o servidor antes de tudo.
+  useEffect(() => {
+    if (!substitui) return setNumeroSubstituido(null)
+    let vivo = true
+    void numeroDoRecibo(substitui).then((n) => vivo && setNumeroSubstituido(n))
+    return () => {
+      vivo = false
+    }
+  }, [substitui])
+
   useEffect(() => {
     if (!lojaId || !clienteId) return
     if (ids.length === 0) {
@@ -323,7 +335,7 @@ export default function TelaDarBaixa() {
     const motivo = dispensar ? `Dar baixa de ${nome} dispensando multa e juros` : `Dar baixa de ${nome} com desconto de ${reais(desconto)}`
     try {
       const r = await gravarComSenhas(
-        { tituloIds, valorPago: pago, desconto, dispensar, pagamentos: pagamentosDaBaixa(linhas, pago), chave },
+        { tituloIds, valorPago: pago, desconto, dispensar, pagamentos: pagamentosDaBaixa(linhas, pago), chave, substituiReciboId: substitui },
         dispensar ? 'financeiro.dispensar_juros' : 'financeiro.desconto_baixa',
         motivo,
       )
@@ -403,6 +415,11 @@ export default function TelaDarBaixa() {
         {dados && (
           <p className="text-celula text-secundario">
             {nome} · data da baixa {data(dados.agora)} (hoje)
+          </p>
+        )}
+        {substitui && (
+          <p className="text-celula font-medium text-tinta">
+            Esta baixa substitui o recibo Nº {numeroSubstituido != null ? numeroRecibo(numeroSubstituido) : '…'} (desfeito)
           </p>
         )}
       </div>
