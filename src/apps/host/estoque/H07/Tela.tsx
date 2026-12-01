@@ -183,7 +183,7 @@ export default function Tela() {
                   </span>
                 </div>
                 <Botao tamanho="compacto" icone={ja ? 'ok' : 'mais'} disabled={ja} onClick={() => acrescentar(p)} aria-label={`${ja ? 'Já na lista' : 'Acrescentar'} ${p.descricao}`}>
-                  {ja ? 'Na lista' : 'Acrescentar'}
+                  <span className="hidden tablet:inline">{ja ? 'Na lista' : 'Acrescentar'}</span>
                 </Botao>
               </li>
             )
@@ -232,9 +232,11 @@ export default function Tela() {
         </ul>
       )}
       <Campo rotulo="Observação" value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={200} placeholder="Opcional" autoComplete="off" />
-      <Botao variante="principal" icone="transferir" disabled={!podeTransferir} onClick={() => setConfirmar(true)} className="hidden tablet:inline-flex">
-        {enviando ? 'Transferindo' : 'Transferir'}
-      </Botao>
+      <div className="hidden tablet:block">
+        <Botao variante="principal" icone="transferir" larguraTotal disabled={!podeTransferir} onClick={() => setConfirmar(true)}>
+          {enviando ? 'Transferindo' : 'Transferir'}
+        </Botao>
+      </div>
     </section>
   )
 
