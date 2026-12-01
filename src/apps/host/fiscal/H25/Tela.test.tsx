@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderComRoteador } from '../../../../../tests/unit/utilitarios/render'
 import { definirSessaoTeste, LOJA_LEM, LOJA_PNZ } from '@/lib/sessao/testes'
 import * as dados from './dados'
-import * as stub from './stub-rpc'
 import { lerConfig } from './regras'
 import { CONFIG_COMPLETA, CONFIG_SEM_SEGREDOS, MAIS_ANTIGA, ULTIMA_INUT, VERSAO_TABELAS } from './exemplo'
 import Tela from './Tela'
@@ -18,11 +17,10 @@ vi.mock('./dados', () => ({
   enviarCertificado: vi.fn(),
   atualizarTabelas: vi.fn(),
   inutilizar: vi.fn(),
+  versaoTabelas: vi.fn(),
 }))
-vi.mock('./stub-rpc', () => ({ versaoTabelas: vi.fn() }))
 
 const m = vi.mocked(dados)
-const ms = vi.mocked(stub)
 
 function abrir() {
   return renderComRoteador(<Tela />, { url: '/host/fiscal', caminho: '/host/fiscal' })
@@ -36,7 +34,7 @@ beforeEach(() => {
   m.ultimaInutilizacao.mockResolvedValue(ULTIMA_INUT)
   m.salvarConfig.mockResolvedValue()
   m.enviarCsc.mockResolvedValue()
-  ms.versaoTabelas.mockResolvedValue(VERSAO_TABELAS)
+  m.versaoTabelas.mockResolvedValue(VERSAO_TABELAS)
 })
 afterEach(() => vi.clearAllMocks())
 
