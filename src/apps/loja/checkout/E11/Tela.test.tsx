@@ -5,7 +5,7 @@ import { CHAVES } from '@/apps/loja/_moldura/armazenamento'
 import * as rpc from '@/lib/rpc'
 import { rpcLojaExemplo } from '@/apps/loja/_moldura/exemplos-rpc'
 import { lerValor, rotuloPagamento } from '../_comum/pagamento'
-import { lerPedidoEnviado } from '../_comum/pedido'
+import { chavePedido, lerPedidoEnviado } from '../_comum/pedido'
 import { gravarRascunho, lerRascunho, novoRascunho, type EntregaRascunho } from '../_comum/rascunho'
 import rota from './rota'
 
@@ -179,6 +179,8 @@ describe('E11 · Checkout · pagamento', () => {
     expect(JSON.parse(localStorage.getItem(CHAVES.carrinho('pnz'))!)).toEqual([])
     expect(lerRascunho('pnz')).toBeNull()
     expect(lerPedidoEnviado('PNZ-1043')).toMatchObject({ codigo: 'PNZ-1043', total: 98, whatsappLoja: '5587988257595', pagamento: { forma: 'credito', parcelas: 3 } })
+    // nada de hora do aparelho no que a E12 recebe
+    expect(JSON.parse(sessionStorage.getItem(chavePedido('PNZ-1043'))!)).not.toHaveProperty('enviadoEm')
   })
 
   test('E11 · dinheiro com troco manda troco_para; sem colaborador não manda colaborador_id', async () => {
@@ -307,8 +309,8 @@ describe('E11 · vale o preço do banco, não o guardado no carrinho', () => {
     await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
     const enviado = lerPedidoEnviado('PNZ-1043')!
     expect(enviado.total).toBe(108)
-    expect(enviado.itens[3]).toEqual({ nome: 'Isqueiro maçarico Smoking', quantidade: 1, total: 55 })
-    expect(enviado.totais).toMatchObject({ subtotal: 106, promocao: 5, descontoPix: 0, taxaEntrega: 7, total: 108 })
+    expect(enviado.itens![3]).toEqual({ nome: 'Isqueiro maçarico Smoking', quantidade: 1, total: 55 })
+    expect(enviado.totais).toEqual({ subtotal: 106, promocao: 5, descontoPix: 0, taxaEntrega: 7 })
   })
 
   test('E11 · mesmo com a tela com o preço velho, a E12 mostra o que o servidor gravou', async () => {
@@ -318,13 +320,51 @@ describe('E11 · vale o preço do banco, não o guardado no carrinho', () => {
     preparar()
     const { rotaAtual } = await abrir()
     escolher(/Cartão de crédito/)
+    fireEvent.click(screen.getByRole('radio', { name: /3x de/ }))
     confirmarMaior()
     confirmar()
     await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
     const enviado = lerPedidoEnviado('PNZ-1043')!
     expect(enviado.total).toBe(108)
-    expect(enviado.itens.find((i) => i.nome.startsWith('Isqueiro'))?.total).toBe(55)
-    expect(enviado.totais.subtotal).toBe(106)
+    expect(enviado.itens!.find((i) => i.nome.startsWith('Isqueiro'))?.total).toBe(55)
+    expect(enviado.totais!.subtotal).toBe(106)
+    // a tela mostrava R$ 98,00: a E12 avisa a diferença
+    expect(enviado.conferir).toEqual({ totalNaTela: 98, totalDiferente: true, pagamentoDiferente: false })
+  })
+
+  test('E11 · tela e servidor com o mesmo total e a mesma forma: a E12 não leva aviso', async () => {
+    vi.mocked(rpc.lojaCatalogo).mockImplementation(async (a) => (a.p_ids?.includes('zomo') ? catalogoCom({ macarico: 55 }) : rpcLojaExemplo.lojaCatalogo(a)))
+    vi.mocked(rpc.lojaCriarPedido).mockResolvedValue({ ...CRIADO, total: 108, mensagem_whatsapp: MENSAGEM_55 })
+    preparar()
+    const { rotaAtual } = await abrir()
+    escolher(/Cartão de crédito/)
+    fireEvent.click(screen.getByRole('radio', { name: /3x de/ }))
+    confirmarMaior()
+    confirmar()
+    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
+    expect(lerPedidoEnviado('PNZ-1043')!.conferir).toBeNull()
+  })
+
+  test('E11 · mensagem que não dá para ler: itens e totais ficam null (a E12 mostra só o total do servidor e a mensagem)', async () => {
+    // CRIADO traz uma mensagem curta, sem itens
+    preparar()
+    const { rotaAtual } = await abrir()
+    escolher(/Cartão de crédito/)
+    confirmarMaior()
+    confirmar()
+    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
+    expect(lerPedidoEnviado('PNZ-1043')).toMatchObject({ total: 98, itens: null, totais: null, mensagemWhatsApp: CRIADO.mensagem_whatsapp })
+  })
+
+  test('E11 · mensagem legível com total diferente do total devolvido: não usa as contas dela (null)', async () => {
+    vi.mocked(rpc.lojaCriarPedido).mockResolvedValue({ ...CRIADO, total: 120, mensagem_whatsapp: MENSAGEM_55 })
+    preparar()
+    const { rotaAtual } = await abrir()
+    escolher(/Cartão de crédito/)
+    confirmarMaior()
+    confirmar()
+    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
+    expect(lerPedidoEnviado('PNZ-1043')).toMatchObject({ total: 120, itens: null, totais: null })
   })
 
   test('E11 · sem ler o banco o botão não libera (o total ainda pode estar com o preço velho)', async () => {
@@ -357,44 +397,127 @@ describe('E11 · vale o preço do banco, não o guardado no carrinho', () => {
   })
 })
 
-describe('E11 · uuid_local depois de uma falha', () => {
-  const uuidsEnviados = () => vi.mocked(rpc.lojaCriarPedido).mock.calls.map((c) => (c[0].p_pedido as { uuid_local: string }).uuid_local)
+// Pedido que já existia no servidor, devolvido no segundo envio: Pix, R$ 93,45 (a tela, já no dinheiro, mostra R$ 98,00).
+const MENSAGEM_PIX = MENSAGEM_55.replace('R$ 55,00', 'R$ 45,00')
+  .replace('Subtotal: R$ 106,00', 'Subtotal: R$ 96,00')
+  .replace('Entrega: R$ 7,00', 'Desconto Pix: -R$ 4,55\nEntrega: R$ 7,00')
+  .replace('*Total: R$ 108,00*', '*Total: R$ 93,45*')
+  .replace('Cartão de crédito em 3x sem juros', 'Pix')
 
-  test('E11 · falhou e mudou a forma de pagamento: o segundo envio leva uuid novo (senão o servidor devolveria o pedido velho)', async () => {
-    vi.mocked(rpc.lojaCriarPedido).mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
-    preparar()
-    const { rotaAtual } = await abrir()
-    confirmarMaior()
-    confirmar() // Pix
-    await screen.findByRole('alert')
+describe('E11 · uuid_local depois de uma falha (nunca dois pedidos com duas reservas)', () => {
+  const uuidsEnviados = () => vi.mocked(rpc.lojaCriarPedido).mock.calls.map((c) => (c[0].p_pedido as { uuid_local: string }).uuid_local)
+  const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  const passarParaDinheiro = () => {
     escolher(/Dinheiro/)
     fireEvent.change(screen.getByLabelText('Troco para quanto?'), { target: { value: '100' } })
-    confirmar()
-    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
-    const [primeiro, segundo] = uuidsEnviados()
-    expect(primeiro).toBe(UUID)
-    expect(segundo).not.toBe(UUID)
-    expect(segundo).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-  })
+  }
 
-  test('E11 · falhou duas vezes sem mudar nada: o uuid é o mesmo da segunda tentativa (sem pedido em dobro)', async () => {
-    vi.mocked(rpc.lojaCriarPedido).mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão')).mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão'))
+  /** Pix falha com `erro`; a pessoa muda para dinheiro e confirma de novo. */
+  async function falharMudarEConfirmar(erro: rpc.ErroRpc) {
+    vi.mocked(rpc.lojaCriarPedido).mockRejectedValueOnce(erro)
     preparar()
     const { rotaAtual } = await abrir()
     confirmarMaior()
     confirmar()
-    await waitFor(() => expect(rpc.lojaCriarPedido).toHaveBeenCalledTimes(1))
     await screen.findByRole('alert')
-    escolher(/Cartão de débito/) // muda uma vez, depois das falhas
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Cartão de débito/ })).toBeChecked())
-    confirmar()
-    await waitFor(() => expect(rpc.lojaCriarPedido).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(screen.getByRole('button', { name: /Confirmar pedido/ })).toBeEnabled())
+    passarParaDinheiro()
     confirmar()
     await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
-    const [, segundo, terceiro] = uuidsEnviados()
+    return uuidsEnviados()
+  }
+
+  test.each([
+    ['sem_conexao', 'Sem conexão com o servidor'],
+    ['erro_servidor', 'Erro no servidor. Tente de novo'],
+  ])('E11 · falha incerta (%s) e a pessoa mudou o pagamento: o uuid é o mesmo (se o pedido chegou, o servidor devolve ele)', async (codigo, mensagem) => {
+    expect(await falharMudarEConfirmar(new rpc.ErroRpc(codigo, mensagem))).toEqual([UUID, UUID])
+  })
+
+  test.each([
+    ['sem_estoque', 'Só temos 1 de Isqueiro maçarico Smoking nesta loja.'],
+    ['parcelas_invalidas', 'Parcelamento acima do permitido'],
+  ])('E11 · recusa de regra (%s) e a pessoa mudou o pagamento: uuid novo (o servidor desfez tudo)', async (codigo, mensagem) => {
+    const [primeiro, segundo] = await falharMudarEConfirmar(new rpc.ErroRpc(codigo, mensagem))
+    expect(primeiro).toBe(UUID)
     expect(segundo).not.toBe(UUID)
+    expect(segundo).toMatch(UUID_V4)
+  })
+
+  test('E11 · recusa sem mudar nada: o mesmo uuid na nova tentativa', async () => {
+    vi.mocked(rpc.lojaCriarPedido).mockRejectedValueOnce(new rpc.ErroRpc('sem_estoque', 'Só temos 1 nesta loja.'))
+    preparar()
+    const { rotaAtual } = await abrir()
+    confirmarMaior()
+    confirmar()
+    await screen.findByRole('alert')
+    confirmar()
+    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
+    expect(uuidsEnviados()).toEqual([UUID, UUID])
+  })
+
+  test('E11 · recusa troca o uuid, mas a falha incerta que vem depois o mantém mesmo com nova mudança', async () => {
+    vi.mocked(rpc.lojaCriarPedido)
+      .mockRejectedValueOnce(new rpc.ErroRpc('sem_estoque', 'Só temos 1 nesta loja.'))
+      .mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão'))
+    preparar()
+    const { rotaAtual } = await abrir()
+    confirmarMaior()
+    confirmar() // 1: Pix, recusado
+    await screen.findByRole('alert')
+    escolher(/Cartão de débito/)
+    confirmar() // 2: débito, uuid novo, cai a conexão
+    await waitFor(() => expect(rpc.lojaCriarPedido).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Sem conexão com a loja'))
+    passarParaDinheiro()
+    confirmar() // 3: dinheiro, mudou de novo, mas a anterior foi incerta: mesmo uuid
+    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
+    const [primeiro, segundo, terceiro] = uuidsEnviados()
+    expect(primeiro).toBe(UUID)
+    expect(segundo).not.toBe(UUID)
+    expect(segundo).toMatch(UUID_V4)
     expect(terceiro).toBe(segundo)
+  })
+
+  test('E11 · incerta, depois recusa com o mesmo uuid (prova que nada foi gravado), depois mudança: uuid novo', async () => {
+    vi.mocked(rpc.lojaCriarPedido)
+      .mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão'))
+      .mockRejectedValueOnce(new rpc.ErroRpc('sem_estoque', 'Só temos 1 nesta loja.'))
+    preparar()
+    const { rotaAtual } = await abrir()
+    confirmarMaior()
+    confirmar() // 1: incerta
+    await screen.findByRole('alert')
+    escolher(/Cartão de débito/)
+    confirmar() // 2: mudou, mesmo uuid, o servidor recusa
+    await waitFor(() => expect(rpc.lojaCriarPedido).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Só temos 1 nesta loja.'))
+    passarParaDinheiro()
+    confirmar() // 3: mudou depois de uma recusa: uuid novo
+    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
+    const [primeiro, segundo, terceiro] = uuidsEnviados()
+    expect(primeiro).toBe(UUID)
+    expect(segundo).toBe(UUID)
+    expect(terceiro).not.toBe(UUID)
+  })
+
+  test('E11 · falha incerta com mudança e o servidor devolve o pedido antigo (Pix, R$ 93,45): a E12 é avisada', async () => {
+    vi.mocked(rpc.lojaCriarPedido)
+      .mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão'))
+      .mockResolvedValueOnce({ ...CRIADO, total: 93.45, mensagem_whatsapp: MENSAGEM_PIX })
+    preparar()
+    const { rotaAtual } = await abrir()
+    confirmarMaior()
+    confirmar() // Pix; o pedido chegou, a resposta se perdeu
+    await screen.findByRole('alert')
+    passarParaDinheiro() // a tela agora mostra R$ 98,00
+    confirmar()
+    await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
+    expect(uuidsEnviados()).toEqual([UUID, UUID])
+    expect(lerPedidoEnviado('PNZ-1043')).toMatchObject({
+      total: 93.45,
+      itens: expect.any(Array),
+      conferir: { totalNaTela: 98, totalDiferente: true, pagamentoDiferente: true },
+    })
   })
 
   test('E11 · sem falha antes, o uuid do rascunho vale mesmo depois de mudar a forma de pagamento', async () => {
@@ -405,5 +528,14 @@ describe('E11 · uuid_local depois de uma falha', () => {
     confirmar()
     await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/pedido/PNZ-1043'))
     expect(uuidsEnviados()).toEqual([UUID])
+  })
+
+  test('E11 · erro do servidor: o aviso diz que repetir não duplica o pedido', async () => {
+    vi.mocked(rpc.lojaCriarPedido).mockRejectedValueOnce(new rpc.ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo'))
+    preparar()
+    await abrir()
+    confirmarMaior()
+    confirmar()
+    expect(await screen.findByRole('alert')).toHaveTextContent('se o pedido já tiver chegado, ele não sai em dobro')
   })
 })

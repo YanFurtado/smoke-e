@@ -2,9 +2,10 @@
   E11 · Checkout · pagamento (/loja/<sigla>/checkout/pagamento).
   Pix (com o desconto da loja), cartão de crédito em até 3x sem juros, débito, carteira digital e dinheiro com
   troco. Sem boleto (P7). O Pix com QR depende da API PIX: por enquanto a loja combina o pagamento pelo WhatsApp.
-  "Confirmar pedido" cria o pedido em loja_criar_pedido com o uuid_local do rascunho (repetir o mesmo pedido
-  não duplica; mudou algo depois de uma falha, o uuid é novo), guarda para a E12 o que o servidor devolveu,
-  esvazia o carrinho e abre /loja/<sigla>/pedido/<código>.
+  "Confirmar pedido" cria o pedido em loja_criar_pedido com o uuid_local do rascunho, guarda para a E12 o que o
+  servidor devolveu, esvazia o carrinho e abre /loja/<sigla>/pedido/<código>.
+  uuid_local: depois de falha de rede ou de servidor o uuid fica (se o pedido chegou, o servidor devolve o mesmo e
+  não reserva duas vezes; a E12 avisa se o total veio diferente); só depois de recusa de regra, com algo mudado, é novo.
   Preço: vale o do loja_catalogo (useItensDoResumo), não o guardado no carrinho; o botão só libera com ele lido.
 */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -20,8 +21,8 @@ import { caminhoCheckout } from '../_comum/caminhos'
 import { EtapaFeita, Etapas, MigalhasCheckout } from '../_comum/Etapas'
 import { useItensDoResumo } from '../_comum/itens'
 import { FORMAS_PAGAMENTO, lerValor, rotuloPagamento } from '../_comum/pagamento'
-import { assinaturaPedido, gravarPedidoEnviado, lerMensagemPedido, montarPedido } from '../_comum/pedido'
-import { apagarRascunho, gravarRascunho, lerRascunho, prepararTentativa, type FormaPagamento, type PagamentoRascunho, type RascunhoPedido } from '../_comum/rascunho'
+import { assinaturaPedido, gravarPedidoEnviado, lerMensagemPedido, montarPedido, pagamentoConfere } from '../_comum/pedido'
+import { apagarRascunho, falhaIncerta, gravarRascunho, lerRascunho, marcarRecusada, prepararTentativa, type FormaPagamento, type PagamentoRascunho, type RascunhoPedido } from '../_comum/rascunho'
 import { ResumoLateral, ResumoRecolhido } from '../_comum/Resumo'
 import { calcularTotais, parcelasMaximas } from '../_comum/totais'
 
@@ -102,23 +103,30 @@ export default function CheckoutPagamento() {
     if (e.maioridade) return refMaior.current?.focus()
     setFalha(null)
     setEnviando(true)
-    // uuid_local: o mesmo se o pedido é o da tentativa anterior; novo se algo mudou (o servidor devolveria o pedido velho)
+    // uuid_local: ver prepararTentativa (só troca depois de recusa de regra)
     const base: RascunhoPedido = { ...r, pagamento, observacao, etapas: { ...r.etapas, pagamento: true } }
     const final = gravarRascunho(prepararTentativa(base, assinaturaPedido(montarPedido(base, carrinho.itens, observacao))))
     rascunho.current = final
     try {
       const criado = await lojaCriarPedido({ p_loja: loja.codigo, p_pedido: montarPedido(final, carrinho.itens, observacao) })
-      // a E12 mostra o que o servidor gravou (itens e contas da mensagem dele); sem conseguir ler, o que esta tela calculou
-      const doServidor = lerMensagemPedido(criado.mensagem_whatsapp)
+      const totalServidor = Number(criado.total)
+      // itens e contas só do que o servidor devolveu (da mensagem dele); sem ler, ou lendo um total que não bate com o dele, nada de contas da tela
+      const lido = lerMensagemPedido(criado.mensagem_whatsapp)
+      const doServidor = lido && Math.abs(lido.total - totalServidor) < 0.005 ? lido : null
+      const totalDiferente = Math.abs(totalServidor - totais.total) >= 0.005
+      const pagamentoDiferente = pagamentoConfere(criado.mensagem_whatsapp, pagamento) === false
       gravarPedidoEnviado({
         versao: 1,
         sigla,
         codigo: criado.codigo,
-        total: Number(criado.total),
+        total: totalServidor,
         mensagemWhatsApp: criado.mensagem_whatsapp,
         whatsappLoja: (criado.whatsapp_loja || loja.whatsapp).replace(/\D/g, ''),
-        itens: doServidor?.itens ?? itens.map((i) => ({ nome: i.nome, quantidade: i.quantidade, total: Math.round(i.preco * i.quantidade * 100) / 100 })),
-        totais: doServidor ?? { subtotal: totais.subtotal, promocao: totais.promocao, descontoPix: totais.descontoPix, taxaEntrega: totais.taxaEntrega },
+        itens: doServidor?.itens ?? null,
+        totais: doServidor
+          ? { subtotal: doServidor.subtotal, promocao: doServidor.promocao, descontoPix: doServidor.descontoPix, taxaEntrega: doServidor.taxaEntrega }
+          : null,
+        conferir: totalDiferente || pagamentoDiferente ? { totalNaTela: totais.total, totalDiferente, pagamentoDiferente } : null,
         entrega: final.entrega!,
         pagamento,
         cliente: { nome: final.cliente!.nome, whatsapp: final.cliente!.whatsapp, nascimento: final.cliente!.nascimento },
@@ -131,11 +139,15 @@ export default function CheckoutPagamento() {
       carrinho.limpar()
     } catch (erro) {
       const er = erro instanceof ErroRpc ? erro : null
+      // recusa de regra: o servidor desfez tudo; o próximo envio, se mudar algo, leva uuid novo
+      if (!falhaIncerta(er?.codigo)) rascunho.current = gravarRascunho(marcarRecusada(rascunho.current ?? final))
       setFalha({
         mensagem:
           er?.codigo === 'sem_conexao'
             ? 'Sem conexão com a loja. Confira a internet e toque em Confirmar de novo: o pedido não sai em dobro.'
-            : (er?.message ?? 'Não foi possível registrar o pedido. Tente de novo.'),
+            : er?.codigo === 'erro_servidor'
+              ? 'Erro no servidor. Toque em Confirmar de novo: se o pedido já tiver chegado, ele não sai em dobro.'
+              : (er?.message ?? 'Não foi possível registrar o pedido. Tente de novo.'),
         carrinho: !!er && ERROS_DE_CARRINHO.has(er.codigo),
       })
       setEnviando(false)
