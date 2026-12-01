@@ -1,0 +1,240 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { definirSessaoTeste } from '@/lib/sessao/testes'
+import { ErroRpc } from '@/lib/rpc'
+import * as dados from './dados'
+import { explicar, explicarDenegada, explicarSemResposta, formatarCampo, itemDoMotivo, motivoLimpo } from './explicacao'
+import { NOTA, NFCE_ID, VENDA_ID } from './exemplo'
+import { JanelaRejeicao } from './JanelaRejeicao'
+
+vi.mock('./dados', async (orig) => ({
+  ...(await orig<typeof import('./dados')>()),
+  carregarNota: vi.fn(),
+  emitirDeNovo: vi.fn(),
+  consultarNaSefaz: vi.fn(),
+  abandonar: vi.fn(),
+  listarAutorizadores: vi.fn(),
+  pedirToken: vi.fn(),
+}))
+const m = vi.mocked(dados)
+
+beforeEach(() => {
+  definirSessaoTeste({ perfil: 'operador_caixa', permissoes: ['nfce.vender'] })
+  m.carregarNota.mockResolvedValue(structuredClone(NOTA))
+})
+afterEach(() => vi.clearAllMocks())
+
+function abrir(props: Partial<Parameters<typeof JanelaRejeicao>[0]> = {}) {
+  const aoFechar = vi.fn()
+  const aoAutorizada = vi.fn()
+  const aoAbandonada = vi.fn()
+  render(<JanelaRejeicao aberta nfceId={NFCE_ID} aoFechar={aoFechar} aoAutorizada={aoAutorizada} aoAbandonada={aoAbandonada} {...props} />)
+  return { aoFechar, aoAutorizada, aoAbandonada }
+}
+
+describe('N07 · explicação', () => {
+  test('FS-02 · item e mensagem limpa a partir do xMotivo da SEFAZ', () => {
+    expect(itemDoMotivo('Rejeição: Informado NCM inexistente [nItem:005]')).toBe(5)
+    expect(motivoLimpo('Rejeição: Informado NCM inexistente [nItem:005]')).toBe('Informado NCM inexistente')
+    expect(formatarCampo('ncm', '96140099')).toBe('9614.00.99')
+    expect(formatarCampo('cest', '0400100')).toBe('04.001.00')
+  })
+
+  test('FS-02 · 778 explica o NCM e manda corrigir no HOST › Estoque com o código do produto', () => {
+    const e = explicar('778', '007702')
+    expect(e.campo).toBe('ncm')
+    expect(e.oQueCorrigir[0]).toBe('Peça ao gerente para abrir HOST › Estoque › cadastro 007702, seção Fiscal')
+    expect(explicar('9999', null).oQueCorrigir.length).toBeGreaterThan(0)
+    expect(explicar('204', null).tentarDeNovo).toBe(true)
+  })
+})
+
+describe('N07 · explicação de denegada e de sem resposta', () => {
+  test('FS-02 · denegada (301, 302, 303) não é caso de cadastro: suporte, sem tentar de novo', () => {
+    for (const [cstat, trecho] of [['301', 'irregularidade fiscal da loja'], ['302', 'irregularidade fiscal do cliente'], ['303', 'não habilitado']] as const) {
+      const e = explicarDenegada(cstat)
+      expect(e.oQueAconteceu).toContain(trecho)
+      expect(e.oQueAconteceu).toContain('emitir de novo não resolve')
+      expect(e.suporte).toBe(true)
+      expect(e.tentarDeNovo).toBeUndefined()
+      expect(e.campo).toBeUndefined()
+    }
+    expect(explicarDenegada('110').oQueAconteceu).toContain('situação irregular')
+  })
+
+  test('FS-02 · sem resposta: com chave manda consultar a SEFAZ antes de emitir; sem chave só emitir de novo', () => {
+    expect(explicarSemResposta(true).oQueCorrigir[0]).toContain('Consultar na SEFAZ')
+    expect(explicarSemResposta(true).oQueAconteceu).toContain('pode ter sido autorizada')
+    expect(explicarSemResposta(false).oQueCorrigir[0]).toContain('Emita de novo')
+  })
+})
+
+describe('N07 · Rejeição da SEFAZ', () => {
+  test('FS-02 · mostra código e mensagem, o item com o NCM errado, o que corrigir e o número reservado', async () => {
+    abrir()
+    expect(await screen.findByTestId('n07-codigo')).toHaveTextContent('778 – Informado NCM inexistente')
+    expect(screen.getByText('Resposta da SEFAZ-PE às 17:42:52')).toBeInTheDocument()
+    const item = screen.getByTestId('n07-item')
+    expect(item).toHaveTextContent('Piteira de vidro Squadafum 6 mm')
+    expect(item).toHaveTextContent('NCM 9614.00.99')
+    expect(screen.getByText('Peça ao gerente para abrir HOST › Estoque › cadastro 007702, seção Fiscal')).toBeInTheDocument()
+    expect(screen.getByText(/O número 4.823 da série 1 ficou reservado/)).toBeInTheDocument()
+  })
+
+  test('FS-02 · P15: Emitir de novo reemite a mesma NFC-e e, autorizada, avisa e fecha', async () => {
+    m.emitirDeNovo.mockResolvedValue({ status: 200, situacao: 'autorizada', chave: '2626', danfe_path: 'PNZ/x.pdf' })
+    const { aoAutorizada, aoFechar } = abrir()
+    await screen.findByTestId('n07-codigo')
+    fireEvent.click(screen.getByRole('button', { name: /Emitir de novo/ }))
+    await waitFor(() => expect(m.emitirDeNovo).toHaveBeenCalledWith(NFCE_ID))
+    await waitFor(() => expect(aoAutorizada).toHaveBeenCalledWith(expect.objectContaining({ situacao: 'autorizada' })))
+    expect(aoFechar).toHaveBeenCalled()
+  })
+
+  test('FS-02 · cadastro ainda errado (422): mostra a lista do serviço e não fecha', async () => {
+    m.emitirDeNovo.mockResolvedValue({ status: 422, erros: ['item 5 (Piteira): NCM com 8 dígitos é obrigatório'], codigo: 'cadastro' })
+    const { aoFechar } = abrir()
+    await screen.findByTestId('n07-codigo')
+    fireEvent.click(screen.getByRole('button', { name: /Emitir de novo/ }))
+    expect(await screen.findByText('Ainda não dá para emitir: o cadastro continua com problema')).toBeInTheDocument()
+    expect(screen.getByTestId('n07-locais')).toHaveTextContent('NCM com 8 dígitos')
+    expect(aoFechar).not.toHaveBeenCalled()
+  })
+
+  test('FS-02 · recusa antes da SEFAZ vinda da venda', async () => {
+    abrir({ recusaLocal: ['item 4 (Essência): CSOSN 500 pede CFOP 5405'] })
+    expect(await screen.findByTestId('n07-codigo')).toHaveTextContent('Recusada antes de ir para a SEFAZ')
+    expect(screen.getByTestId('n07-locais')).toHaveTextContent('CSOSN 500 pede CFOP 5405')
+  })
+
+  test('FS-02 · P15: abandonar pede motivo e senha do supervisor, cancela a venda e o número vai para inutilizar', async () => {
+    m.abandonar.mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Pede a senha do supervisor')).mockResolvedValueOnce()
+    m.listarAutorizadores.mockResolvedValue([{ id: 'u-ana', nome: 'Ana', perfil: 'Supervisor de caixa' }])
+    m.pedirToken.mockResolvedValue('44444444-4444-4444-8444-444444444444')
+    const { aoAbandonada } = abrir()
+    await screen.findByTestId('n07-codigo')
+    fireEvent.click(screen.getByRole('button', { name: 'Abandonar a venda' }))
+    fireEvent.click(screen.getByRole('button', { name: /Abandonar e cancelar a venda/ }))
+    expect(await screen.findByText('Informe o motivo')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'Cliente desistiu' } })
+    fireEvent.click(screen.getByRole('button', { name: /Abandonar e cancelar a venda/ }))
+    const senha = await screen.findByRole('dialog', { name: /senha/i })
+    fireEvent.change(within(senha).getByLabelText(/Senha/), { target: { value: '1234' } })
+    fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
+    await waitFor(() => expect(m.pedirToken).toHaveBeenCalledWith('u-ana', '1234', expect.stringContaining('Cliente desistiu')))
+    await waitFor(() => expect(m.abandonar).toHaveBeenLastCalledWith(VENDA_ID, 'Cliente desistiu', '44444444-4444-4444-8444-444444444444'))
+    expect(await screen.findByTestId('n07-abandonada')).toHaveTextContent('O número 4.823 da série 1 não foi usado')
+    expect(aoAbandonada).toHaveBeenCalledWith({ serie: 1, numero: 4823 })
+  })
+
+  test('FS-02 · revisão: NFC-e pendente (sem resposta da SEFAZ) não deixa abandonar; oferece Consultar na SEFAZ', async () => {
+    m.carregarNota.mockResolvedValue({ ...structuredClone(NOTA), situacao: 'pendente', cstat: null, xmotivo: null })
+    abrir()
+    expect(await screen.findByTestId('n07-codigo')).toHaveTextContent('Sem resposta da SEFAZ')
+    expect(screen.getByRole('dialog', { name: 'NFC-e sem resposta da SEFAZ' })).toBeInTheDocument()
+    expect(screen.getByText('A nota pode ter sido autorizada: consulte a SEFAZ antes de emitir de novo')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Abandonar a venda' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Consultar na SEFAZ' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Emitir de novo/ })).toBeEnabled()
+  })
+
+  test('FS-02 · revisão: pendente sem chave (nunca chegou à SEFAZ) também não abandona e não tem o que consultar', async () => {
+    m.carregarNota.mockResolvedValue({ ...structuredClone(NOTA), situacao: 'pendente', chave: null, cstat: null, xmotivo: null })
+    abrir()
+    await screen.findByTestId('n07-codigo')
+    expect(screen.queryByRole('button', { name: 'Abandonar a venda' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Consultar na SEFAZ' })).toBeNull()
+    expect(screen.getByRole('button', { name: /Emitir de novo/ })).toBeEnabled()
+  })
+
+  test('FS-02 · revisão: só a rejeitada (a SEFAZ respondeu que não) libera Abandonar a venda', async () => {
+    abrir()
+    await screen.findByTestId('n07-codigo')
+    expect(screen.getByRole('button', { name: 'Abandonar a venda' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Consultar na SEFAZ' })).toBeNull()
+  })
+
+  test('FS-02 · revisão: reemissão sem resposta (504) deixa a nota pendente e tira o Abandonar da janela', async () => {
+    m.emitirDeNovo.mockResolvedValue({ status: 504, situacao: 'sem_resposta' })
+    m.carregarNota.mockResolvedValueOnce(structuredClone(NOTA)).mockResolvedValue({ ...structuredClone(NOTA), situacao: 'pendente', cstat: null, xmotivo: null })
+    abrir()
+    await screen.findByTestId('n07-codigo')
+    fireEvent.click(screen.getByRole('button', { name: /Emitir de novo/ }))
+    expect(await screen.findByText(/A SEFAZ não respondeu. Tente de novo em instantes/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Abandonar a venda' })).toBeNull())
+    expect(screen.getByRole('button', { name: 'Consultar na SEFAZ' })).toBeInTheDocument()
+  })
+
+  test('FS-02 · revisão: Consultar na SEFAZ, autorizada: avisa o caixa (sem DANFE) e fecha', async () => {
+    m.carregarNota.mockResolvedValue({ ...structuredClone(NOTA), situacao: 'pendente', cstat: null, xmotivo: null })
+    m.consultarNaSefaz.mockResolvedValue({ status: 200, situacao: 'autorizada', cstat: '100', motivo: 'Autorizado o uso da NF-e', protocolo: '126260000000009' })
+    const { aoAutorizada, aoFechar } = abrir()
+    await screen.findByTestId('n07-codigo')
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar na SEFAZ' }))
+    await waitFor(() => expect(m.consultarNaSefaz).toHaveBeenCalledWith(NFCE_ID))
+    await waitFor(() => expect(aoAutorizada).toHaveBeenCalledWith(expect.objectContaining({ situacao: 'autorizada', chave: NOTA.chave, danfe_path: null })))
+    expect(aoFechar).toHaveBeenCalled()
+  })
+
+  test('FS-02 · revisão: Consultar na SEFAZ, "não consta": diz que pode emitir de novo e continua sem liberar o abandono', async () => {
+    m.carregarNota.mockResolvedValue({ ...structuredClone(NOTA), situacao: 'pendente', cstat: null, xmotivo: null })
+    m.consultarNaSefaz.mockResolvedValue({ status: 200, situacao: 'nao_encontrada', cstat: '217', motivo: 'NF-e não consta na base de dados da SEFAZ' })
+    const { aoFechar } = abrir()
+    await screen.findByTestId('n07-codigo')
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar na SEFAZ' }))
+    expect(await screen.findByText('A SEFAZ não conhece esta NFC-e: pode emitir de novo, com o mesmo número')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Abandonar a venda' })).toBeNull()
+    expect(aoFechar).not.toHaveBeenCalled()
+  })
+
+  test('FS-02 · revisão: Consultar na SEFAZ sem resposta ou com a função fora do ar: mensagem e a janela fica', async () => {
+    m.carregarNota.mockResolvedValue({ ...structuredClone(NOTA), situacao: 'pendente', cstat: null, xmotivo: null })
+    m.consultarNaSefaz.mockResolvedValueOnce({ status: 504, erro: 'nfe-service sem resposta' })
+    abrir()
+    await screen.findByTestId('n07-codigo')
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar na SEFAZ' }))
+    expect(await screen.findByText('A SEFAZ não respondeu. Tente de novo em instantes')).toBeInTheDocument()
+    m.consultarNaSefaz.mockResolvedValueOnce({ status: 403, erro: 'Você não tem permissão para esta função' })
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar na SEFAZ' }))
+    expect(await screen.findByText('Você não tem permissão para esta função')).toBeInTheDocument()
+  })
+
+  test('FS-02 · revisão: resposta denegada na reemissão não vira "rejeitou de novo": mensagem de suporte, sem emitir nem abandonar', async () => {
+    m.emitirDeNovo.mockResolvedValue({ status: 200, situacao: 'denegada', cstat: '301', motivo: 'Uso Denegado: Irregularidade fiscal do emitente' })
+    m.carregarNota
+      .mockResolvedValueOnce(structuredClone(NOTA))
+      .mockResolvedValue({ ...structuredClone(NOTA), situacao: 'denegada', cstat: '301', xmotivo: 'Uso Denegado: Irregularidade fiscal do emitente' })
+    const { aoFechar } = abrir()
+    await screen.findByTestId('n07-codigo')
+    fireEvent.click(screen.getByRole('button', { name: /Emitir de novo/ }))
+    expect(await screen.findByText('A SEFAZ negou o uso da NFC-e (denegada): emitir de novo não resolve')).toBeInTheDocument()
+    expect(screen.queryByText('A SEFAZ rejeitou de novo')).toBeNull()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'A SEFAZ negou o uso da NFC-e' })).toBeInTheDocument())
+    expect(screen.getByTestId('n07-codigo')).toHaveTextContent('301 – Uso Denegado: Irregularidade fiscal do emitente')
+    expect(screen.getByText(/irregularidade fiscal da loja/)).toBeInTheDocument()
+    expect(screen.getByText('Avise o suporte e o contador com o número da nota e o código da SEFAZ')).toBeInTheDocument()
+    expect(screen.getByText(/foi usado pela SEFAZ nesta nota: não vai para a inutilização/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Emitir de novo/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Abandonar a venda' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Consultar na SEFAZ' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Voltar à venda/ }))
+    expect(aoFechar).toHaveBeenCalled()
+  })
+
+  test('FS-02 · revisão: nota já denegada ao abrir: Enter não reemite', async () => {
+    m.carregarNota.mockResolvedValue({ ...structuredClone(NOTA), situacao: 'denegada', cstat: '302', xmotivo: 'Uso Denegado: Irregularidade fiscal do destinatário' })
+    abrir()
+    expect(await screen.findByTestId('n07-codigo')).toHaveTextContent('302 – Uso Denegado')
+    expect(screen.getByText(/irregularidade fiscal do cliente/)).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(m.emitirDeNovo).not.toHaveBeenCalled()
+  })
+
+  test('FS-02 · Voltar à venda fecha sem mexer na nota', async () => {
+    const { aoFechar } = abrir()
+    await screen.findByTestId('n07-codigo')
+    fireEvent.click(screen.getByRole('button', { name: /Voltar à venda/ }))
+    expect(aoFechar).toHaveBeenCalled()
+    expect(m.emitirDeNovo).not.toHaveBeenCalled()
+  })
+})

@@ -4,12 +4,14 @@ import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '@/apps/loja/_moldura/armazenamento'
 import { CHAVE_ATRIBUICAO } from '@/apps/loja/vitrine/E15'
 import * as rpc from '@/lib/rpc'
-import { chaveRascunho, CHAVE_CLIENTE_SALVO, lerRascunho } from './rascunho'
+import { rpcLojaExemplo } from '@/apps/loja/_moldura/exemplos-rpc'
+import { chaveRascunho, CHAVE_CLIENTE_SALVO, lerRascunho } from '../_comum/rascunho'
 import rota from './rota'
 
 vi.mock('@/lib/rpc', async (original) => {
   const real = await original<typeof import('@/lib/rpc')>()
-  return { ...real, lojaCatalogo: vi.fn() }
+  // dados completos da moldura (lojas, categorias, catálogo); o teste só troca o que precisa
+  return { ...real, ...(await import('@/apps/loja/_moldura/exemplos-rpc')).rpcLojaExemplo, lojaCatalogo: vi.fn() }
 })
 
 const CARRINHO = [
@@ -19,8 +21,9 @@ const CARRINHO = [
   { produtoId: 'macarico', nome: 'Isqueiro maçarico Smoking', preco: 45, quantidade: 1 },
   { produtoId: 'piteira', nome: 'Piteira de vidro 6 mm', preco: 25, quantidade: 1 },
 ]
+const PRECO: Record<string, number> = { zomo: 5, papelito: 7, lion: 9, macarico: 45, piteira: 25 }
 const linha = (id: string, marca: string, promo: boolean) =>
-  ({ id, marca, promocao_3por2: promo, disponivel: 10 }) as unknown as Awaited<ReturnType<typeof rpc.lojaCatalogo>>[number]
+  ({ id, marca, preco: PRECO[id], promocao_3por2: promo, disponivel: 10 }) as unknown as Awaited<ReturnType<typeof rpc.lojaCatalogo>>[number]
 const CATALOGO = [linha('zomo', 'Zomo', true), linha('papelito', 'Papelito', true), linha('lion', 'Lion', true), linha('macarico', 'Smoking', false), linha('piteira', 'Squadafum', false)]
 
 function preparar(carrinho: unknown[] = CARRINHO) {
@@ -46,7 +49,7 @@ function preencher(nome: string, whatsapp: string, nascimento: string) {
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
-  vi.mocked(rpc.lojaCatalogo).mockReset().mockResolvedValue(CATALOGO)
+  vi.mocked(rpc.lojaCatalogo).mockReset().mockImplementation(async (a) => (a.p_ids?.includes('zomo') ? CATALOGO : rpcLojaExemplo.lojaCatalogo(a)))
 })
 
 describe('E09 · Checkout · dados', () => {
