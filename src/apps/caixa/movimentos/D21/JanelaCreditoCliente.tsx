@@ -185,7 +185,9 @@ function JanelaAberta({ aoFechar, aoConcluir, clienteInicial = null }: Omit<Jane
               <Icone nome={cliente ? 'pessoa' : 'busca'} className="shrink-0 text-apagado" />
               <span className={cx('min-w-0 flex-1 truncate', !cliente && 'text-apagado')}>{cliente ? cliente.nome : 'CPF, CNPJ, telefone ou nome'}</span>
               {cliente && saldo != null && <span className="shrink-0 font-mono text-celula text-secundario">saldo {reais(saldo)}</span>}
-              <Tecla aria-hidden>F1</Tecla>
+              <span className="max-tablet:hidden">
+                <Tecla aria-hidden>F1</Tecla>
+              </span>
             </button>
             {erros.cliente && <p className="text-meta text-erro">{erros.cliente}</p>}
           </div>
