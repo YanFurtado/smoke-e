@@ -98,7 +98,7 @@ export function ItensDaNota({ itens, escolhas, acoes }: { itens: ItemNota[]; esc
                     <span className="text-corpo text-tinta">{produto?.nome ?? i.descricao}</span>
                     <span className="font-mono text-meta text-apagado">
                       {numeroDoItem(i.n_item)} · {quantidadeTexto(i.quantidade)} {i.unidade} ·{' '}
-                      {status === 'ligado' ? ligacaoDoItem(i).toLowerCase() : status === 'bloqueia' ? 'fracionada' : status === 'escolher' ? 'sem ligação' : ROTULO_STATUS[status].toLowerCase()}
+                      {status === 'ligado' ? ligacaoDoItem(i).toLowerCase() : status === 'bloqueia' ? 'fracionada' : status === 'escolher' ? 'sem ligação' : status === 'novo' ? 'cadastrado agora · fiscal pendente' : ROTULO_STATUS[status].toLowerCase()}
                     </span>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-0.5">
@@ -114,7 +114,10 @@ export function ItensDaNota({ itens, escolhas, acoes }: { itens: ItemNota[]; esc
                   <span className={cx('text-right font-mono', i.fracionada ? 'text-erro' : 'text-tinta')}>{quantidadeTexto(i.quantidade)}</span>
                   <span className="text-secundario">{i.unidade}</span>
                   <span className="text-right font-mono text-tinta">{reais(i.valor_unitario, { simbolo: false })}</span>
-                  <span className={cx('truncate', produto ? 'text-tinta' : 'text-secundario')}>{produto?.nome ?? (status === 'bloqueia' || status === 'fora' ? 'Não entra' : 'Sem ligação')}</span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className={cx('truncate', produto ? 'text-tinta' : 'text-secundario')}>{produto?.nome ?? (status === 'bloqueia' || status === 'fora' ? 'Não entra' : 'Sem ligação')}</span>
+                    {status === 'novo' && <span className="truncate text-meta text-aviso">dados fiscais pendentes</span>}
+                  </span>
                   <Situacao tom={TOM[status]}>{rotuloLigacao(i, escolha, status)}</Situacao>
                 </div>
               )}

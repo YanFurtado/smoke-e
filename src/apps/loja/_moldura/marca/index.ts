@@ -39,3 +39,18 @@ export const STICKERS = {
 } as const
 
 export type NomeSticker = keyof typeof STICKERS
+
+/** Sticker de cada categoria (círculos da E03 e menu de categorias da E07), pelo slug; as outras usam o bloco. */
+const STICKER_CATEGORIA: Record<string, NomeSticker> = {
+  sedas: 'seda',
+  isqueiros: 'zippo',
+  'tattoo-supply': 'coroa',
+  acessorios: 'grafite',
+  presentes: 'trevo',
+  atacado: 'etiqueta',
+  piteiras: 'charuto',
+  narguile: 'narguile',
+  vinhos: 'smiley',
+}
+
+export const stickerDaCategoria = (slug: string): NomeSticker => STICKER_CATEGORIA[slug] ?? 'bloco'

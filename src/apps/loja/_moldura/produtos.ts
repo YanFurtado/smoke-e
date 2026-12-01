@@ -28,6 +28,16 @@ export interface ProdutoVitrine {
   destaque: boolean
   promo3por2: boolean
   imagem?: string
+  /** Tamanho da seda ("King Size", "KS Slim"...), do cadastro. Só preenchido quando loja_catalogo devolver (E05 pede). */
+  tamanho?: string
+  /** Tipo de papel ("Brown", "Branca", "Hemp"...), do cadastro. Idem. */
+  papel?: string
+}
+
+/** Texto opcional de uma coluna que o loja_catalogo ainda pode não ter (E05: tamanho e tipo_papel). */
+function colunaTexto(linha: LinhaCatalogo, coluna: string): string | undefined {
+  const v = (linha as unknown as Record<string, unknown>)[coluna]
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined
 }
 
 const centavos = (v: number) => Math.round(v * 100) / 100
@@ -68,6 +78,8 @@ export function paraProdutoVitrine(l: LinhaCatalogo, loja: Pick<LojaPublica, 'de
     destaque: !!l.destaque,
     promo3por2: !!l.promocao_3por2,
     imagem: urlDaFoto(l.foto_path),
+    tamanho: colunaTexto(l, 'tamanho'),
+    papel: colunaTexto(l, 'tipo_papel'),
   }
 }
 

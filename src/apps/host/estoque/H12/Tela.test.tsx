@@ -28,7 +28,10 @@ function abrir() {
   return renderComRoteador(<Tela />, {
     url: '/host/estoque/importar',
     caminho: '/host/estoque/importar',
-    rotas: [{ path: '/host/estoque', element: <p>Lista do estoque</p> }],
+    rotas: [
+      { path: '/host/estoque', element: <p>Lista do estoque</p> },
+      { path: '/host/estoque/produtos/:id', element: <p>Cadastro do produto aberto</p> },
+    ],
   })
 }
 
@@ -217,10 +220,11 @@ describe('H12 · Importar XML de compra', () => {
     fireEvent.change(within(j).getByLabelText('Preço de venda'), { target: { value: '6,90' } })
     fireEvent.click(within(j).getByRole('button', { name: 'Cadastrar' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cadastrar produto novo' })).toBeNull())
-    expect(m.cadastrarProduto).toHaveBeenCalledWith('loja-pnz', { descricao: 'Seda zomo slim ks preta', codigo_barras: '', unidade: 'UN', custo: 2.9, preco_venda: 6.9 }, null)
+    expect(m.cadastrarProduto).toHaveBeenCalledWith('loja-pnz', { descricao: 'Seda zomo slim ks preta', codigo_barras: '', unidade: 'UN', custo: 2.9, preco_venda: 6.9, ncm: '', cest: '', origem: null }, null)
     const l = itens().getAllByRole('listitem')[5]
     expect(l).toHaveTextContent('Seda zomo slim ks preta')
     expect(l).toHaveTextContent('Cadastrado agora')
+    expect(l).toHaveTextContent('dados fiscais pendentes')
   })
 
   test('ES-06 · cadastrar novo sem a permissão pede a senha de quem tem', async () => {
@@ -291,5 +295,87 @@ describe('H12 · Importar XML de compra', () => {
     abrir()
     await enviarArquivo()
     expect(screen.getByText('Fornecedor novo')).toBeInTheDocument()
+  })
+
+  test('ES-06 · produto cadastrado pela nota nasce pendente de dados fiscais: aviso na conclusão com o caminho do cadastro', async () => {
+    m.cadastrarProduto.mockResolvedValue('prod-novo')
+    abrir()
+    await enviarArquivo()
+    fireEvent.click(screen.getByRole('button', { name: 'Deixar o item 07 de fora' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar novo para o item 06' }))
+    const j = await screen.findByRole('dialog', { name: 'Cadastrar produto novo' })
+    expect(within(j).getByText(/O produto nasce fora do site, com os dados fiscais pendentes/)).toBeInTheDocument()
+    fireEvent.change(within(j).getByLabelText('Preço de venda'), { target: { value: '6,90' } })
+    fireEvent.click(within(j).getByRole('button', { name: 'Cadastrar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cadastrar produto novo' })).toBeNull())
+    fireEvent.click(botaoDar())
+    const fim = await screen.findByTestId('h12-concluido')
+    expect(fim).toHaveTextContent('1 produto novo está com os dados fiscais pendentes')
+    expect(fim).toHaveTextContent('Ficam fora do site')
+    fireEvent.click(within(fim).getByRole('button', { name: 'Completar o cadastro de Seda zomo slim ks preta' }))
+    expect(await screen.findByText('Cadastro do produto aberto')).toBeInTheDocument()
+  })
+
+  test('ES-06 · sem produto novo, a conclusão não fala em dados fiscais', async () => {
+    abrir()
+    await enviarArquivo()
+    await resolverTudo()
+    fireEvent.click(botaoDar())
+    const fim = await screen.findByTestId('h12-concluido')
+    expect(fim).not.toHaveTextContent('dados fiscais')
+  })
+
+  test('ES-06 · NCM, CEST e origem da nota (quando o banco devolver) já vêm no cadastro novo; tabaco exige CEST', async () => {
+    const nota = structuredClone(NOTA_EXEMPLO)
+    Object.assign(nota.itens[5], { ncm: '24022000', cest: '', origem: 0 })
+    m.lerNota.mockResolvedValue(nota)
+    m.cadastrarProduto.mockResolvedValue('prod-novo')
+    abrir()
+    await enviarArquivo()
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar novo para o item 06' }))
+    const j = await screen.findByRole('dialog', { name: 'Cadastrar produto novo' })
+    expect(within(j).getByLabelText('NCM (opcional)')).toHaveValue('24022000')
+    fireEvent.change(within(j).getByLabelText('Preço de venda'), { target: { value: '6,90' } })
+    fireEvent.click(within(j).getByRole('button', { name: 'Cadastrar' }))
+    expect(await within(j).findByText('Cigarro, charuto e fumo (NCM 2402 e 2403) exigem CEST')).toBeInTheDocument()
+    expect(m.cadastrarProduto).not.toHaveBeenCalled()
+    fireEvent.change(within(j).getByLabelText('CEST (opcional)'), { target: { value: '0200100' } })
+    fireEvent.click(within(j).getByRole('button', { name: 'Cadastrar' }))
+    await waitFor(() => expect(m.cadastrarProduto).toHaveBeenCalledWith('loja-pnz', expect.objectContaining({ ncm: '24022000', cest: '0200100', origem: 0 }), null))
+  })
+
+  test('ES-06 · trocar arquivo que falha mostra o erro na conferência e mantém a nota aberta', async () => {
+    abrir()
+    await enviarArquivo()
+    m.lerNota.mockRejectedValueOnce(new rpc.ErroRpc('xml_invalido', 'Arquivo XML inválido'))
+    fireEvent.change(screen.getByTestId('h12-arquivo'), { target: { files: [new File(['x'], 'outra.xml', { type: 'text/xml' })] } })
+    expect(await screen.findByText('Não foi possível trocar o arquivo: Arquivo XML inválido')).toBeInTheDocument()
+    expect(screen.getByTestId('h12-nota')).toHaveTextContent('001.245')
+    expect(screen.getByTestId('h12-nome-arquivo')).toHaveTextContent('NFe1245.xml')
+    // trocar certo limpa o erro
+    fireEvent.change(screen.getByTestId('h12-arquivo'), { target: { files: [new File(['x'], 'certa.xml', { type: 'text/xml' })] } })
+    await waitFor(() => expect(screen.queryByText(/Não foi possível trocar o arquivo/)).toBeNull())
+    expect(screen.getByTestId('h12-nome-arquivo')).toHaveTextContent('certa.xml')
+  })
+
+  test('ES-06 · a data do servidor só é pedida quando a nota não traz emissão (nunca o relógio do computador)', async () => {
+    abrir()
+    await enviarArquivo()
+    expect(m.dataDeHoje).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Vencimento')).toHaveValue('18/12/2026')
+  })
+
+  test('ES-06 · nota sem emissão e sem a data do servidor: erro, nota não abre', async () => {
+    m.lerNota.mockResolvedValue({ ...structuredClone(NOTA_EXEMPLO), data_emissao: null })
+    m.dataDeHoje.mockRejectedValueOnce(new Error('rede'))
+    abrir()
+    const entrada = await screen.findByTestId('h12-arquivo')
+    fireEvent.change(entrada, { target: { files: [new File([XML_EXEMPLO], 'a.xml', { type: 'text/xml' })] } })
+    expect(await screen.findByText('Não foi possível obter a data do servidor para sugerir o vencimento. Tente de novo')).toBeInTheDocument()
+    expect(screen.queryByTestId('h12-nota')).toBeNull()
+    // tentando de novo, com a data do servidor, o vencimento conta de hoje (30/11/2026 + 30 dias)
+    fireEvent.change(entrada, { target: { files: [new File([XML_EXEMPLO], 'a.xml', { type: 'text/xml' })] } })
+    await screen.findByTestId('h12-nota')
+    expect(screen.getByLabelText('Vencimento')).toHaveValue('30/12/2026')
   })
 })
