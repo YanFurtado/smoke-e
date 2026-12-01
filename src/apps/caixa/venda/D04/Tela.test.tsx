@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import MolduraCaixa from '@/apps/caixa/_moldura/moldura'
 import { definirSessaoTeste, LOJA_PNZ, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
@@ -68,6 +68,14 @@ async function digitar(texto: string) {
   expect(screen.getByRole('dialog', { name: 'Busca de produto' })).toContainElement(naBusca)
   expect(naBusca).toHaveValue(texto)
   fireEvent.keyDown(naBusca, { key: 'Enter' })
+  // a busca fecha ao devolver o produto (ou mostra a recusa); com a máquina carregada pode demorar
+  await waitFor(
+    () => {
+      const aberta = screen.queryByRole('dialog', { name: 'Busca de produto' })
+      if (aberta && !/Só quantidade inteira/.test(aberta.textContent ?? '')) throw new Error('busca ainda aberta')
+    },
+    { timeout: 4000 },
+  )
   await esperar(8)
 }
 const tecla = async (key: string) => {
