@@ -25,3 +25,25 @@ Depois de uma migração nova: `aplicar.sh` → `tipos.sh` → `node scripts/db/
 - Datas sempre por `public.agora()` / `public.hoje()` (fuso America/Recife). Nos testes: `set local app.agora = '2026-11-30 23:59-03'`.
 - Usuário simulado nos testes: `select set_config('request.jwt.claims', '{"sub":"<auth_id>","role":"authenticated"}', true);`
 - Novas tabelas com id uuid que o seed pode encher: `select interno.marcar_tabela_teste('public.<tabela>');` e incluir em `seed/limpar.sql`.
+
+## Funções de borda
+
+### `usuarios-admin` (H19: criar conta no Auth e trocar a senha de entrar)
+
+Código em `supabase/functions/usuarios-admin/` (`index.ts` = Deno; `logica.ts` = regras, testadas com `node --test supabase/functions/usuarios-admin/logica.test.ts`).
+A permissão é conferida no banco (`usuarios_admin_preparar`, com o JWT de quem chama). A service role só é lida da variável `SUPABASE_SERVICE_ROLE_KEY` do Edge Runtime (já definida no compose do Supabase), nunca vai para o front.
+
+**Deploy (feito pelo dono da VPS, não pelos agentes):** o Edge Runtime self-hosted lê as funções da pasta montada em `/home/deno/functions` do container `apps_supabase-functions-1`
+(no Easypanel, normalmente `/etc/easypanel/projects/apps/supabase/code/supabase/code/volumes/functions/`; confira com
+`docker inspect apps_supabase-functions-1 --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'`).
+
+```bash
+# na máquina do dev, da raiz do repositório
+scp -r supabase/functions/usuarios-admin smokehousevps:/tmp/usuarios-admin
+# na VPS (troque DESTINO pela pasta montada em /home/deno/functions)
+ssh smokehousevps 'DESTINO=/etc/easypanel/projects/apps/supabase/code/supabase/code/volumes/functions; rm -rf $DESTINO/usuarios-admin && mv /tmp/usuarios-admin $DESTINO/ && docker restart apps_supabase-functions-1'
+# teste: sem JWT tem de responder 401 {"codigo":"nao_autenticado",...}
+curl -s -X POST "$VITE_SUPABASE_URL/functions/v1/usuarios-admin" -H "apikey: $VITE_SUPABASE_ANON_KEY" -H 'Content-Type: application/json' -d '{}'
+```
+
+Depois do deploy, as contas de teste podem ser criadas pela própria função (a partir da H19) ou por `node scripts/db/usuarios-teste.mjs --criar-no-auth`.

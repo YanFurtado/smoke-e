@@ -114,9 +114,9 @@ canal.subscribe(async (s) => { if (s === 'SUBSCRIBED') await canal.track({ termi
 | `loja.pedidos` | Pedidos do site | supervisor | Administrador, Gerente, Supervisor de caixa |
 | `loja.equipe` | Colaboradores, metas e comissões | administrador | Administrador, Gerente |
 
-## RPCs (151: 145 prontas)
+## RPCs (154: 149 prontas)
 
-Não implementadas (assinatura final, o banco responde `nao_implementado`): `cancelar_nfce`, `colaborador_venda_balcao`, `definir_senha_usuario`, `fazer_backup`, `inutilizar_numeracao`.
+Não implementadas (assinatura final, o banco responde `nao_implementado`): `cancelar_nfce`, `colaborador_venda_balcao`, `fazer_backup`, `inutilizar_numeracao`.
 
 | RPC | Wrapper | Área | Telas | Situação | Acesso | O que faz |
 |---|---|---|---|---|---|---|
@@ -164,7 +164,7 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `definir_cliente_venda` | `definirClienteVenda` | vendas | D13, D07, N01 | pronta | logado | F1: põe ou tira (null) o cliente da venda aberta. Cliente bloqueado: "Vendas bloqueadas, fale com o gerente". |
 | `definir_cpf_nota` | `definirCpfNota` | vendas | N01 | pronta | logado | CPF/CNPJ na nota (NFC-e). Vazio tira. |
 | `definir_observacao_venda` | `definirObservacaoVenda` | vendas | D11, D04 | pronta | logado | F9: observação que sai impressa no cupom (até 300 caracteres). |
-| `definir_senha_usuario` | `definirSenhaUsuario` | acesso | H19 | nao_implementada | logado | Cria a conta no Auth ou troca a senha (mínimo do GoTrue: 6). Depende de função de borda com service role. |
+| `definir_senha_usuario` | `definirSenhaUsuario` | acesso | H19 | pronta | logado | Senha local (bcrypt, mínimo 4 dígitos) para Abrir caixa e Senha do supervisor. A conta para entrar (Auth) é criada pela função de borda usuarios-admin (criar_conta, mínimo 6 do GoTrue). |
 | `desfazer_baixa` | `desfazerBaixa` | prazo | H14, H16 | pronta | logado | Só no mesmo dia (hora do servidor), com motivo e senha do administrador. Todas as parcelas do recibo voltam com saldo, multa e juros de antes; o dinheiro sai da conta; recibo fica "Baixa desfeita". |
 | `desfazer_divergencia` | `desfazerDivergencia` | caixa | H03 | pronta | logado | Só no mesmo dia em que foi lançada (hora do servidor). O caixa volta a mostrar os valores do sistema. |
 | `desfazer_troca` | `desfazerTroca` | vendas | D18, D04 | pronta | logado | Desfaz a troca ainda não usada: produtos saem da frente de novo e o crédito some da venda. |
@@ -268,6 +268,9 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `terminal_info` | `terminalInfo` | caixa | D01, D02, D22, D23, N01 | pronta | logado | Terminal, loja, usuário fixo, caixa aberto, fundo de troco sugerido e aviso das 23:30. |
 | `ticket_troca` | `ticketTroca` | vendas | D16 | pronta | logado | Ticket sem preços: T + número da venda e data limite da troca. |
 | `transferencias_resumo` | `transferenciasResumo` | estoque | H10 | pronta | logado | Quadros (transferências, unidades, valor a custo, itens desfeitos) e dias com transferência para marcar no calendário. |
+| `usuarios_admin_ligar_conta` | `usuariosAdminLigarConta` | acesso | usuarios-admin | pronta | só serviço | Só service_role: liga a conta criada no Auth ao usuário (auth_id e e-mail). |
+| `usuarios_admin_preparar` | `usuariosAdminPreparar` | acesso | H19, usuarios-admin | pronta | logado | Chamada pela função de borda usuarios-admin com o JWT de quem está logado: confere usuarios.gerenciar (ou token), usuário, e-mail e senha (mínimo 6 do GoTrue). |
+| `usuarios_senhas` | `usuariosSenhas` | acesso | H19 | pronta | logado | Por usuário: tem conta no Auth (entra no sistema) e tem senha (Abrir caixa/autorizar). Sem expor hash. |
 | `venda_detalhe` | `vendaDetalhe` | vendas | D16, D10, D17, D18, D19, N04, N08, D15 | pronta | logado | Venda completa: loja (cabeçalho do cupom), terminal, operador, cliente, itens (com cancelados), pagamentos, títulos, cancelamento, devoluções, NFC-e e ticket de troca. |
 | `vendas_abertas` | `vendasAbertas` | vendas | D04, N01, D22 | pronta | logado | Vendas abertas do terminal no aplicativo, em ordem (Venda 1, 2…), com itens, total e primeiro nome do cliente. |
 | `vendas_emitidas` | `vendasEmitidas` | vendas | D16, N04, N08 | pronta | logado | Lista do período (começa hoje). Filtros: todos, finalizados, cancelados, importados, devolvidos (DAV); autorizadas, canceladas, contingencia, rejeitadas (NFC-e). Busca por número, cliente ou produto. |

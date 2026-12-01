@@ -5739,6 +5739,28 @@ export type Database = {
         Args: { p_ate: string; p_de: string; p_loja_id: string }
         Returns: Json
       }
+      usuarios_admin_ligar_conta: {
+        Args: { p_auth_id: string; p_email: string; p_usuario_id: string }
+        Returns: undefined
+      }
+      usuarios_admin_preparar: {
+        Args: {
+          p_acao: string
+          p_email?: string
+          p_senha?: string
+          p_token?: string
+          p_usuario_id: string
+        }
+        Returns: Json
+      }
+      usuarios_senhas: {
+        Args: never
+        Returns: {
+          tem_conta: boolean
+          tem_senha: boolean
+          usuario_id: string
+        }[]
+      }
       venda_detalhe: { Args: { p_venda_id: string }; Returns: Json }
       vendas_abertas: {
         Args: { p_terminal_id: string; p_tipo?: string }
