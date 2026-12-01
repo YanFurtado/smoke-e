@@ -1,6 +1,6 @@
 # Moldura da loja (`src/apps/loja/_moldura/`)
 
-Dono: `eco-vitrine`. Envolve todas as rotas `/loja/...` (menos as `semMoldura`, como `/loja/catalogo`). Referência visual: E03 no FigCraft do e-commerce (`smokehouse-ecommerce/design/figcraft/previas/E03_*`). Capturas: `tests/capturas/LOJA-moldura/` e `tests/capturas/LOJA-moldura-rodape/`.
+Dono: `eco-vitrine`. Envolve todas as rotas `/loja/...` (menos as `semMoldura`, como `/loja/catalogo`). Referência visual: E03 no FigCraft do e-commerce (`smokehouse-ecommerce/design/figcraft/previas/E03_*`). Capturas: `tests/capturas/LOJA-moldura/`, `tests/capturas/LOJA-moldura-rodape/` e `tests/capturas/LOJA-moldura-checkout/`.
 
 ## O que a moldura faz, por tipo de tela
 
@@ -11,6 +11,8 @@ O tipo sai do `codigo` do `rota.tsx`:
 | `E01` | Só a tela (tela cheia, preta) |
 | `E02` | Só a tela, depois do 18+ |
 | `E03` a `E14` e a página não encontrada (`LOJA-404`) | 18+ obrigatório, loja válida na URL, **topo, faixa do colaborador (E15), barra de baixo no celular, rodapé, WhatsApp e painéis** |
+| `E09`, `E10`, `E11` (checkout) | No **celular**, modo checkout: **topo reduzido** (voltar, logo, "Finalizar pedido", sigla da loja; sem faixa de avisos nem busca), **sem** barra de baixo, rodapé e WhatsApp. A tela põe a própria barra fixa embaixo (total e Continuar). No tablet e no computador, tudo igual às outras telas da vitrine |
+| `E12` (pedido enviado) | No **celular**, topo normal da loja, mas **sem** barra de baixo, rodapé e WhatsApp (a tela põe a barra fixa "Enviar pelo WhatsApp"). Tablet e computador: normal |
 | `E15` (link do colaborador) e prévias de teste (código terminando em `-previa`) | Passam direto: a E15 só confere, grava e manda para `/loja/<sigla>`, que pede a idade |
 | `C..` e `O..` (colaborador, donos) | Só o contexto (`useLoja`), sem topo e sem pedir idade |
 
@@ -30,13 +32,18 @@ Use `caminhoLoja` (`./caminhos.ts`) em vez de montar a string. Parâmetro da sig
 | E03 Início | `':sigla'` | `/loja/pnz` (prateleiras ligam para `categoria/mais-vendidos` e `categoria/ofertas`) |
 | E04 Categoria | `':sigla/categoria/:categoria'` | `/loja/pnz/categoria/sedas` · especiais `ofertas` (3 por 2) e `mais-vendidos` (destaque); filtros na URL (`?marca=OCB&preco=10-30&disponivel=1&promo=1&ordem=menor-preco`) |
 | Resultado da busca (E04, código `E04-busca`) | `':sigla/busca'` | `/loja/pnz/busca?q=seda` (o campo do topo manda para cá) |
+| E08 Carrinho (página) | `':sigla/carrinho'` | `/loja/pnz/carrinho` (o painel abre com `abrirPainel('carrinho')`) |
+| E09 Seus dados | `':sigla/checkout'` | `/loja/pnz/checkout` (`caminhoLoja.checkout`) |
+| E10 Entrega ou retirada | `':sigla/checkout/entrega'` | `/loja/pnz/checkout/entrega` (`caminhoLoja.checkoutEntrega`) |
+| E11 Pagamento | `':sigla/checkout/pagamento'` | `/loja/pnz/checkout/pagamento` (`caminhoLoja.checkoutPagamento`) |
+| E12 Pedido enviado | `':sigla/pedido/:codigo'` | `/loja/pnz/pedido/PNZ-1043` (`caminhoLoja.pedido(sigla, codigo)`) |
 | E13 Páginas | `':sigla/ajuda/:pagina'` | `/loja/pnz/ajuda/trocas` (entrega, trocas, pagamento, promocoes, privacidade, termos, sobre) |
 | E14 Guias | `':sigla/guias'` | `/loja/pnz/guias` |
 | E15 Link do colaborador | `':sigla/v/:colaborador'` | `/loja/pnz/v/carla` (o link antigo `#pnz-vendedor-carla` vem para cá) |
 | C01… | `colaborador/...` | `/loja/colaborador` (o topo e o rodapé ligam para cá) |
 | O01… | `donos/...` | `/loja/donos` (o rodapé liga para cá) |
 
-O topo e o rodapé já ligam para essas URLs: E04, E13 e E14 precisam usar esses caminhos. Siglas têm 3 letras (`pnz`, `lem`): nenhum caminho fixo da loja pode ter 3 letras.
+O topo e o rodapé já ligam para essas URLs: E04, E13 e E14 precisam usar esses caminhos. Siglas têm 3 letras (`pnz`, `lem`): nenhum caminho fixo da loja pode ter 3 letras. O modo checkout vem do **código** da tela (`modoCheckoutDaTela` em `moldura.tsx`: E09 a E11 `etapas`, E12 `pedido`), não do caminho.
 
 ## Contexto (`./contexto.tsx`)
 
@@ -111,7 +118,7 @@ vi.mock('@/lib/rpc', async (original) => ({ ...(await original<Record<string, un
 
 ## Testes
 
-`moldura.test.tsx` (Vitest) e `moldura.e2e.ts` (Playwright, 390/1180/1440). Nome dos testes: `moldura-loja · ...`. As telas E01 e E02 têm os seus na própria pasta.
+`moldura.test.tsx` (Vitest) e `moldura.e2e.ts` + `checkout.e2e.ts` (Playwright, 390/1180/1440). Nome dos testes: `moldura-loja · ...`. As telas E01 e E02 têm os seus na própria pasta.
 
 **Ponta a ponta de qualquer tela da vitrine:** sem 18+ a moldura mostra a E01 no lugar da tela. Antes do `goto`:
 
