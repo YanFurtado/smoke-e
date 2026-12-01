@@ -467,3 +467,14 @@ export interface VendaOffline extends FinalizarVenda {
   pendente: boolean
   erro: string | null
 }
+
+// ── Fiscal (0810) ───────────────────────────────────────────────────────────
+/** fiscal_preparar_emissao: pacote para o nfe-service (sem segredos). O formato do payload é o contrato de supabase/functions/fiscal-comum/contrato.ts. */
+export interface PreparoEmissao {
+  nfce_id: Uuid
+  loja_id: Uuid
+  loja_codigo: string
+  serie: number
+  numero: number
+  payload: Record<string, unknown>
+}

@@ -5,7 +5,7 @@ import { chamar, primeira, ErroRpc, type Args, type Retorno } from './_base'
 void ErroRpc
 void primeira
 
-/** Lançamentos do caixa geral e fluxo no período (fechamentos por forma, sangrias, suprimentos, baixas, contas pagas).
+/** Lançamentos do caixa geral e fluxo no período (fechamentos por forma, sangrias, suprimentos, baixas, contas pagas). Filtro opcional por operador.
  * Telas: H23 · situação: pronta */
 export async function caixaGeral(args: Args<'caixa_geral'>): Promise<Retorno<'caixa_geral'>> {
   return await chamar('caixa_geral', args)

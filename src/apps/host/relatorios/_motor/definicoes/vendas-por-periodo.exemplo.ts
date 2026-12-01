@@ -152,7 +152,7 @@ export function dadosDoExemplo(f: { inicio: string; fim: string; operadorId?: st
   }
 }
 
-/** Resposta no formato da RPC relatorio('vendas_periodo'), para simular o banco nos testes de ponta a ponta. */
+/** Resposta no formato da RPC relatorio('vendas_periodo') (com forma e pagamentos, migração 0951), para simular o banco nos testes. */
 export function respostaRpcDoExemplo(f: { inicio: string; fim: string; operadorId?: string | null }) {
   const vendas = vendasDoExemplo(f)
   return {
@@ -166,10 +166,11 @@ export function respostaRpcDoExemplo(f: { inicio: string; fim: string; operadorI
       numero: Number(v.documento.replace(/\D/g, '')),
       cliente: v.cliente === 'Consumidor' ? null : v.cliente,
       operador: v.operador,
+      forma: v.forma,
       desconto: 0,
       total: v.total,
     })),
     totais: { vendas: vendas.length, total: vendas.reduce((s, v) => s + Math.round(v.total * 100), 0) / 100 },
-    por_forma: formasDasVendas(vendas).map((l) => ({ forma: l.forma, valor: Number(l.valor) })),
+    por_forma: formasDasVendas(vendas).map((l) => ({ forma: l.forma, valor: Number(l.valor), pagamentos: l.pagamentos })),
   }
 }

@@ -28,7 +28,10 @@ import {
   type Erros,
   type Formulario,
 } from './regras'
-import { enviarFotoProduto, urlFotoProduto } from './stub-rpc'
+import { enviarFotoProduto, urlFotoProduto } from '@/lib/supabase/fotos'
+
+/** Limite do bucket produtos (Storage). */
+export const TAMANHO_MAX_FOTO = 5 * 1024 * 1024
 
 export const PERMISSAO_EDITAR = 'produtos.editar'
 
@@ -244,7 +247,7 @@ function Cadastro({ id }: { id: string }) {
   function escolherFoto(arquivo: File) {
     setErroFoto(null)
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(arquivo.type)) return setErroFoto('Foto em JPG, PNG ou WebP')
-    if (arquivo.size > 2 * 1024 * 1024) return setErroFoto('Foto com até 2 MB')
+    if (arquivo.size > TAMANHO_MAX_FOTO) return setErroFoto('Foto com até 5 MB')
     setFoto({ arquivo, previa: URL.createObjectURL(arquivo), removida: false })
   }
 
@@ -262,21 +265,33 @@ function Cadastro({ id }: { id: string }) {
     }
     setSalvando(true)
     try {
-      let fotoPath = foto.removida ? null : (produto?.foto_path ?? null)
-      if (foto.arquivo) {
+      const marcaId = await idDaMarca(form.marca, cadastros.marcas)
+      const fotoAtual = foto.removida ? null : (produto?.foto_path ?? null)
+      // O caminho da foto leva o id do produto: no cadastro novo, grava primeiro e manda a foto depois.
+      let fotoPath = fotoAtual
+      if (foto.arquivo && !novo) {
         try {
-          fotoPath = await enviarFotoProduto(foto.arquivo)
+          fotoPath = await enviarFotoProduto(id, foto.arquivo)
         } catch (err) {
-          setErroFoto(err instanceof ErroRpc ? err.message : 'Não foi possível enviar a foto')
+          setErroFoto(err instanceof Error ? err.message : 'Não foi possível enviar a foto')
           setFalha('A foto não foi enviada. Remova a foto nova para salvar o resto')
           return
         }
       }
-      const marcaId = await idDaMarca(form.marca, cadastros.marcas)
       const salvoId = await gravarProduto(novo ? null : id, montarDados(form, { novo, marca_id: marcaId, foto_path: fotoPath }), lojaId)
       liberarSaida.current = true
       if (novo) {
-        navegar(urlProduto(salvoId, localAberto), { replace: true, state: { salvo: 'Produto cadastrado' } })
+        let salvo = 'Produto cadastrado'
+        if (foto.arquivo) {
+          try {
+            const caminho = await enviarFotoProduto(salvoId, foto.arquivo)
+            // segunda gravação só para ligar a foto (edição: não repete o estoque inicial)
+            await gravarProduto(salvoId, montarDados(form, { novo: false, marca_id: marcaId, foto_path: caminho }), lojaId)
+          } catch (err) {
+            salvo = `Produto cadastrado sem a foto: ${err instanceof Error ? err.message : 'não foi possível enviar'}`
+          }
+        }
+        navegar(urlProduto(salvoId, localAberto), { replace: true, state: { salvo } })
         return
       }
       const [prod, hist, cad] = await Promise.all([
@@ -483,7 +498,7 @@ function Cadastro({ id }: { id: string }) {
           </Aviso>
         )}
         {falha && <Aviso tom="erro" titulo={falha} />}
-        {aviso && <Aviso tom="positivo" titulo={aviso} />}
+        {aviso && <Aviso tom={aviso.includes('sem a foto') ? 'aviso' : 'positivo'} titulo={aviso} />}
       </div>
 
       {tamanho === 'celular' ? (

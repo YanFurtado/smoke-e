@@ -24,8 +24,8 @@ export async function autorizar(args: Args<'autorizar'>): Promise<Retorno<'autor
   return await chamar('autorizar', args)
 }
 
-/** Cria a conta no Auth ou troca a senha (mínimo do GoTrue: 6). Depende de função de borda com service role.
- * Telas: H19 · NÃO IMPLEMENTADA (o banco responde nao_implementado) */
+/** Senha local (bcrypt, mínimo 4 dígitos) para Abrir caixa e Senha do supervisor. A conta para entrar (Auth) é criada pela função de borda usuarios-admin (criar_conta, mínimo 6 do GoTrue).
+ * Telas: H19 · situação: pronta */
 export async function definirSenhaUsuario(args: Args<'definir_senha_usuario'>): Promise<Retorno<'definir_senha_usuario'>> {
   return await chamar('definir_senha_usuario', args)
 }
@@ -76,4 +76,22 @@ export async function salvarPermissoesUsuario(args: Args<'salvar_permissoes_usua
  * Telas: H19 · situação: pronta */
 export async function salvarUsuario(args: Args<'salvar_usuario'>): Promise<Retorno<'salvar_usuario'>> {
   return await chamar('salvar_usuario', args)
+}
+
+/** Só service_role: liga a conta criada no Auth ao usuário (auth_id e e-mail).
+ * Telas: usuarios-admin · situação: pronta · só service_role */
+export async function usuariosAdminLigarConta(args: Args<'usuarios_admin_ligar_conta'>): Promise<Retorno<'usuarios_admin_ligar_conta'>> {
+  return await chamar('usuarios_admin_ligar_conta', args)
+}
+
+/** Chamada pela função de borda usuarios-admin com o JWT de quem está logado: confere usuarios.gerenciar (ou token), usuário, e-mail e senha (mínimo 6 do GoTrue).
+ * Telas: H19,usuarios-admin · situação: pronta */
+export async function usuariosAdminPreparar(args: Args<'usuarios_admin_preparar'>): Promise<Retorno<'usuarios_admin_preparar'>> {
+  return await chamar('usuarios_admin_preparar', args)
+}
+
+/** Por usuário: tem conta no Auth (entra no sistema) e tem senha (Abrir caixa/autorizar). Sem expor hash.
+ * Telas: H19 · situação: pronta */
+export async function usuariosSenhas(): Promise<Retorno<'usuarios_senhas'>> {
+  return await chamar('usuarios_senhas', undefined)
 }
