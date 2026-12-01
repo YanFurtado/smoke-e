@@ -2,6 +2,8 @@
 // Cancelar venda finalizada). Quem já tem a permissão da ação não digita nada (o banco confere); quem não tem
 // escolhe quem autoriza e digita a senha: autorizadores() lista, autorizar() confere e devolve o token de uso
 // único (2 minutos) que a RPC da ação recebe em p_token. Tudo fica em `autorizacoes` no banco.
+// Ação que só o banco sabe qual é (troca e devolução: dentro do prazo, fora do prazo ou com senha ligada): chame
+// useSupervisor() sem ação e, quando a RPC recusar com senha_supervisor, exigir(e.detalhe) com a chave que ela mandou.
 import { useCallback, useEffect, useState, type Ref } from 'react'
 import { Aviso, Campo, CampoSelecao } from '@/ui'
 import { autorizadores, autorizar, ErroRpc } from '@/lib/rpc'
@@ -18,8 +20,10 @@ export type ResultadoSenha = { ok: true; token: string | null } | { ok: false }
 export interface EstadoSupervisor {
   /** A janela precisa pedir a senha (quem está logado não tem a permissão, ou o banco recusou sem ela). */
   pede: boolean
-  /** O banco recusou por falta de permissão: passa a pedir a senha. */
-  exigir: () => void
+  /** Chave da permissão que a senha autoriza (a da ação, ou a que o banco mandou em exigir). */
+  acao: string | undefined
+  /** O banco recusou por falta de permissão: passa a pedir a senha (da ação que ele mandou, se vier). */
+  exigir: (acaoDoBanco?: string) => void
   lista: Supervisor[]
   carregando: boolean
   autorizadorId: string
@@ -33,9 +37,10 @@ export interface EstadoSupervisor {
 
 const mensagem = (e: unknown) => (e instanceof ErroRpc || e instanceof Error ? e.message : 'Erro no servidor. Tente de novo')
 
-export function useSupervisor(acao: string): EstadoSupervisor {
+export function useSupervisor(acaoInicial?: string): EstadoSupervisor {
   const { temPermissao } = useSessao()
-  const [pede, setPede] = useState(() => !temPermissao(acao))
+  const [acao, setAcao] = useState(acaoInicial)
+  const [pede, setPede] = useState(() => !!acaoInicial && !temPermissao(acaoInicial))
   const [lista, setLista] = useState<Supervisor[]>([])
   const [carregando, setCarregando] = useState(pede)
   const [autorizadorId, escolher] = useState('')
@@ -43,14 +48,14 @@ export function useSupervisor(acao: string): EstadoSupervisor {
   const [erro, setErro] = useState<string | undefined>()
 
   useEffect(() => {
-    if (!pede) return
+    if (!pede || !acao) return
     let vivo = true
     setCarregando(true)
     autorizadores({ p_acao: acao })
       .then((l) => {
         if (!vivo) return
         setLista(l ?? [])
-        escolher((atual) => atual || l?.[0]?.id || '')
+        escolher((atual) => (l?.some((x) => x.id === atual) ? atual : l?.[0]?.id || ''))
       })
       .catch(() => vivo && setLista([]))
       .finally(() => vivo && setCarregando(false))
@@ -61,7 +66,7 @@ export function useSupervisor(acao: string): EstadoSupervisor {
 
   const conferir = useCallback(
     async (motivo: string): Promise<ResultadoSenha> => {
-      if (!pede) return { ok: true, token: null }
+      if (!pede || !acao) return { ok: true, token: null }
       if (!autorizadorId) {
         setErro('Escolha quem autoriza')
         return { ok: false }
@@ -84,7 +89,16 @@ export function useSupervisor(acao: string): EstadoSupervisor {
 
   return {
     pede,
-    exigir: () => setPede(true),
+    acao,
+    exigir: (acaoDoBanco) => {
+      if (acaoDoBanco && acaoDoBanco !== acao) {
+        setAcao(acaoDoBanco)
+        setLista([])
+        setSenha('')
+        setErro(undefined)
+      }
+      setPede(true)
+    },
     lista,
     carregando,
     autorizadorId,
