@@ -19,13 +19,16 @@ import { AUTORIZADORES_EXEMPLO, CLIENTE_ID, EXTRATO_EXEMPLO, RECIBOS_EXEMPLO, re
 import { comprasPorMes, dataHora, documentoFormatado, lerValor, mensagemCobranca, resumoPrazo, situacaoParcela, situacaoRecibo, telefoneWhatsapp } from './regras'
 import type { ExtratoCliente } from '@/lib/rpc'
 import { reais } from '@/ui'
+import { deixarRecado, pegarRecado } from './recado'
 import rota from './rota'
 
 const URL_FICHA = `/host/financeiro/receber/${CLIENTE_ID}`
 const lista = { path: '/host/financeiro/receber', element: <h1>Lista de contas a receber</h1> }
-const abrir = (urls: string[] = [URL_FICHA]) => renderTela(rota, { url: urls, caminho: '/host/financeiro/receber/:clienteId', rotas: [lista] })
+const baixa = { path: '/host/financeiro/receber/:clienteId/baixa', element: <h1>Dar baixa aberta</h1> }
+const abrir = (urls: string[] = [URL_FICHA]) => renderTela(rota, { url: urls, caminho: '/host/financeiro/receber/:clienteId', rotas: [lista, baixa] })
 
 beforeEach(() => {
+  pegarRecado()
   definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ })
   rpc.extratoCliente.mockResolvedValue(EXTRATO_EXEMPLO)
   rpc.parcelasCliente.mockImplementation(async (a: unknown) => respostaParcelas(a))
@@ -103,7 +106,7 @@ describe('FI-01 · H14 Ficha do cliente a prazo', () => {
   })
 
   test('FI-01 · parcelas com multa e juros do banco; marcar as duas vencidas soma R$ 318,76 pelo simular_baixa', async () => {
-    abrir()
+    const { rotaAtual } = abrir()
     await esperarFicha()
     const grade = screen.getByRole('grid', { name: 'Parcelas' })
     const linha = within(grade).getByRole('row', { name: /004517/ })
@@ -117,10 +120,28 @@ describe('FI-01 · H14 Ficha do cliente a prazo', () => {
     expect(screen.getByText('2 parcelas marcadas')).toBeInTheDocument()
     const ultima = rpc.simularBaixa.mock.calls.at(-1)?.[0] as { p_titulo_ids: string[] }
     expect(ultima.p_titulo_ids).toHaveLength(2)
-    // Dar baixa (H15) ainda não existe: avisa
+    // Dar baixa abre a H15 com as parcelas marcadas na URL
     fireEvent.click(screen.getByRole('button', { name: /Dar baixa/ }))
-    expect(screen.getByText('Dar baixa ainda não está disponível')).toBeInTheDocument()
-    expect(screen.getByText(/somam R\$\s318,76 hoje/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Dar baixa aberta' })).toBeInTheDocument()
+    expect(rotaAtual()).toBe(`${URL_FICHA}/baixa?p=${ultima.p_titulo_ids.join(',')}`)
+  })
+
+  test('FI-02 · Dar baixa sem a função "Dar baixa em parcelas" avisa e não sai da ficha', async () => {
+    definirSessaoTeste({ nome: 'Carla', perfil: 'operador_caixa', permissoes: ['host.acessar', 'financeiro.receber_ver'], loja: LOJA_PNZ })
+    abrir()
+    await esperarFicha()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Marcar parcela 3 de 3 da venda 004517' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Dar baixa/ }))
+    expect(screen.getByText('Sem permissão para dar baixa')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Dar baixa aberta' })).toBeNull()
+  })
+
+  test('FI-02 · voltando da baixa, a ficha mostra o recado do recibo uma vez só', async () => {
+    deixarRecado({ tom: 'positivo', titulo: 'Baixa feita. Recibo 0144', texto: 'R$ 300,00 recebidos de Rafael Coelho Nunes' })
+    abrir()
+    await esperarFicha()
+    expect(screen.getByText('Baixa feita. Recibo 0144')).toBeInTheDocument()
+    expect(pegarRecado()).toBeNull()
   })
 
   test('FI-01 · cartão da parcela no celular mostra o tipo da venda (NFC-e ou DAV), não DAV fixo', async () => {

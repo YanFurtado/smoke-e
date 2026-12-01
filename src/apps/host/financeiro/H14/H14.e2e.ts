@@ -74,7 +74,9 @@ test('FI-01 · marcar as duas vencidas: total de hoje do banco R$ 318,76 (multa 
   expect(ultima.p_titulo_ids).toHaveLength(2)
   expect(ultima.p_valor_pago).toBeUndefined()
   await tocar(page.getByRole('button', { name: /Dar baixa/ }), testInfo)
-  await expect(page.getByText('Dar baixa ainda não está disponível')).toBeVisible()
+  // abre a H15 com as parcelas marcadas na URL
+  await expect(page.getByRole('heading', { name: 'Dar baixa (marcador da H15)' })).toBeVisible()
+  await expect(page.getByTestId('rota-baixa')).toHaveText(new RegExp(`^/host/financeiro/receber/${CLIENTE_ID}/baixa\\?p=.+,.+$`))
 })
 
 test('FI-01 · filtros de parcelas com contagem; Quitadas não deixa marcar', async ({ page }, testInfo) => {
@@ -97,7 +99,7 @@ test('FI-01 · Produtos mostra os itens da compra', async ({ page }, testInfo) =
   await expect(janela).toContainText('R$ 600,00')
 })
 
-test('FI-01 · teclado: ↓ e Espaço marcam, Enter dá baixa, Esc volta para a lista (computador)', async ({ page }, testInfo) => {
+test('FI-01 · teclado: ↓ e Espaço marcam, Enter abre a baixa (computador)', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
   await abrir(page, { comLista: true })
   await page.getByRole('grid', { name: 'Parcelas' }).focus()
@@ -106,7 +108,13 @@ test('FI-01 · teclado: ↓ e Espaço marcam, Enter dá baixa, Esc volta para a 
   await page.keyboard.press('Space')
   await expect(page.getByTestId('total-marcadas')).toHaveText('R$ 318,76')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Dar baixa ainda não está disponível')).toBeVisible()
+  await expect(page.getByTestId('rota-baixa')).toContainText('/baixa?p=')
+  await expect(page.getByRole('heading', { name: 'Dar baixa (marcador da H15)' })).toBeVisible()
+})
+
+test('FI-01 · teclado: Esc volta para a lista de contas a receber (computador)', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
+  await abrir(page, { comLista: true })
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading', { name: 'Lista de contas a receber' })).toBeVisible()
 })

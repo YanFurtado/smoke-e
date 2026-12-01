@@ -1,18 +1,20 @@
 // H14 · Ficha do cliente a prazo (/host/financeiro/receber/<cliente_id>) · FI-01. Esc volta para a lista (H13).
 // Cabeçalho com limite, em aberto, vencido e disponível; Cobrar no WhatsApp, Extrato e Limite e bloqueio
 // (senha do administrador; limite abaixo do devido aceito com o aviso do banco). Abas Parcelas (multa e juros
-// do banco, marcar e Dar baixa), Compras a prazo e Pagamentos e recibos. Dar baixa (H15), Recibo e Desfazer
-// baixa (H16) chegam nas próximas ondas: os botões já estão aqui e avisam.
+// do banco, marcar e Dar baixa → H15), Compras a prazo e Pagamentos e recibos. Recibo e Desfazer baixa (H16)
+// chegam na próxima onda: os botões já estão aqui e avisam.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ErroRpc, type ExtratoCliente } from '@/lib/rpc'
-import { autorizacaoCancelada, useAutorizacao, useSessao } from '@/lib/sessao'
+import { autorizacaoCancelada, temPermissao, useAutorizacao, useSessao } from '@/lib/sessao'
 import { Abas, Aviso, BarraCelular, Botao, Quadro, cx, reais, useTamanho, useTeclas, type TomAviso } from '@/ui'
 import { AbaCompras } from './AbaCompras'
 import { AbaParcelas } from './AbaParcelas'
 import { AbaRecibos } from './AbaRecibos'
 import { carregarExtrato, carregarParcelas, carregarRecibos, salvarLimite, totalHoje } from './dados'
+import { caminhoBaixa } from '../H15/regras'
 import { JanelaCobrar, JanelaLimite, JanelaProdutos, LinkVoltar } from './Janelas'
+import { pegarRecado } from './recado'
 import {
   CAMINHO_H13,
   documentoFormatado,
@@ -66,6 +68,12 @@ export default function TelaFichaPrazo() {
   const [janela, setJanela] = useState<'limite' | 'cobrar' | null>(null)
   const [mensagem, setMensagem] = useState<Mensagem | null>(null)
   const aut = useAutorizacao({ lojaId })
+
+  // Recado deixado pela H15 (Baixa feita. Recibo 0144). Lido no efeito, não na renderização: o React pode renderizar duas vezes.
+  useEffect(() => {
+    const r = pegarRecado()
+    if (r) setMensagem(r)
+  }, [])
 
   const carregarTudo = useCallback(async () => {
     if (!lojaId || !clienteId) return
@@ -136,12 +144,14 @@ export default function TelaFichaPrazo() {
       return n
     })
 
-  const darBaixa = () =>
-    setMensagem({
-      tom: 'info',
-      titulo: 'Dar baixa ainda não está disponível',
-      texto: `A tela de baixa (H15) entra na próxima etapa. ${marcadas.size === 1 ? 'A parcela marcada soma' : `As ${marcadas.size} parcelas marcadas somam`} ${totalAtual != null ? reais(totalAtual) : '…'} hoje.`,
-    })
+  const darBaixa = () => {
+    if (marcadas.size === 0) return
+    if (!temPermissao('financeiro.baixa')) {
+      setMensagem({ tom: 'aviso', titulo: 'Sem permissão para dar baixa', texto: 'Peça a quem tem a função Dar baixa em parcelas (administrador, gerente ou faturista)' })
+      return
+    }
+    navegar(caminhoBaixa(clienteId, idsMarcadas))
+  }
   const verRecibo = (r: ReciboLinha) =>
     setMensagem({ tom: 'info', titulo: `Recibo ${numeroRecibo(r.numero)}`, texto: 'A impressão do recibo (H16) entra numa próxima etapa.' })
   const desfazer = (r: ReciboLinha) =>
