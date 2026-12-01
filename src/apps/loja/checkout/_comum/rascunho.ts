@@ -19,6 +19,29 @@ export interface ClienteRascunho {
   nascimentoISO: string
 }
 
+/** p_pedido.entrega (E10), mais a taxa (só para o resumo; o servidor recalcula pelo bairro). */
+export interface EntregaRascunho {
+  tipo: 'retirada' | 'entrega'
+  /** Retirada: "O quanto antes (até 20 min)", "Hoje, 18h"… */
+  horario?: string
+  bairro?: string
+  rua?: string
+  numero?: string
+  complemento?: string
+  referencia?: string
+  taxa: number
+}
+
+export type FormaPagamento = 'pix' | 'credito' | 'debito' | 'carteira' | 'dinheiro'
+
+/** p_pedido.pagamento (E11). Sem boleto (P7). */
+export interface PagamentoRascunho {
+  forma: FormaPagamento
+  parcelas: number
+  /** Só no dinheiro; vazio = sem troco. */
+  troco_para?: number | null
+}
+
 export interface RascunhoPedido {
   versao: 1
   sigla: Sigla
@@ -30,9 +53,11 @@ export interface RascunhoPedido {
   /** Colaborador do link (E15) quando o checkout começou. */
   colaborador: { id: string; nome: string } | null
   /** Preenchidos pela E10 e E11 (formato do p_pedido). */
-  entrega?: Record<string, unknown>
-  pagamento?: Record<string, unknown>
+  entrega?: EntregaRascunho
+  pagamento?: PagamentoRascunho
   observacao?: string
+  /** Assinatura do pedido da última tentativa de envio (ver `prepararTentativa`). */
+  tentativa?: string
   atualizadoEm: string
 }
 
@@ -54,6 +79,18 @@ export function lerRascunho(sigla: Sigla): RascunhoPedido | null {
   } catch {
     return null
   }
+}
+
+/**
+  uuid_local da tentativa de envio. O servidor devolve o pedido antigo quando recebe o mesmo uuid_local, então:
+  - mesmo pedido de antes (falha de rede, "Confirmar" de novo): o uuid fica, o servidor não duplica;
+  - algo mudou depois de uma tentativa (itens, quantidades, dados, entrega, pagamento, observação): uuid novo,
+    senão o servidor devolveria o pedido velho com o valor velho.
+  `assinatura` é o pedido montado sem o uuid_local (assinaturaPedido).
+*/
+export function prepararTentativa(r: RascunhoPedido, assinatura: string): RascunhoPedido {
+  if (r.tentativa === assinatura) return r
+  return { ...r, uuidLocal: r.tentativa === undefined ? r.uuidLocal : novoUuid(), tentativa: assinatura }
 }
 
 export function novoRascunho(sigla: Sigla): RascunhoPedido {
@@ -95,4 +132,21 @@ export function lerClienteSalvo(): Pick<ClienteRascunho, 'nome' | 'whatsapp' | '
     /* ignora */
   }
   return null
+}
+
+/** Guarda nome, WhatsApp e nascimento para a próxima compra (E12, só com o "sim" da pessoa). */
+export function gravarClienteSalvo(c: Pick<ClienteRascunho, 'nome' | 'whatsapp' | 'nascimento'>) {
+  try {
+    localStorage.setItem(CHAVE_CLIENTE_SALVO, JSON.stringify({ nome: c.nome, whatsapp: c.whatsapp, nascimento: c.nascimento }))
+  } catch {
+    /* sem storage */
+  }
+}
+
+export function esquecerClienteSalvo() {
+  try {
+    localStorage.removeItem(CHAVE_CLIENTE_SALVO)
+  } catch {
+    /* sem storage */
+  }
 }
