@@ -27,9 +27,9 @@ Use `caminhoLoja` (`./caminhos.ts`) em vez de montar a string. Parâmetro da sig
 |---|---|---|
 | E01 Confirmação de idade | `idade` | `/loja/idade` (rota própria só para link direto, teste e captura) |
 | E02 Escolha da loja | `''` | `/loja` · `/loja?trocar=1` mostra a escolha mesmo com loja salva |
-| E03 Início | `':sigla'` | `/loja/pnz` |
-| E04 Categoria | `':sigla/categoria/:categoria'` | `/loja/pnz/categoria/sedas` · `/loja/pnz/categoria/ofertas` |
-| Resultado da busca (E04/E06) | `':sigla/busca'` | `/loja/pnz/busca?q=seda` (o campo do topo manda para cá) |
+| E03 Início | `':sigla'` | `/loja/pnz` (prateleiras ligam para `categoria/mais-vendidos` e `categoria/ofertas`) |
+| E04 Categoria | `':sigla/categoria/:categoria'` | `/loja/pnz/categoria/sedas` · especiais `ofertas` (3 por 2) e `mais-vendidos` (destaque); filtros na URL (`?marca=OCB&preco=10-30&disponivel=1&promo=1&ordem=menor-preco`) |
+| Resultado da busca (E04, código `E04-busca`) | `':sigla/busca'` | `/loja/pnz/busca?q=seda` (o campo do topo manda para cá) |
 | E13 Páginas | `':sigla/ajuda/:pagina'` | `/loja/pnz/ajuda/trocas` (entrega, trocas, pagamento, promocoes, privacidade, termos, sobre) |
 | E14 Guias | `':sigla/guias'` | `/loja/pnz/guias` |
 | E15 Link do colaborador | `':sigla/v/:colaborador'` | `/loja/pnz/v/carla` (o link antigo `#pnz-vendedor-carla` vem para cá) |
@@ -86,10 +86,22 @@ export default painel
 
 O painel recebe `fechar()` e cuida do próprio véu e do Esc (use `Sobreposicao`, `FolhaDeBaixoLoja` e `useTeclas` de `src/ui`). `--loja-topo` é a distância do alto da janela até o fim do topo fixo, em px, atualizada na rolagem. Os campos e botões do topo já têm `aria-expanded` e `aria-controls` (`loja-painel-busca`, `loja-painel-categorias`): use esses `id` no painel.
 
-## Dados do banco (stub)
+## Dados do banco
 
-- `./stub-rpc.ts`: stubs de `public.loja_lojas()` e `public.loja_categorias(p_loja)` (ECO-01, `0900_loja.sql`, já no banco), com os tipos de `src/lib/supabase/tipos.ts`. Os wrappers de `src/lib/rpc/` ainda não existem; na junção, o orquestrador troca este arquivo por eles.
-- `./dados.ts`: `vitrineLojas()` e `vitrineCategorias(sigla)` montam `LojaPublica` e `CategoriaVitrine` a partir dessas linhas. O que `loja_lojas()` ainda não devolve (nota e avaliações do Google, descrição curta, link do mapa, CNPJ) fica num complemento local até o `pdv-banco` acrescentar.
+Tudo pelos wrappers de `@/lib/rpc` (ECO-01), e só depois do 18+ (antes disso o site não consulta o banco).
+
+- `./dados.ts`: `vitrineLojas()` e `vitrineCategorias(sigla)` (de `lojaLojas()` e `lojaCategorias()`) montam `LojaPublica` e `CategoriaVitrine`. O que `loja_lojas()` ainda não devolve (nota e avaliações do Google, descrição curta, link do mapa, CNPJ) fica num complemento local até o `pdv-banco` acrescentar.
+- `./produtos.ts`: `useCatalogo(loja, { p_categoria_id, p_busca, p_ids, p_limite })` lê `lojaCatalogo()` (disponível na Frente, P6) e devolve `ProdutoVitrine` com `precoPix` (desconto Pix da loja) e `parcelas` (3x sem juros a partir de R$ 60, parcela mínima R$ 30). `paraProdutoVitrine`, `precoNoPix` e `parcelasDe` para quem lê de outro jeito.
+- `./CartaoDaVitrine.tsx`: `CartaoProduto` de `src/ui/loja` ligado ao carrinho (limite do disponível, selo "3 por 2", aviso "no carrinho"). Use nas prateleiras e listas (E03, E04, busca).
+- `./exemplos-rpc.ts`: respostas de exemplo (iguais aos dados de teste do banco) para os testes:
+
+```ts
+// Vitest: no topo do arquivo de teste
+vi.mock('@/lib/rpc', async (original) => ({ ...(await original<Record<string, unknown>>()), ...(await import('@/apps/loja/_moldura/exemplos-rpc')).rpcLojaExemplo }))
+// Playwright: prepararLoja(page) já simula loja_lojas, loja_categorias e loja_catalogo
+```
+
+**Servidor de desenvolvimento:** o `vite.config.ts` ignora `**/.claude/**` no watch; num worktree de agente (`.claude/worktrees/...`) o Vite não recarrega o que muda. Reinicie o servidor (ou deixe o Playwright subir o dele) antes de conferir uma mudança.
 
 ## Marca
 

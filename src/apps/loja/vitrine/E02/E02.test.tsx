@@ -1,8 +1,14 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '../../_moldura/armazenamento'
 import { CHAVE_ATRIBUICAO } from '../E15'
+
+// renderApp carrega as telas sob demanda (lazy); com a suíte inteira rodando, 1 s de espera não basta
+configure({ asyncUtilTimeout: 5000 })
+
+// leituras públicas da loja (lojaLojas, lojaCategorias, lojaCatalogo) com os dados de exemplo
+vi.mock('@/lib/rpc', async (original) => ({ ...(await original<Record<string, unknown>>()), ...(await import('../../_moldura/exemplos-rpc')).rpcLojaExemplo }))
 
 beforeEach(() => {
   localStorage.clear()
