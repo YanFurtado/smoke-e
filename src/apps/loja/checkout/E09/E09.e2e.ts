@@ -9,7 +9,8 @@ const CARRINHO = [
   { produtoId: 'macarico', nome: 'Isqueiro maçarico Smoking', preco: 45, quantidade: 1 },
   { produtoId: 'piteira', nome: 'Piteira de vidro 6 mm', preco: 25, quantidade: 1 },
 ]
-const linha = (id: string, marca: string, promo: boolean) => ({ id, marca, promocao_3por2: promo, disponivel: 10 })
+const PRECO: Record<string, number> = { zomo: 5, papelito: 7, lion: 9, macarico: 45, piteira: 25 }
+const linha = (id: string, marca: string, promo: boolean) => ({ id, marca, preco: PRECO[id], promocao_3por2: promo, disponivel: 10 })
 const CATALOGO = [linha('zomo', 'Zomo', true), linha('papelito', 'Papelito', true), linha('lion', 'Lion', true), linha('macarico', 'Smoking', false), linha('piteira', 'Squadafum', false)]
 
 async function abrir(page: Page) {
@@ -102,6 +103,7 @@ test.describe('E09 · Checkout · dados', () => {
     await preencher(page, 'Mariana Albuquerque', '87988412207', '27111994')
     if (testInfo.project.name !== 'celular') await expect(page.getByRole('complementary').getByText('Promoção 3 por 2')).toBeVisible()
     await page.getByLabel('Data de nascimento').focus()
+    await page.evaluate(() => window.scrollTo(0, 0)) // o cabeçalho fixo não aparece no meio da página inteira
     await capturarTela(page, 'E09', testInfo)
   })
 })
