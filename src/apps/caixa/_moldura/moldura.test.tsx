@@ -59,7 +59,8 @@ describe('VE-01 · moldura do caixa', () => {
     expect(within(screen.getByRole('banner')).getByText('Usuário: Ana')).toBeInTheDocument()
     unmount()
 
-    definirSessaoTeste({ situacao: 'anonimo' })
+    // sessão ainda carregando (sem login o portão leva ao H01: ver portao.test.tsx)
+    definirSessaoTeste({ situacao: 'carregando' })
     montar('/caixa')
     await esperar()
     const topo = screen.getByRole('banner')

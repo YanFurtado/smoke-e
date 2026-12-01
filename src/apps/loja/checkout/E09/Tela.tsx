@@ -134,6 +134,7 @@ export default function CheckoutDados() {
     descontoPixPct: loja.descontoPixPct,
     entrega: { rotulo: 'Retirada na loja', valor: 'Grátis' },
     semDados: estado === 'sem_dados',
+    carregando: estado === 'carregando',
     colaborador: colaborador?.nome ?? null,
     editarCarrinho: () => abrirPainel('carrinho'),
   }

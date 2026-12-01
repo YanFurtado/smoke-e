@@ -90,7 +90,8 @@ export function descreverFiltros(f: FiltrosRelatorio, aceitos: FiltrosAceitos, c
     partes.push(curto ? nome : `Operador: ${nome}`)
   }
   if (aceitos.produto && f.produtoId) partes.push(`Produto: ${f.produtoNome || 'selecionado'}`)
-  return partes.join(' · ')
+  // relatório de posição (listagens, estoque mínimo): sem período, mostra a situação de agora
+  return partes.join(' · ') || 'Situação atual'
 }
 
 export function descreverPeriodo(inicio: string, fim: string, curto = false): string {
