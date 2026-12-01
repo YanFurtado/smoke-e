@@ -32,3 +32,7 @@ export function erroJustificativa(t: string): string | undefined {
   if (n > JUSTIFICATIVA_MAX) return `No máximo ${JUSTIFICATIVA_MAX} caracteres`
   return undefined
 }
+
+/** Até o banco estornar a venda junto com o cancelamento da NFC-e (fiscal_registrar_evento), o estoque e o caixa não voltam sozinhos. */
+export const AVISO_ANTES_DE_CANCELAR = 'Cancelar a NFC-e não estorna a venda: depois, cancele a venda em DAVs emitidos.'
+export const AVISO_VENDA_NAO_ESTORNADA = 'A venda não foi estornada: cancele a venda em DAVs emitidos.'

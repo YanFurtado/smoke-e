@@ -8,7 +8,7 @@ import { useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, CampoSelecao, Icone, Janela, reais, useTamanho, useTeclas } from '@/ui'
 import { CampoTexto } from './CampoTexto'
 import * as dados from './dados'
-import { JUSTIFICATIVA_MIN, erroJustificativa, formatarPrazo, normalizarJustificativa, prazoRestante } from './regras'
+import { AVISO_ANTES_DE_CANCELAR, JUSTIFICATIVA_MIN, PRAZO_PROVISORIO_MIN, erroJustificativa, formatarPrazo, normalizarJustificativa, prazoRestante } from './regras'
 
 export interface NotaParaCancelar {
   id: string
@@ -54,8 +54,24 @@ function JanelaAberta({ nota, aoFechar, aoCancelada }: JanelaCancelarNfceProps &
   const [restante, setRestante] = useState<number | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  // O prazo vem da loja (por UF); enquanto o banco não expõe a leitura, o provisório de 30 min.
+  const [prazoMin, setPrazoMin] = useState(PRAZO_PROVISORIO_MIN)
+  // Sem resposta da SEFAZ (504): o evento pode ter sido registrado. Consultar antes de tentar de novo.
+  const [semResposta, setSemResposta] = useState(false)
+  const [consultando, setConsultando] = useState(false)
   const campoMotivo = useRef<HTMLTextAreaElement>(null)
   const campoSenha = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let vivo = true
+    dados
+      .prazoDaLoja(sessao?.loja.id ?? '')
+      .then((min) => vivo && Number.isFinite(min) && min > 0 && setPrazoMin(min))
+      .catch(() => undefined)
+    return () => {
+      vivo = false
+    }
+  }, [sessao?.loja.id])
 
   // Hora do servidor uma vez; a contagem anda com o relógio local a partir dela (só para mostrar).
   useEffect(() => {
@@ -66,17 +82,17 @@ function JanelaAberta({ nota, aoFechar, aoCancelada }: JanelaCancelarNfceProps &
       .agoraServidor()
       .then((iso) => {
         deslocamento = new Date(iso).getTime() - Date.now()
-        if (vivo) setRestante(prazoRestante(nota.dhEmi!, new Date(Date.now() + deslocamento).toISOString()))
+        if (vivo) setRestante(prazoRestante(nota.dhEmi!, new Date(Date.now() + deslocamento).toISOString(), prazoMin))
       })
       .catch(() => undefined)
     const t = setInterval(() => {
-      if (deslocamento) setRestante(prazoRestante(nota.dhEmi!, new Date(Date.now() + deslocamento).toISOString()))
+      if (deslocamento) setRestante(prazoRestante(nota.dhEmi!, new Date(Date.now() + deslocamento).toISOString(), prazoMin))
     }, 15_000)
     return () => {
       vivo = false
       clearInterval(t)
     }
-  }, [nota.dhEmi])
+  }, [nota.dhEmi, prazoMin])
 
   useEffect(() => {
     if (!precisaSenha) return
@@ -118,10 +134,41 @@ function JanelaAberta({ nota, aoFechar, aoCancelada }: JanelaCancelarNfceProps &
         aoFechar()
         return
       }
+      if (r.status === 0 || r.status === 504 || r.codigo === 'sem_resposta') {
+        setSemResposta(true)
+        setErro('A SEFAZ não respondeu. O cancelamento pode ter sido registrado: consulte a SEFAZ antes de tentar de novo')
+        return
+      }
+      setSemResposta(false)
       if (r.status === 200) setErro(`A SEFAZ não registrou o cancelamento: ${r.cstat ?? ''} ${r.motivo ?? ''}`.trim())
       else setErro([r.erro, ...(r.erros ?? [])].filter(Boolean).join(': ') || 'Não foi possível cancelar')
     } finally {
       setEnviando(false)
+    }
+  }
+
+  // Depois de um cancelamento sem resposta: a SEFAZ diz se o evento foi registrado.
+  const consultar = async () => {
+    if (consultando) return
+    setConsultando(true)
+    setErro(null)
+    try {
+      const c = await dados.consultarNaSefaz(nota.id)
+      if (c.status === 200 && c.situacao === 'cancelada') {
+        aoCancelada?.({ status: 200, cancelada: true, tipo_evento: '110111', cstat: c.cstat ?? undefined, motivo: c.motivo ?? undefined })
+        aoFechar()
+        return
+      }
+      if (c.status === 200 && c.situacao === 'autorizada') {
+        setSemResposta(false)
+        setErro('A SEFAZ ainda mostra a NFC-e autorizada: o cancelamento não foi registrado. Pode tentar de novo')
+      } else if (c.status === 200 && c.situacao !== 'sem_resposta') {
+        setErro(`SEFAZ: ${[c.cstat, c.motivo].filter(Boolean).join(' ')}`.trim())
+      } else {
+        setErro('A SEFAZ não respondeu à consulta. Tente de novo em instantes')
+      }
+    } finally {
+      setConsultando(false)
     }
   }
 
@@ -133,6 +180,11 @@ function JanelaAberta({ nota, aoFechar, aoCancelada }: JanelaCancelarNfceProps &
     void confirmar()
   }
 
+  const botaoConsultar = (
+    <Botao tamanho="compacto" onClick={() => void consultar()} disabled={consultando}>
+      {consultando ? 'Consultando' : 'Consultar na SEFAZ'}
+    </Botao>
+  )
   const nomeAutorizador = autorizadores.find((a) => a.id === quem)?.nome
   const quemPediu = sessao?.usuario.nome ?? 'o operador'
 
@@ -224,7 +276,12 @@ function JanelaAberta({ nota, aoFechar, aoCancelada }: JanelaCancelarNfceProps &
           </fieldset>
         )}
 
-        {erro && <Aviso tom="erro" titulo={erro} />}
+        {erro && (
+          <div className="flex flex-col gap-2">
+            <Aviso tom="erro" titulo={erro} acao={semResposta && !celular ? botaoConsultar : undefined} />
+            {semResposta && celular && botaoConsultar}
+          </div>
+        )}
 
         <div className="flex gap-3 rounded-cartao border border-linha px-4 py-3">
           <Icone nome="doc" className="mt-0.5 shrink-0 text-secundario" />
@@ -233,6 +290,9 @@ function JanelaAberta({ nota, aoFechar, aoCancelada }: JanelaCancelarNfceProps &
             <p className="text-meta text-secundario">
               Fica registrado na nota com protocolo, data, hora, {quemPediu}
               {precisaSenha && nomeAutorizador ? ` e ${nomeAutorizador}` : ''}.
+            </p>
+            <p className="mt-1 text-meta text-secundario" data-testid="n06-estorno">
+              {AVISO_ANTES_DE_CANCELAR}
             </p>
           </div>
         </div>

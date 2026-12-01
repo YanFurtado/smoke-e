@@ -21,6 +21,7 @@ vi.mock('../N06/dados', async (orig) => ({
   listarAutorizadores: vi.fn(),
   pedirToken: vi.fn(),
   cancelar: vi.fn(),
+  prazoDaLoja: vi.fn(),
 }))
 const m = vi.mocked(dados)
 const n06 = vi.mocked(n06dados)
@@ -106,6 +107,7 @@ describe('N04 · Notas emitidas', () => {
   })
 
   test('FS-08 · Cancelar NFC-e abre a N06 com a nota; cancelada, a lista recarrega e a tela avisa', async () => {
+    n06.prazoDaLoja.mockResolvedValue(30)
     n06.agoraServidor.mockResolvedValue('2026-11-24T17:59:51-03:00')
     n06.listarAutorizadores.mockResolvedValue([{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
     n06.pedirToken.mockResolvedValue('11111111-1111-4111-8111-111111111111')
@@ -120,7 +122,7 @@ describe('N04 · Notas emitidas', () => {
     fireEvent.change(within(janela).getByLabelText(/Senha/), { target: { value: '4321' } })
     fireEvent.click(within(janela).getByRole('button', { name: /Cancelar NFC-e/ }))
     await waitFor(() => expect(n06.cancelar).toHaveBeenCalledWith(NOTAS[0].id, 'Cliente desistiu da compra e o Pix foi devolvido', '11111111-1111-4111-8111-111111111111'))
-    expect(await screen.findByText('NFC-e 4.823 cancelada na SEFAZ')).toBeInTheDocument()
+    expect(await screen.findByText('NFC-e 4.823 cancelada na SEFAZ. A venda não foi estornada: cancele a venda em DAVs emitidos.')).toBeInTheDocument()
     await waitFor(() => expect(m.listarNotas).toHaveBeenCalledTimes(2))
     expect(screen.queryByRole('dialog', { name: /Cancelar NFC-e/ })).toBeNull()
   })

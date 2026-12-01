@@ -29,7 +29,7 @@ function responder(route: Route, corpo: unknown, status = 200) {
 }
 
 /** Abre as Notas emitidas e a N06 da NFC-e 4.823, como o operador: ⋯ > Cancelar NFC-e (computador e tablet) ou toque na nota > Cancelar (celular). */
-async function abrir(page: Page, testInfo: { project: { name: string } }, opcoes: { agora?: string; cancelar?: { status: number; corpo: unknown } } = {}) {
+async function abrir(page: Page, testInfo: { project: { name: string } }, opcoes: { agora?: string; cancelar?: { status: number; corpo: unknown }; consultar?: { status: number; corpo: unknown } } = {}) {
   const agora = opcoes.agora ?? AGORA_DENTRO_DO_PRAZO
   await fixarHora(page, agora, { parado: true })
   await simularRpc(page, 'terminal_info', infoTerminal(agora))
@@ -41,6 +41,10 @@ async function abrir(page: Page, testInfo: { project: { name: string } }, opcoes
     if (r.request().method() === 'OPTIONS') return responder(r, 'ok')
     chamadas.push(r.request().postDataJSON())
     return responder(r, opcoes.cancelar?.corpo ?? { nfce_id: NFCE_ID, cancelada: true, tipo_evento: '110111', cstat: '135', motivo: 'Evento registrado e vinculado a NFC-e', protocolo: '126260019999999' }, opcoes.cancelar?.status ?? 200)
+  })
+  await page.route(/\/functions\/v1\/fiscal-consultar/, (r) => {
+    if (r.request().method() === 'OPTIONS') return responder(r, 'ok')
+    return responder(r, opcoes.consultar?.corpo ?? { nfce_id: NFCE_ID, situacao: 'autorizada', cstat: '100' }, opcoes.consultar?.status ?? 200)
   })
   await page.goto(VITRINE)
   await expect(page.getByRole('heading', { name: 'Notas emitidas' })).toBeVisible()
@@ -101,7 +105,7 @@ test.describe('N06 · Cancelar NFC-e', () => {
     await janela.getByLabel('Motivo do cancelamento').fill(MOTIVO)
     await tocarOuClicar(page, testInfo, /Cancelar NFC-e/)
     await expect(page.getByRole('dialog', { name: 'Cancelar NFC-e 4.823' })).toBeHidden()
-    await expect(page.getByText('NFC-e 4.823 cancelada na SEFAZ')).toBeVisible()
+    await expect(page.getByText(/NFC-e 4.823 cancelada na SEFAZ. A venda não foi estornada: cancele a venda em DAVs emitidos./)).toBeVisible()
     expect(autorizar).toEqual([{ p_acao: 'fiscal.cancelar_nfce', p_autorizador_id: 'u-carla', p_senha: '4321', p_motivo: `Cancelar NFC-e 4823 · ${MOTIVO}` }])
     expect(chamadas).toEqual([{ nfce_id: NFCE_ID, justificativa: MOTIVO, token_autorizacao: TOKEN }])
     await semRolagemLateral(page)
@@ -125,6 +129,23 @@ test.describe('N06 · Cancelar NFC-e', () => {
     await tocarOuClicar(page, testInfo, /Cancelar NFC-e/)
     await expect(janela.getByText('Só NFC-e autorizada pode ser cancelada')).toBeVisible()
     await expect(janela).toBeVisible()
+  })
+
+  test('FS-08 · sem resposta da SEFAZ (504): manda consultar; a consulta diz cancelada e a N04 avisa que a venda não foi estornada', async ({ page }, testInfo) => {
+    await abrir(page, testInfo, {
+      cancelar: { status: 504, corpo: { erro: 'nfe-service sem resposta (tempo esgotado)', codigo: 'sem_resposta' } },
+      consultar: { status: 200, corpo: { nfce_id: NFCE_ID, situacao: 'cancelada', cstat: '101', motivo: 'Cancelamento de NF-e homologado' } },
+    })
+    await simularRpc(page, 'autorizar', TOKEN)
+    const janela = await preencher(page)
+    await tocarOuClicar(page, testInfo, /Cancelar NFC-e/)
+    await expect(janela.getByText(/consulte a SEFAZ antes de tentar de novo/)).toBeVisible()
+    await janela.getByRole('button', { name: 'Consultar na SEFAZ' }).scrollIntoViewIfNeeded()
+    await semRolagemLateral(page)
+    await capturarTela(page, 'N06-sem-resposta', testInfo, { paginaInteira: false })
+    await tocarOuClicar(page, testInfo, 'Consultar na SEFAZ')
+    await expect(page.getByRole('dialog', { name: 'Cancelar NFC-e 4.823' })).toBeHidden()
+    await expect(page.getByText(/A venda não foi estornada/)).toBeVisible()
   })
 
   test('FS-08 · prazo encerrado pela hora do servidor: avisa e não deixa cancelar', async ({ page }, testInfo) => {

@@ -11,6 +11,8 @@ vi.mock('./dados', async (orig) => ({
   listarAutorizadores: vi.fn(),
   pedirToken: vi.fn(),
   cancelar: vi.fn(),
+  consultarNaSefaz: vi.fn(),
+  prazoDaLoja: vi.fn(),
 }))
 const m = vi.mocked(dados)
 
@@ -21,6 +23,7 @@ beforeEach(() => {
   m.agoraServidor.mockResolvedValue(AGORA_DENTRO_DO_PRAZO)
   m.listarAutorizadores.mockResolvedValue([{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
   m.pedirToken.mockResolvedValue(TOKEN)
+  m.prazoDaLoja.mockResolvedValue(30)
   m.cancelar.mockResolvedValue({ status: 200, cancelada: true, tipo_evento: '110111', cstat: '135', motivo: 'Evento registrado e vinculado a NFC-e', protocolo: '126260019999999' })
 })
 afterEach(() => vi.clearAllMocks())
@@ -44,6 +47,24 @@ describe('N06 · Cancelar NFC-e', () => {
     await waitFor(() => expect(screen.getByTestId('n06-prazo')).toHaveTextContent('0 h 13 min'))
     expect(m.agoraServidor).toHaveBeenCalled()
     expect(screen.getByText(/Evento de cancelamento \(110111\) enviado à SEFAZ-PE/)).toBeInTheDocument()
+  })
+
+  test('FS-08 · o prazo é o da loja (60 min), não 30 fixo: faltam 43 min dos 60', async () => {
+    m.prazoDaLoja.mockResolvedValue(60)
+    abrir()
+    await waitFor(() => expect(screen.getByTestId('n06-prazo')).toHaveTextContent('0 h 43 min'))
+    expect(m.prazoDaLoja).toHaveBeenCalledWith('loja-pnz')
+  })
+
+  test('FS-08 · prazo da loja indisponível: segue com o provisório de 30 min', async () => {
+    m.prazoDaLoja.mockRejectedValue(new Error('sem conexão'))
+    abrir()
+    await waitFor(() => expect(screen.getByTestId('n06-prazo')).toHaveTextContent('0 h 13 min'))
+  })
+
+  test('FS-08 · avisa que o cancelamento da nota não estorna a venda (estoque e caixa): cancelar a venda em DAVs emitidos', async () => {
+    abrir()
+    expect(screen.getByTestId('n06-estorno')).toHaveTextContent('Cancelar a NFC-e não estorna a venda: depois, cancele a venda em DAVs emitidos.')
   })
 
   test('FS-08 · motivo com menos de 15 caracteres não envia: mostra o erro e a contagem', async () => {
@@ -140,13 +161,52 @@ describe('N06 · Cancelar NFC-e', () => {
     expect(aoCancelada).not.toHaveBeenCalled()
   })
 
-  test('FS-08 · serviço fiscal fora do ar: mensagem e janela aberta para tentar de novo', async () => {
+  test('FS-08 · sem resposta da SEFAZ (504): o evento pode ter sido registrado, manda consultar e não deixa a janela fechar sozinha', async () => {
+    m.cancelar.mockResolvedValue({ status: 504, erro: 'nfe-service sem resposta (tempo esgotado)', codigo: 'sem_resposta' })
+    definirSessaoTeste({ perfil: 'gerente', permissoes: ['nfce.vender', 'fiscal.cancelar_nfce'] })
+    const { aoCancelada, aoFechar } = abrir()
+    escrever('Motivo do cancelamento', MOTIVO)
+    fireEvent.click(botaoCancelar())
+    expect(await screen.findByText('A SEFAZ não respondeu. O cancelamento pode ter sido registrado: consulte a SEFAZ antes de tentar de novo')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Consultar na SEFAZ' })).toBeEnabled()
+    expect(aoCancelada).not.toHaveBeenCalled()
+    expect(aoFechar).not.toHaveBeenCalled()
+  })
+
+  test('FS-08 · consultar depois do 504: a SEFAZ diz cancelada, a janela conclui como cancelada', async () => {
+    m.cancelar.mockResolvedValue({ status: 504, codigo: 'sem_resposta', erro: 'sem resposta' })
+    m.consultarNaSefaz.mockResolvedValue({ status: 200, situacao: 'cancelada', cstat: '101', motivo: 'Cancelamento de NF-e homologado' })
+    definirSessaoTeste({ perfil: 'gerente', permissoes: ['nfce.vender', 'fiscal.cancelar_nfce'] })
+    const { aoCancelada, aoFechar } = abrir()
+    escrever('Motivo do cancelamento', MOTIVO)
+    fireEvent.click(botaoCancelar())
+    fireEvent.click(await screen.findByRole('button', { name: 'Consultar na SEFAZ' }))
+    await waitFor(() => expect(m.consultarNaSefaz).toHaveBeenCalledWith(NFCE_ID))
+    await waitFor(() => expect(aoCancelada).toHaveBeenCalledWith(expect.objectContaining({ cancelada: true })))
+    expect(aoFechar).toHaveBeenCalled()
+  })
+
+  test('FS-08 · consultar depois do 504: a SEFAZ ainda mostra autorizada, então o cancelamento não saiu e dá para tentar de novo', async () => {
+    m.cancelar.mockResolvedValue({ status: 0, erro: 'Serviço fiscal indisponível. Tente de novo' })
+    m.consultarNaSefaz.mockResolvedValue({ status: 200, situacao: 'autorizada', cstat: '100' })
+    definirSessaoTeste({ perfil: 'gerente', permissoes: ['nfce.vender', 'fiscal.cancelar_nfce'] })
+    const { aoCancelada } = abrir()
+    escrever('Motivo do cancelamento', MOTIVO)
+    fireEvent.click(botaoCancelar())
+    fireEvent.click(await screen.findByRole('button', { name: 'Consultar na SEFAZ' }))
+    expect(await screen.findByText('A SEFAZ ainda mostra a NFC-e autorizada: o cancelamento não foi registrado. Pode tentar de novo')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Consultar na SEFAZ' })).toBeNull()
+    expect(botaoCancelar()).toBeEnabled()
+    expect(aoCancelada).not.toHaveBeenCalled()
+  })
+
+  test('FS-08 · serviço fiscal sem resposta (rede, função fora do ar): manda consultar a SEFAZ e a janela fica aberta', async () => {
     m.cancelar.mockResolvedValue({ status: 0, erro: 'Serviço fiscal indisponível. Tente de novo' })
     definirSessaoTeste({ perfil: 'gerente', permissoes: ['nfce.vender', 'fiscal.cancelar_nfce'] })
     abrir()
     escrever('Motivo do cancelamento', MOTIVO)
     fireEvent.click(botaoCancelar())
-    expect(await screen.findByText('Serviço fiscal indisponível. Tente de novo')).toBeInTheDocument()
+    expect(await screen.findByText(/consulte a SEFAZ antes de tentar de novo/)).toBeInTheDocument()
     expect(botaoCancelar()).toBeEnabled()
   })
 

@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSessao } from '@/lib/sessao'
-import { JanelaCancelarNfce } from '@/apps/caixa/fiscal/N06'
+import { AVISO_VENDA_NAO_ESTORNADA, JanelaCancelarNfce } from '@/apps/caixa/fiscal/N06'
 import { Aviso, Campo, Filtros, FolhaDeBaixo, Icone, Situacao, cx, reais, useTamanho, useTeclas } from '@/ui'
 import * as dados from './dados'
 import {
@@ -270,7 +270,7 @@ export default function Tela() {
         nota={cancelando && { id: cancelando.id, serie: cancelando.serie, numero: cancelando.numero, total: cancelando.total, cliente: cancelando.cliente, dhEmi: cancelando.dhEmi, protocolo: cancelando.id === atual?.id ? (detalhe?.protocolo ?? null) : null }}
         aoFechar={() => setCancelando(null)}
         aoCancelada={() => {
-          setMensagem({ tom: 'positivo', texto: `NFC-e ${numeroNota(cancelando?.numero ?? 0)} cancelada na SEFAZ` })
+          setMensagem({ tom: 'positivo', texto: `NFC-e ${numeroNota(cancelando?.numero ?? 0)} cancelada na SEFAZ. ${AVISO_VENDA_NAO_ESTORNADA}` })
           setTentativa((t) => t + 1)
         }}
       />
