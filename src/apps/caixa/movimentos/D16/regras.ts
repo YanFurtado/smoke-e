@@ -55,21 +55,24 @@ export interface TelasDisponiveis {
 }
 
 /**
- * Menu ⋯ do DAV, na ordem da especificação. Reimpressão sempre; as outras ações chegam com os cartões
- * seguintes (WhatsApp, ticket, importar e alterar pagamento são do CX-04; cancelar D17, troca D18 e
- * devolução D19 da Onda 2) e ficam declaradas e apagadas até lá.
+ * Menu ⋯ do DAV, na ordem da especificação. A regra de verdade de cada ação é do banco; aqui só se apaga o que
+ * não se aplica: DAV cancelado não reimprime, não vai por WhatsApp nem gera ticket (o cupom valeria numa troca);
+ * importar e alterar forma de pagamento são só do finalizado (importado fica sem os dois); cancelar não vale
+ * para venda com devolução; troca e devolução chegam com D18 e D19. Permissão é do banco (venda.importar_nfce,
+ * venda.alterar_pagamento com senha do supervisor): a recusa aparece na tela.
  */
 export function acoesDoDav(d: Pick<DavEmitido, 'situacao' | 'devolvido'>, telas: TelasDisponiveis): ItemAcao[] {
   const finalizado = d.situacao === 'finalizada'
+  const cancelado = d.situacao === 'cancelada'
   return [
-    { acao: 'reimpressao', rotulo: 'Reimpressão do cupom', icone: 'impressora', desativado: false },
-    { acao: 'whatsapp', rotulo: 'Enviar por WhatsApp', icone: 'whats', desativado: true },
-    { acao: 'ticket', rotulo: 'Imprimir ticket para troca', icone: 'etiqueta', desativado: true },
-    { acao: 'importar', rotulo: 'Importar no NFC-e', icone: 'nota', desativado: true },
-    { acao: 'alterar_pagamento', rotulo: 'Alterar forma de pagamento', icone: 'moeda', desativado: true },
+    { acao: 'reimpressao', rotulo: 'Reimpressão do cupom', icone: 'impressora', desativado: cancelado },
+    { acao: 'whatsapp', rotulo: 'Enviar por WhatsApp', icone: 'whats', desativado: cancelado },
+    { acao: 'ticket', rotulo: 'Imprimir ticket para troca', icone: 'etiqueta', desativado: cancelado },
+    { acao: 'importar', rotulo: 'Importar no NFC-e', icone: 'nota', desativado: !finalizado },
+    { acao: 'alterar_pagamento', rotulo: 'Alterar forma de pagamento', icone: 'moeda', desativado: !finalizado },
     { acao: 'cancelar', rotulo: 'Cancelar cupom', icone: 'fechar', desativado: !telas.cancelar || !finalizado || d.devolvido },
-    { acao: 'troca', rotulo: 'Troca', icone: 'transferir', desativado: !telas.troca || d.situacao === 'cancelada' },
-    { acao: 'devolucao', rotulo: 'Devolução', icone: 'voltar', desativado: !telas.devolucao || d.situacao === 'cancelada' },
+    { acao: 'troca', rotulo: 'Troca', icone: 'transferir', desativado: !telas.troca || cancelado },
+    { acao: 'devolucao', rotulo: 'Devolução', icone: 'voltar', desativado: !telas.devolucao || cancelado },
   ]
 }
 

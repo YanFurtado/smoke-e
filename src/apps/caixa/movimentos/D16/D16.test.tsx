@@ -160,15 +160,15 @@ describe('D16 · regras de exibição', () => {
     expect(passaNoFiltro({ situacao: 'importada', devolvido: false }, 'finalizados')).toBe(false)
   })
 
-  it('menu: reimpressão sempre; cancelar, troca e devolução só quando a tela da Onda 2 existir e a venda permitir', () => {
+  it('menu: cancelar, troca e devolução só quando a tela da Onda 2 existir e a venda permitir', () => {
     const sem = acoesDoDav({ situacao: 'finalizada', devolvido: false }, { cancelar: false, troca: false, devolucao: false })
-    expect(sem.filter((a) => !a.desativado).map((a) => a.acao)).toEqual(['reimpressao'])
+    expect(sem.filter((a) => !a.desativado).map((a) => a.acao)).toEqual(['reimpressao', 'whatsapp', 'ticket', 'importar', 'alterar_pagamento'])
     const com = acoesDoDav({ situacao: 'finalizada', devolvido: false }, { cancelar: true, troca: true, devolucao: true })
-    expect(com.filter((a) => !a.desativado).map((a) => a.acao)).toEqual(['reimpressao', 'cancelar', 'troca', 'devolucao'])
+    expect(com.filter((a) => !a.desativado).map((a) => a.acao)).toEqual(['reimpressao', 'whatsapp', 'ticket', 'importar', 'alterar_pagamento', 'cancelar', 'troca', 'devolucao'])
     const devolvido = acoesDoDav({ situacao: 'finalizada', devolvido: true }, { cancelar: true, troca: true, devolucao: true })
     expect(devolvido.find((a) => a.acao === 'cancelar')?.desativado).toBe(true) // venda com devolução não cancela
     const cancelado = acoesDoDav({ situacao: 'cancelada', devolvido: false }, { cancelar: true, troca: true, devolucao: true })
-    expect(cancelado.filter((a) => !a.desativado).map((a) => a.acao)).toEqual(['reimpressao'])
+    expect(cancelado.filter((a) => !a.desativado)).toEqual([]) // cancelado: nada sai como cupom válido
   })
 
   it('pagamento com várias formas cabe na coluna', () => {
