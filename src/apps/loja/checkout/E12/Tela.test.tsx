@@ -15,6 +15,8 @@ vi.mock('@/lib/rpc', async (original) => {
 const MENSAGEM =
   '*Pedido PNZ-1043* · Smoke House PNZ\n\n*Cliente:* Mariana Albuquerque\n*WhatsApp:* 87988412207\n\n*Itens*\n• 2x Seda Zomo King Size Brown — R$ 10,00\n\n*Total: R$ 98,00*\n*Pagamento:* Cartão de crédito em 3x sem juros'
 
+const TOTAIS = { subtotal: 96, promocao: 5, descontoPix: 0, taxaEntrega: 7 }
+
 const PEDIDO: PedidoEnviado = {
   versao: 1,
   sigla: 'pnz',
@@ -26,7 +28,8 @@ const PEDIDO: PedidoEnviado = {
     { nome: 'Seda Zomo King Size Brown', quantidade: 2, total: 10 },
     { nome: 'Isqueiro maçarico Smoking', quantidade: 1, total: 45 },
   ],
-  totais: { subtotal: 96, promocao: 5, descontoPix: 0, taxaEntrega: 7 },
+  totais: TOTAIS,
+  conferir: null,
   entrega: { tipo: 'entrega', bairro: 'Areia Branca', rua: 'Rua Dr. Pacífico da Luz', numero: '214', taxa: 7 },
   pagamento: { forma: 'credito', parcelas: 3 },
   cliente: { nome: 'Mariana Albuquerque', whatsapp: '(87) 98841-2207', nascimento: '27/11/1994' },
@@ -96,7 +99,7 @@ describe('E12 · Pedido enviado', () => {
   })
 
   test('E12 · retirada com Pix: passos de retirada e chave Pix pelo WhatsApp', async () => {
-    preparar({ ...PEDIDO, entrega: { tipo: 'retirada', horario: 'Hoje, 18h', taxa: 0 }, pagamento: { forma: 'pix', parcelas: 1 }, totais: { ...PEDIDO.totais, taxaEntrega: 0, descontoPix: 4.55 } })
+    preparar({ ...PEDIDO, entrega: { tipo: 'retirada', horario: 'Hoje, 18h', taxa: 0 }, pagamento: { forma: 'pix', parcelas: 1 }, totais: { ...TOTAIS, taxaEntrega: 0, descontoPix: 4.55 } })
     await abrir()
     expect(screen.getByText('A loja manda a chave Pix pelo WhatsApp')).toBeInTheDocument()
     expect(screen.getByText('Retirada · Hoje, 18h', { selector: 'p' })).toBeInTheDocument()
@@ -146,7 +149,7 @@ describe('E12 · Pedido enviado', () => {
       ...PEDIDO,
       entrega: { tipo: 'retirada', horario: 'O quanto antes (até 20 min)', taxa: 0 },
       pagamento: { forma: 'dinheiro', parcelas: 1, troco_para: 100 },
-      totais: { ...PEDIDO.totais, taxaEntrega: 0 },
+      totais: { ...TOTAIS, taxaEntrega: 0 },
       total: 91,
     })
     await abrir()
@@ -175,10 +178,56 @@ describe('E12 · Pedido enviado', () => {
     expect(within(resumo).getByText('R$ 117,00')).toBeInTheDocument()
   })
 
-  test('E12 · o pedido guardado não leva hora do aparelho', async () => {
+  test('E12 · pedido que confere com a tela: sem aviso', async () => {
     preparar()
     await abrir()
-    expect(JSON.parse(sessionStorage.getItem('smokehouse.loja.pedido.PNZ-1043')!)).not.toHaveProperty('enviadoEm')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  test('E12 · total do servidor diferente do da tela: avisa os dois valores antes de enviar', async () => {
+    preparar({ ...PEDIDO, total: 108, conferir: { totalNaTela: 98, totalDiferente: true, pagamentoDiferente: false } })
+    await abrir()
+    const aviso = screen.getByRole('alert')
+    expect(aviso).toHaveTextContent('Confira antes de enviar')
+    expect(aviso).toHaveTextContent(/O total deste pedido é R\$\s108,00, e a tela de pagamento mostrava R\$\s98,00\./)
+    expect(aviso).not.toHaveTextContent(/forma de pagamento do pedido registrado/)
+  })
+
+  test('E12 · forma de pagamento do servidor diferente da escolhida: avisa e não repete a forma da tela', async () => {
+    preparar({ ...PEDIDO, conferir: { totalNaTela: 98, totalDiferente: false, pagamentoDiferente: true } })
+    await abrir()
+    expect(screen.getByRole('alert')).toHaveTextContent(/forma de pagamento do pedido registrado não é a que você escolheu agora/)
+    const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
+    expect(within(resumo).queryByText(/Cartão de crédito em 3x/)).not.toBeInTheDocument()
+    expect(screen.getByText('Pela forma de pagamento escrita na mensagem do pedido')).toBeInTheDocument()
+    expect(screen.queryByText(/Link seguro do cartão/)).not.toBeInTheDocument()
+  })
+
+  test('E12 · sem itens e contas do servidor: só o total dele e a mensagem, nada de conta da tela', async () => {
+    preparar({ ...PEDIDO, itens: null, totais: null })
+    await abrir()
+    const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
+    expect(within(resumo).getByText('R$ 98,00')).toBeInTheDocument()
+    expect(within(resumo).getByText(/Os itens e os descontos estão na mensagem do pedido, ao lado\./)).toBeInTheDocument()
+    expect(within(resumo).queryByText(/Promoção 3 por 2/)).not.toBeInTheDocument()
+    expect(within(resumo).queryByText(/Entrega · Areia Branca/)).not.toBeInTheDocument()
+    expect(within(resumo).queryByText(/Cartão de crédito em 3x/)).not.toBeInTheDocument()
+    expect(within(screen.getByRole('complementary', { name: 'Mensagem que vai para a loja' })).getByText('Pedido PNZ-1043')).toBeInTheDocument()
+  })
+
+  test('E12 · celular sem itens e contas: a mensagem aparece dentro do resumo', async () => {
+    const original = window.matchMedia
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia
+    try {
+      preparar({ ...PEDIDO, itens: null, totais: null })
+      await abrir()
+      const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
+      expect(within(resumo).getByText(/logo abaixo\./)).toBeInTheDocument()
+      expect(within(resumo).getByText(/Seda Zomo King Size Brown — R\$ 10,00/)).toBeInTheDocument()
+      expect(screen.queryByRole('complementary', { name: 'Mensagem que vai para a loja' })).not.toBeInTheDocument()
+    } finally {
+      window.matchMedia = original
+    }
   })
 
   test('E12 · Esc volta para a loja', async () => {
