@@ -1,14 +1,14 @@
 // D07 · Formas de pagamento (F3). Cliente (F1), total, forma + valor + Ok, pagamentos lançados (removíveis),
 // desconto e acréscimo (F8), pago, restante, troco e Finalizar. Forma sem troco não recebe mais que o restante.
 // Esc com pagamentos pergunta "Sair do pagamento?" (Sim descarta pagamentos e desconto lançados aqui).
-// Desconto acima do limite: o banco pede a senha do supervisor ao finalizar (D09) e a tela repete com o token.
+// Desconto acima do limite: o banco pede a senha do supervisor ao finalizar (D09, useAutorizacao) e a tela repete com o token.
 // Crédito de troca da venda (D07b): primeira linha dos pagamentos, aplicada pelo banco antes de tudo.
 // PRAZO (D08) chega depois: a forma aparece e avisa.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useConfirmar, useSessaoCaixa } from '@/apps/caixa/_moldura'
 import { abrirGavetaSeDinheiro } from '@/lib/dispositivos'
-import { ErroRpc } from '@/lib/rpc'
-import { Aviso, Botao, Campo, CampoSelecao, Icone, Janela, SenhaSupervisor, Tecla, cx, reais, useTeclas, type Autorizador } from '@/ui'
+import { autorizacaoCancelada, useAutorizacao } from '@/lib/sessao'
+import { Aviso, Botao, Campo, CampoSelecao, Icone, Janela, Tecla, cx, reais, useTeclas } from '@/ui'
 import * as banco from './banco'
 import type { FinalizarVenda } from './banco'
 import {
@@ -52,14 +52,6 @@ const EM_BREVE: Record<string, string> = {
   prazo: 'Venda a prazo chega na próxima etapa (D08)',
 }
 
-interface PedidoSenha {
-  acao: string
-  motivo: string
-  autorizadores: Autorizador[]
-  erro?: string
-  aguardando?: boolean
-}
-
 function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoIdentificarCliente }: Omit<FormasPagamentoProps, 'aberta'>) {
   const { loja } = useSessaoCaixa()
   const confirmar = useConfirmar()
@@ -72,10 +64,13 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoIdentificarCliente }:
   const [erroValor, setErroValor] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [finalizando, setFinalizando] = useState(false)
-  const [senha, setSenha] = useState<PedidoSenha | null>(null)
   const [ajuste, setAjuste] = useState(false)
   const campoValor = useRef<HTMLInputElement>(null)
   const seq = useRef(0)
+  const aut = useAutorizacao({
+    lojaId: loja?.id,
+    detalhe: desconto > 0 ? `Venda de ${reais(venda.total)} · desconto de ${reais(desconto)}` : `Venda de ${reais(venda.total)}`,
+  })
 
   const r = useMemo(
     () => resumir({ total: venda.total, creditoTroca: venda.creditoTroca, desconto, acrescimo, pagamentos }),
@@ -146,46 +141,28 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoIdentificarCliente }:
     requestAnimationFrame(() => campoValor.current?.focus())
   }
 
-  const finalizar = async (tokenDesconto?: string) => {
+  const finalizar = async () => {
     if (!quitado || finalizando) return
     setFinalizando(true)
     setErro(null)
     try {
-      const res = await banco.finalizar({
-        vendaId: venda.id,
-        pagamentos: pagamentos.map((p) => ({ forma_id: p.formaId, valor: p.valor })),
-        desconto,
-        acrescimo,
-        tokenDesconto,
-      })
+      // 1ª tentativa sem token; se o desconto passa do limite, o banco pede o supervisor e a repetição vai com o token
+      const res = await aut.executar('venda.desconto_acima_limite', motivoDoDesconto(desconto, venda), (token) =>
+        banco.finalizar({
+          vendaId: venda.id,
+          pagamentos: pagamentos.map((p) => ({ forma_id: p.formaId, valor: p.valor })),
+          desconto,
+          acrescimo,
+          tokenDesconto: token,
+        }),
+      )
       // gaveta só com dinheiro, logo que o banco confirma (imprimindo ou não)
       void abrirGavetaSeDinheiro(pagamentos.map((p) => ({ tipo: p.tipo, valor: p.valor }))).catch(() => {})
-      setSenha(null)
       aoFinalizar({ ...res, pagamentos })
     } catch (e) {
       setFinalizando(false)
-      if (e instanceof ErroRpc && (e.codigo === 'senha_supervisor' || e.codigo === 'senha_administrador')) {
-        const acao = e.detalhe ?? 'venda.desconto_acima_limite'
-        // quem já tem a permissão e passou do limite do perfil recebe o motivo pronto do banco (com %)
-        const motivo = e.message.includes('%') ? e.message : motivoDoDesconto(desconto, venda)
-        // a janela só abre com quem autoriza já na lista: o foco cai direto na senha
-        const lista = await banco.quemAutoriza(acao, loja?.id ?? null).catch(() => [])
-        setSenha({ acao, motivo, autorizadores: lista, aguardando: false })
-        return
-      }
-      setSenha(null)
+      if (autorizacaoCancelada(e)) return // Esc na senha: volta ao pagamento, nada foi gravado
       setErro(e instanceof Error ? e.message : 'Não foi possível finalizar. Tente de novo')
-    }
-  }
-
-  const autorizarDesconto = async (usuario: string, senhaDigitada: string) => {
-    if (!senha) return
-    setSenha({ ...senha, aguardando: true, erro: undefined })
-    try {
-      const token = await banco.pedirToken(senha.acao, usuario, senhaDigitada, senha.motivo)
-      await finalizar(token)
-    } catch (e) {
-      setSenha((s) => s && { ...s, aguardando: false, erro: e instanceof Error ? e.message : 'Senha incorreta' })
     }
   }
 
@@ -360,16 +337,7 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoIdentificarCliente }:
         }}
       />
 
-      <SenhaSupervisor
-        aberta={!!senha}
-        motivo={senha?.motivo ?? ''}
-        detalhe={desconto > 0 ? `Venda de ${reais(venda.total)} · desconto de ${reais(desconto)}` : `Venda de ${reais(venda.total)}`}
-        autorizadores={senha?.autorizadores}
-        erro={senha?.erro}
-        aguardando={senha?.aguardando}
-        aoCancelar={() => setSenha(null)}
-        aoConfirmar={(u, s) => void autorizarDesconto(u, s)}
-      />
+      {aut.janela}
     </>
   )
 }

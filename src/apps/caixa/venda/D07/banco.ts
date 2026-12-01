@@ -1,11 +1,8 @@
 // D07 · o que a tela de pagamento pede ao banco (um lugar só, para os testes trocarem).
 //   formas_pagamento_caixa  formas ativas da loja; Crédito do cliente só com cliente com saldo; PRAZO se ligado
 //   finalizar_venda         tudo numa transação (troco, saldo, desconto com token, estoque, número, títulos)
-//   autorizadores/autorizar senha do supervisor (D09) para o desconto acima do limite
 //   venda_detalhe           cupom DAV impresso depois de finalizar
 import {
-  autorizadores,
-  autorizar,
   finalizarVenda,
   formasPagamentoCaixa,
   vendaDetalhe,
@@ -37,15 +34,6 @@ export function finalizar(p: PedidoFinalizar): Promise<FinalizarVenda> {
     p_acrescimo: p.acrescimo,
     ...(p.tokenDesconto ? { p_token_desconto: p.tokenDesconto } : {}),
   })
-}
-
-export async function quemAutoriza(acao: string, lojaId: string | null) {
-  const r = await autorizadores({ p_acao: acao, ...(lojaId ? { p_loja_id: lojaId } : {}) })
-  return (r ?? []).map((a) => ({ usuario: a.id, nome: a.nome, perfil: a.perfil }))
-}
-
-export function pedirToken(acao: string, autorizadorId: string, senha: string, motivo: string): Promise<string> {
-  return autorizar({ p_acao: acao, p_autorizador_id: autorizadorId, p_senha: senha, p_motivo: motivo })
 }
 
 export function lerVenda(vendaId: string): Promise<VendaDetalhe> {
