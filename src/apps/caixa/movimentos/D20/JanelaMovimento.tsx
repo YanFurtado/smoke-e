@@ -66,7 +66,8 @@ function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps,
   const fechado = situacao !== 'aberto' && situacao !== 'carregando'
   const titulo = TITULO[tipo]
   const terminal = info ? nomeDoTerminal(info.terminal.numero) : sessao.terminal ? nomeDoTerminal(sessao.terminal.numero) : ''
-  const motivoSenha = () => `${titulo} de ${reais(lerValor(valor) ?? 0)}`
+  // espaço comum (o reais() usa espaço que não quebra): o motivo também vai gravado em autorizacoes
+  const motivoSenha = () => `${titulo} de ${reais(lerValor(valor) ?? 0).replace(/ /g, ' ')}`
 
   async function gravar(token: string | null) {
     const v = lerValor(valor) as number
