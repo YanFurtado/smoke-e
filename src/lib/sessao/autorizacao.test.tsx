@@ -102,6 +102,51 @@ describe('RT-04 · sessão · useAutorizacao (senha de quem tem a permissão)', 
     await expect(uso.executar('a.b', 'Três', g3)).resolves.toBeNull()
   })
 
+  it('RT-04 · fora de lote, dois executar seguidos pedem a senha duas vezes (a senha não fica guardada)', async () => {
+    const f = fonteFalsa()
+    render(<Teste fonte={f} />)
+    const digitar = async () => {
+      const j = await screen.findByRole('dialog')
+      fireEvent.change(within(j).getByLabelText('Senha de Lucas'), { target: { value: '1234' } })
+      fireEvent.click(within(j).getByRole('button', { name: /Autorizar/ }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+    const g1 = rpcQuePedeSenha()
+    const g2 = rpcQuePedeSenha()
+    let r1: Promise<string>
+    act(() => {
+      r1 = uso.executar('a.b', 'Um', g1)
+    })
+    await digitar()
+    await expect(r1!).resolves.toBe('gravado com tok-1')
+    let r2: Promise<string>
+    act(() => {
+      r2 = uso.executar('a.b', 'Dois', g2)
+    })
+    // a segunda não reaproveita a senha: abre a janela de novo e só grava com o token novo
+    await digitar()
+    await expect(r2!).resolves.toBe('gravado com tok-2')
+    expect(f.autorizar).toHaveBeenCalledTimes(2)
+    expect(g2).toHaveBeenCalledTimes(2)
+  })
+
+  it('RT-04 · lote: o token das RPCs seguintes sai com a permissão do detail da recusa, não com a do chamador', async () => {
+    const f = fonteFalsa()
+    render(<Teste fonte={f} />)
+    let fim: Promise<unknown>
+    act(() => {
+      fim = uso.lote(async () => [
+        await uso.executar('x.y', 'Um', rpcQuePedeSenha('senha_supervisor', 'venda.cancelar_finalizada')),
+        await uso.executar('x.y', 'Dois', rpcQuePedeSenha('senha_supervisor', 'venda.cancelar_finalizada')),
+      ])
+    })
+    const j = await screen.findByRole('dialog')
+    fireEvent.change(within(j).getByLabelText('Senha de Lucas'), { target: { value: '1234' } })
+    fireEvent.click(within(j).getByRole('button', { name: /Autorizar/ }))
+    await fim!
+    expect(f.chamadas).toEqual(['venda.cancelar_finalizada', 'venda.cancelar_finalizada'])
+  })
+
   it('RT-04 · erro que não é de senha sobe sem janela', async () => {
     render(<Teste fonte={fonteFalsa()} />)
     await expect(uso.executar('a.b', 'M', async () => { throw new ErroRpc('caixa_fechado', 'Caixa fechado') })).rejects.toMatchObject({ codigo: 'caixa_fechado' })
