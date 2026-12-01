@@ -246,7 +246,7 @@ function JanelaHistorico({ clienteId, nome, aoFechar }: Omit<HistoricoClientePro
               {dados && dados.como_paga.length === 0 && <p className="text-celula text-apagado">Nenhum pagamento ainda</p>}
               <ul className="flex flex-col gap-2">
                 {porcentagens(dados?.como_paga ?? []).map((f) => (
-                  <li key={f.forma} className="grid grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)_2.5rem] items-center gap-2 text-celula tablet:grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)_2.5rem]">
+                  <li key={f.forma} className="grid grid-cols-[7rem_minmax(0,1fr)_2.5rem] items-center gap-2 text-celula">
                     <span className="truncate text-secundario" title={f.forma}>
                       {f.forma}
                     </span>
