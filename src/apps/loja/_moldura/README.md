@@ -30,6 +30,7 @@ Use `caminhoLoja` (`./caminhos.ts`) em vez de montar a string. Parâmetro da sig
 | E01 Confirmação de idade | `idade` | `/loja/idade` (rota própria só para link direto, teste e captura) |
 | E02 Escolha da loja | `''` | `/loja` · `/loja?trocar=1` mostra a escolha mesmo com loja salva |
 | E03 Início | `':sigla'` | `/loja/pnz` (prateleiras ligam para `categoria/mais-vendidos` e `categoria/ofertas`) |
+| E08 Carrinho | `':sigla/carrinho'` (e o painel `carrinho`) | `/loja/pnz/carrinho` |
 | E04 Categoria | `':sigla/categoria/:categoria'` | `/loja/pnz/categoria/sedas` · especiais `ofertas` (3 por 2) e `mais-vendidos` (destaque); filtros na URL (`?marca=OCB&preco=10-30&disponivel=1&promo=1&ordem=menor-preco`) |
 | Resultado da busca (E04, código `E04-busca`) | `':sigla/busca'` | `/loja/pnz/busca?q=seda` (o campo do topo manda para cá) |
 | E08 Carrinho (página) | `':sigla/carrinho'` | `/loja/pnz/carrinho` (o painel abre com `abrirPainel('carrinho')`) |
@@ -100,6 +101,7 @@ Tudo pelos wrappers de `@/lib/rpc` (ECO-01), e só depois do 18+ (antes disso o 
 - `./dados.ts`: `vitrineLojas()` e `vitrineCategorias(sigla)` (de `lojaLojas()` e `lojaCategorias()`) montam `LojaPublica` e `CategoriaVitrine`. O que `loja_lojas()` ainda não devolve (nota e avaliações do Google, descrição curta, link do mapa, CNPJ) fica num complemento local até o `pdv-banco` acrescentar.
 - `./produtos.ts`: `useCatalogo(loja, { p_categoria_id, p_busca, p_ids, p_limite })` lê `lojaCatalogo()` (disponível na Frente, P6) e devolve `ProdutoVitrine` com `precoPix` (desconto Pix da loja) e `parcelas` (3x sem juros a partir de R$ 60, parcela mínima R$ 30). `paraProdutoVitrine`, `precoNoPix` e `parcelasDe` para quem lê de outro jeito.
 - `./CartaoDaVitrine.tsx`: `CartaoProduto` de `src/ui/loja` ligado ao carrinho (limite do disponível, selo "3 por 2", aviso "no carrinho"). Use nas prateleiras e listas (E03, E04, busca).
+- `./totais.ts`: `calcularTotais(itens, { promo3por2, descontoPixPct }, { pix, taxaEntrega })` e `parcelasMaximas`: as contas do carrinho e do checkout (3 por 2, Pix, taxa), iguais às de `loja_criar_pedido`. Um lugar só para E08 a E12; a cópia em `checkout/E09/totais.ts` pode virar `export * from '@/apps/loja/_moldura/totais'`.
 - `./exemplos-rpc.ts`: respostas de exemplo (iguais aos dados de teste do banco) para os testes:
 
 ```ts
