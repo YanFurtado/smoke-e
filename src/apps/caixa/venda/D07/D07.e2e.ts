@@ -22,9 +22,12 @@ const cupomCarregado = (page: Page) => expect(page.getByRole('region', { name: '
 
 /** Computador: F3. Celular e tablet: o botão de pagamento da tela (toque). */
 async function abrirPagamento(page: Page, comToque: boolean) {
-  if (comToque) await page.getByRole('button', { name: /Pagamento/ }).filter({ visible: true }).first().click()
-  else await page.keyboard.press('F3')
-  await expect(janela(page)).toBeVisible()
+  // a tecla que chega antes de a venda carregar é ignorada (F3 só abre com item): com a máquina carregada, tenta de novo
+  await expect(async () => {
+    if (comToque) await page.getByRole('button', { name: /Pagamento/ }).filter({ visible: true }).first().click()
+    else await page.keyboard.press('F3')
+    await expect(janela(page)).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 15_000 })
   await expect(janela(page).getByRole('option', { name: 'Dinheiro' })).toBeAttached()
 }
 async function lancar(page: Page, forma: string, valor: string) {
@@ -143,6 +146,7 @@ test.describe('D07 · Formas de pagamento', () => {
     await page.keyboard.type('10%')
     await page.keyboard.press('Enter')
     await expect(linha(page, 'Restante')).toHaveText('90,00')
+    await expect(campoValor(page)).toBeFocused() // a janela do F8 devolve o foco ao valor
     await page.keyboard.press('Enter') // lança os R$ 90,00 em Dinheiro
     await expect(linha(page, 'Pago')).toHaveText('90,00')
     await page.keyboard.press('Enter') // finaliza: o banco pede o supervisor

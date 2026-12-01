@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { assinaturaPedido, lerMensagemPedido, montarPedido } from './pedido'
-import { novoRascunho, prepararTentativa, type RascunhoPedido } from './rascunho'
+import { assinaturaPedido, lerMensagemPedido, montarPedido, pagamentoConfere } from './pedido'
+import { falhaIncerta, marcarRecusada, novoRascunho, prepararTentativa, type RascunhoPedido } from './rascunho'
 
 const CABECALHO = ['*Pedido PNZ-1043* · Smoke House PNZ', '', '*Cliente:* Mariana Albuquerque', '*WhatsApp:* 87988412207', '', '*Itens*']
 
@@ -73,6 +73,29 @@ describe('E11/E12 · itens e totais lidos da mensagem do servidor', () => {
   })
 })
 
+describe('E11 · forma de pagamento da mensagem do servidor', () => {
+  const msg = (pagamento: string) => `${CABECALHO.join('\n')}\n• 1x X — R$ 1,00\n\nSubtotal: R$ 1,00\n\n*Total: R$ 1,00*\n*Pagamento:* ${pagamento}`
+  test('E11 · confere com a escolhida, forma por forma', () => {
+    expect(pagamentoConfere(msg('Pix'), { forma: 'pix', parcelas: 1 })).toBe(true)
+    expect(pagamentoConfere(msg('Cartão de crédito em 3x sem juros'), { forma: 'credito', parcelas: 3 })).toBe(true)
+    expect(pagamentoConfere(msg('Cartão de crédito'), { forma: 'credito', parcelas: 1 })).toBe(true)
+    expect(pagamentoConfere(msg('Cartão de débito'), { forma: 'debito', parcelas: 1 })).toBe(true)
+    expect(pagamentoConfere(msg('Carteira digital'), { forma: 'carteira', parcelas: 1 })).toBe(true)
+    expect(pagamentoConfere(msg('Dinheiro · troco para R$ 100,00'), { forma: 'dinheiro', parcelas: 1, troco_para: 100 })).toBe(true)
+  })
+
+  test('E11 · outra forma ou outro número de parcelas não confere', () => {
+    expect(pagamentoConfere(msg('Pix'), { forma: 'dinheiro', parcelas: 1 })).toBe(false)
+    expect(pagamentoConfere(msg('Cartão de crédito em 3x sem juros'), { forma: 'credito', parcelas: 2 })).toBe(false)
+    expect(pagamentoConfere(msg('Cartão de crédito em 3x sem juros'), { forma: 'credito', parcelas: 1 })).toBe(false)
+    expect(pagamentoConfere(msg('Cartão de débito'), { forma: 'credito', parcelas: 1 })).toBe(false)
+  })
+
+  test('E11 · sem a linha de pagamento: null (não dá para dizer)', () => {
+    expect(pagamentoConfere('*Pedido PNZ-1043*', { forma: 'pix', parcelas: 1 })).toBeNull()
+  })
+})
+
 describe('E11 · uuid_local por tentativa', () => {
   const base = (): RascunhoPedido => ({
     ...novoRascunho('pnz'),
@@ -83,36 +106,56 @@ describe('E11 · uuid_local por tentativa', () => {
   })
   const itens = [{ produtoId: 'a', nome: 'A', preco: 10, quantidade: 1 }]
   const assinar = (r: RascunhoPedido, i = itens, obs = '') => assinaturaPedido(montarPedido(r, i, obs))
-
-  test('E11 · a assinatura ignora o uuid_local', () => {
-    expect(assinar(base())).toBe(assinar({ ...base(), uuidLocal: 'uuid-2' }))
-  })
-
-  test('E11 · primeira tentativa guarda a assinatura e fica com o uuid do rascunho', () => {
-    const r = prepararTentativa(base(), assinar(base()))
-    expect(r.uuidLocal).toBe('uuid-1')
-    expect(r.tentativa).toBe(assinar(base()))
-  })
-
-  test('E11 · mesmo pedido de novo: o mesmo uuid', () => {
-    const primeira = prepararTentativa(base(), assinar(base()))
-    expect(prepararTentativa(primeira, assinar(primeira))).toBe(primeira)
-  })
-
-  test.each([
+  const mudancas: Array<[string, () => string]> = [
     ['quantidade', () => assinar(base(), [{ ...itens[0], quantidade: 2 }])],
     ['outro item', () => assinar(base(), [...itens, { produtoId: 'b', nome: 'B', preco: 5, quantidade: 1 }])],
     ['forma de pagamento', () => assinar({ ...base(), pagamento: { forma: 'debito', parcelas: 1 } })],
     ['troco', () => assinar({ ...base(), pagamento: { forma: 'dinheiro', parcelas: 1, troco_para: 50 } })],
     ['observação', () => assinar(base(), itens, 'tocar a campainha')],
     ['entrega', () => assinar({ ...base(), entrega: { tipo: 'entrega', bairro: 'Centro', rua: 'R', numero: '1', taxa: 5 } })],
-  ])('E11 · mudou %s depois da primeira tentativa: uuid novo', (_nome, novaAssinatura) => {
+  ]
+
+  test('E11 · a assinatura ignora o uuid_local', () => {
+    expect(assinar(base())).toBe(assinar({ ...base(), uuidLocal: 'uuid-2' }))
+  })
+
+  test('E11 · falha incerta é rede e servidor; o resto é resposta do banco com a transação desfeita', () => {
+    expect(falhaIncerta('sem_conexao')).toBe(true)
+    expect(falhaIncerta('erro_servidor')).toBe(true)
+    expect(falhaIncerta(undefined)).toBe(true) // erro que nem veio do banco
+    for (const codigo of ['sem_estoque', 'parcelas_invalidas', 'produto_indisponivel', 'recusado', 'valor_invalido']) expect(falhaIncerta(codigo)).toBe(false)
+  })
+
+  test('E11 · primeira tentativa guarda a assinatura (ainda não recusada) e fica com o uuid do rascunho', () => {
+    const r = prepararTentativa(base(), assinar(base()))
+    expect(r.uuidLocal).toBe('uuid-1')
+    expect(r.tentativa).toEqual({ assinatura: assinar(base()), recusada: false })
+  })
+
+  test.each(mudancas)('E11 · mudou %s depois de falha incerta (ou de envio sem resposta): o uuid fica', (_nome, nova) => {
     const primeira = prepararTentativa(base(), assinar(base()))
-    const segunda = prepararTentativa(primeira, novaAssinatura())
+    const segunda = prepararTentativa(primeira, nova())
+    expect(segunda.uuidLocal).toBe('uuid-1')
+    expect(segunda.tentativa).toEqual({ assinatura: nova(), recusada: false })
+  })
+
+  test('E11 · recusada e o mesmo pedido de novo: o mesmo uuid', () => {
+    const recusada = marcarRecusada(prepararTentativa(base(), assinar(base())))
+    expect(recusada.tentativa?.recusada).toBe(true)
+    expect(prepararTentativa(recusada, assinar(recusada)).uuidLocal).toBe('uuid-1')
+  })
+
+  test.each(mudancas)('E11 · mudou %s depois de recusa de regra: uuid novo, e a nova tentativa começa não recusada', (_nome, nova) => {
+    const recusada = marcarRecusada(prepararTentativa(base(), assinar(base())))
+    const segunda = prepararTentativa(recusada, nova())
     expect(segunda.uuidLocal).not.toBe('uuid-1')
     expect(segunda.uuidLocal).toMatch(/^[0-9a-f-]{36}$/)
-    expect(segunda.tentativa).toBe(novaAssinatura())
-    // e repetir esse segundo pedido mantém o segundo uuid
-    expect(prepararTentativa(segunda, novaAssinatura()).uuidLocal).toBe(segunda.uuidLocal)
+    expect(segunda.tentativa).toEqual({ assinatura: nova(), recusada: false })
+    // se essa também falhar de forma incerta e a pessoa mudar de novo, o segundo uuid fica
+    expect(prepararTentativa(segunda, assinar(base(), itens, 'outra mudança')).uuidLocal).toBe(segunda.uuidLocal)
+  })
+
+  test('E11 · marcarRecusada sem tentativa anterior não inventa nada', () => {
+    expect(marcarRecusada(base()).tentativa).toBeUndefined()
   })
 })

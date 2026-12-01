@@ -20,6 +20,8 @@ export interface NotaRejeitada {
   serie: number
   numero: number
   situacao: string
+  /** Sem chave a nota nunca chegou à SEFAZ (ou o serviço caiu antes de gravar): não há o que consultar. */
+  chave: string | null
   vendaSituacao: string
   cstat: string | null
   xmotivo: string | null
@@ -34,6 +36,7 @@ interface Linha {
   serie: number
   numero: number
   situacao: string
+  chave: string | null
   cstat: string | null
   xmotivo: string | null
   atualizado_em: string
@@ -48,7 +51,7 @@ export async function carregarNota(nfceId: string): Promise<NotaRejeitada> {
   const { data, error } = await supabase
     .from('nfce')
     .select(
-      'id, venda_id, serie, numero, situacao, cstat, xmotivo, atualizado_em, loja:lojas!nfce_loja_id_fkey(uf), venda:vendas!nfce_venda_id_fkey(situacao, itens:venda_itens(codigo, descricao, quantidade, cancelado, criado_em, produto:produtos(ncm, cest, cfop, csosn)))',
+      'id, venda_id, serie, numero, situacao, chave, cstat, xmotivo, atualizado_em, loja:lojas!nfce_loja_id_fkey(uf), venda:vendas!nfce_venda_id_fkey(situacao, itens:venda_itens(codigo, descricao, quantidade, cancelado, criado_em, produto:produtos(ncm, cest, cfop, csosn)))',
     )
     .eq('id', nfceId)
     .maybeSingle()
@@ -74,6 +77,7 @@ export async function carregarNota(nfceId: string): Promise<NotaRejeitada> {
     serie: n.serie,
     numero: n.numero,
     situacao: n.situacao,
+    chave: n.chave,
     vendaSituacao: n.venda?.situacao ?? '',
     cstat: n.cstat,
     xmotivo: n.xmotivo,
@@ -95,16 +99,36 @@ export interface RespostaEmissao {
   codigo?: string
 }
 
-/** Emite de novo (mesmo número, P15). Devolve o status HTTP e o corpo, sem lançar em 4xx/5xx. */
-export async function emitirDeNovo(nfceId: string): Promise<RespostaEmissao> {
-  const { data, error } = await supabase.functions.invoke('fiscal-emitir', { body: { nfce_id: nfceId } })
-  if (!error) return { status: 200, ...(data as object) }
+/** Chama uma função fiscal e devolve o status HTTP e o corpo, sem lançar em 4xx/5xx. */
+async function invocar<T extends { status: number }>(funcao: string, corpo: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(funcao, { body: corpo })
+  if (!error) return { status: 200, ...(data as object) } as T
   const ctx = (error as { context?: unknown }).context
   if (ctx instanceof Response) {
-    const j = (await ctx.json().catch(() => ({}))) as Omit<RespostaEmissao, 'status'>
-    return { status: ctx.status, ...j }
+    const j = (await ctx.json().catch(() => ({}))) as object
+    return { status: ctx.status, ...j } as T
   }
-  return { status: 0, erro: 'Serviço fiscal indisponível' }
+  return { status: 0, erro: 'Serviço fiscal indisponível' } as unknown as T
+}
+
+/** Emite de novo (mesmo número, P15). */
+export function emitirDeNovo(nfceId: string): Promise<RespostaEmissao> {
+  return invocar<RespostaEmissao>('fiscal-emitir', { nfce_id: nfceId })
+}
+
+export interface RespostaConsulta {
+  status: number
+  situacao?: 'autorizada' | 'cancelada' | 'denegada' | 'nao_encontrada' | 'outra' | 'sem_resposta'
+  cstat?: string | null
+  motivo?: string | null
+  protocolo?: string | null
+  erro?: string
+  erros?: string[]
+}
+
+/** Pergunta à SEFAZ pela chave (fiscal-consultar): nota sem resposta pode ter sido autorizada. */
+export function consultarNaSefaz(nfceId: string): Promise<RespostaConsulta> {
+  return invocar<RespostaConsulta>('fiscal-consultar', { nfce_id: nfceId })
 }
 
 export const ACAO_ABANDONAR = 'venda.cancelar_finalizada'

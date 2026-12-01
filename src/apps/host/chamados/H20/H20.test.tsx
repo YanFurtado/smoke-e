@@ -231,6 +231,30 @@ describe('RT-05 · H20 Concluídos', () => {
     expect(await screen.findByText('Não há chamados concluídos em data futura')).toBeInTheDocument()
   })
 
+  it('RT-05 · resposta atrasada de um período anterior não sobrescreve a do período atual', async () => {
+    await abrirConcluidos()
+    const c = (id: string) => ({ ...concluidosExemplo()[0], id, titulo: `Chamado ${id}` })
+    const adiados: Record<string, (l: ReturnType<typeof c>[]) => void> = {}
+    fonte.concluidos = (de) =>
+      new Promise((resolver) => {
+        adiados[de] = resolver
+      })
+    // 1) muda para o dia 25 (demora) e 2) logo depois para o dia 27 (responde primeiro)
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2026-11-25' } })
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2026-11-27' } })
+    await waitFor(() => expect(adiados['2026-11-27']).toBeDefined())
+    adiados['2026-11-27']([c('novo1'), c('novo2')])
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Concluídos\s*2/ })).toBeInTheDocument())
+    // a resposta do dia 25 chega depois, com 4 chamados: tem que ser ignorada
+    adiados['2026-11-25']([c('velho1'), c('velho2'), c('velho3'), c('velho4')])
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByRole('tab', { name: /Concluídos\s*2/ })).toBeInTheDocument()
+    const t = screen.getByRole('grid', { name: 'Chamados concluídos' })
+    expect(within(t).getByText('Chamado novo1')).toBeInTheDocument()
+    expect(within(t).queryByText('Chamado velho1')).toBeNull()
+    expect(screen.getByLabelText('De')).toHaveValue('2026-11-27')
+  })
+
   it('RT-05 · Relatório abre a pré-visualização com Imprimir', async () => {
     await abrirConcluidos()
     fireEvent.click(screen.getByRole('button', { name: 'Relatório' }))

@@ -15,6 +15,8 @@ export function respostaJson(corpo: unknown, origem = '*') {
 export async function simularEstoque(page: Page) {
   await page.routeWebSocket(/realtime/, () => {})
   await simularRpc(page, 'registrar_acesso', null)
+  // Reservado em venda aberta (tabela reservas, lida pelo H07 saindo da Frente): nenhum nos exemplos.
+  await page.route(/\/rest\/v1\/reservas\?/, (r) => r.fulfill(respostaJson([])))
   await simularRpc(page, 'estoque_contagens', (c) => [CONTAGENS_EXEMPLO[(c as { p_local: 'frente' | 'fundo' }).p_local]])
   return await simularRpc(page, 'estoque_lista', (c) => {
     const { p_local, p_filtro, p_busca } = c as { p_local: string; p_filtro?: string; p_busca?: string }

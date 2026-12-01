@@ -1,13 +1,14 @@
 import { configure, act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderApp, renderComRoteador } from '@testes/unit/utilitarios/render'
 import { CHAVES } from './armazenamento'
 import { CHAVE_ATRIBUICAO } from '../vitrine/E15'
-import { destinoDoHashAntigo, lerHashAntigo, normalizarSlug, siglaDoCaminho, slugDe } from './caminhos'
+import { caminhoLoja, destinoDoHashAntigo, lerHashAntigo, normalizarSlug, siglaDoCaminho, slugDe } from './caminhos'
 import { ProvedorLoja, useLoja, type ContextoLoja } from './contexto'
 import { paraLojaPublica, vitrineCategorias, vitrineLojas } from './dados'
 import { situacaoHorario } from './horario'
-import { tipoDaTela } from './moldura'
+import { modoCheckoutDaTela, tipoDaTela } from './moldura'
+import { voltarDoCheckout } from './TopoCheckout'
 
 // renderApp carrega as telas sob demanda (lazy); com a suíte inteira rodando, 1 s de espera não basta
 configure({ asyncUtilTimeout: 5000 })
@@ -295,5 +296,64 @@ describe('moldura da loja: aviso de cookies', () => {
     })
     expect(await screen.findByRole('region', { name: 'Aviso de cookies' })).toBeInTheDocument()
     expect(localStorage.getItem(CHAVES.cookies)).toBeNull()
+  })
+})
+
+describe('moldura da loja: modo checkout (E09 a E12)', () => {
+  /** matchMedia que nunca casa min-width: tamanho de celular. */
+  function simularCelular() {
+    vi.stubGlobal('matchMedia', (consulta: string) => ({
+      matches: false,
+      media: consulta,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  test('moldura-loja · modo checkout por código: E09 a E11 etapas, E12 pedido, o resto não', () => {
+    expect(modoCheckoutDaTela('E09')).toBe('etapas')
+    expect(modoCheckoutDaTela('E10')).toBe('etapas')
+    expect(modoCheckoutDaTela('E11')).toBe('etapas')
+    expect(modoCheckoutDaTela('E12')).toBe('pedido')
+    expect(modoCheckoutDaTela('E08')).toBeNull()
+    expect(modoCheckoutDaTela('E13')).toBeNull()
+    expect(modoCheckoutDaTela(undefined)).toBeNull()
+  })
+
+  test('moldura-loja · o voltar do topo do checkout leva à etapa anterior (ou ao início da loja)', () => {
+    expect(voltarDoCheckout('/loja/pnz/checkout', 'pnz')).toBe('/loja/pnz')
+    expect(voltarDoCheckout('/loja/pnz/checkout/entrega', 'pnz')).toBe('/loja/pnz/checkout')
+    expect(voltarDoCheckout('/loja/pnz/checkout/pagamento', 'pnz')).toBe('/loja/pnz/checkout/entrega')
+    expect(voltarDoCheckout('/loja/pnz/pedido/PNZ-1043', 'pnz')).toBe('/loja/pnz')
+  })
+
+  test('moldura-loja · caminhos do checkout e do pedido', () => {
+    expect(caminhoLoja.checkout('pnz')).toBe('/loja/pnz/checkout')
+    expect(caminhoLoja.checkoutEntrega('lem')).toBe('/loja/lem/checkout/entrega')
+    expect(caminhoLoja.checkoutPagamento('pnz')).toBe('/loja/pnz/checkout/pagamento')
+    expect(caminhoLoja.pedido('pnz', 'PNZ-1043')).toBe('/loja/pnz/pedido/PNZ-1043')
+  })
+
+  test('moldura-loja · no celular, a E09 usa o topo "Finalizar pedido", sem barra de baixo, rodapé nem WhatsApp', async () => {
+    simularCelular()
+    preparar({ sigla: 'pnz' })
+    renderApp('/loja/pnz/checkout')
+    const topo = await screen.findByRole('banner')
+    expect(within(topo).getByText('Finalizar pedido')).toBeInTheDocument()
+    expect(within(topo).getByText('PNZ')).toBeInTheDocument()
+    expect(within(topo).queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Navegação da loja' })).toBeNull()
+    expect(screen.queryByRole('contentinfo')).toBeNull()
+    expect(screen.queryByRole('link', { name: /Falar no WhatsApp/ })).toBeNull()
+  })
+
+  test('moldura-loja · no computador, a E09 mantém o topo, o rodapé e o WhatsApp da loja', async () => {
+    preparar({ sigla: 'pnz' })
+    renderApp('/loja/pnz/checkout')
+    const topo = await screen.findByRole('banner')
+    expect(within(topo).getByRole('searchbox', { name: 'Buscar produtos' })).toBeInTheDocument()
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Falar no WhatsApp/ })).toBeInTheDocument()
   })
 })

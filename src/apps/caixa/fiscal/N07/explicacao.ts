@@ -104,6 +104,38 @@ const GENERICA: Modelo = {
   ],
 }
 
+const MOTIVO_DENEGACAO: Record<string, string> = {
+  '301': 'irregularidade fiscal da loja (o emitente)',
+  '302': 'irregularidade fiscal do cliente identificado na nota (o destinatário)',
+  '303': 'destinatário não habilitado a operar neste estado',
+}
+
+/** Denegação (cStat 110, 301, 302, 303): a SEFAZ negou o uso da nota por problema do emitente ou do destinatário.
+ * Não se corrige no cadastro do produto e emitir de novo não resolve: é caso de suporte e do contador. */
+export function explicarDenegada(cstat: string | null): Explicacao {
+  const motivo = (cstat && MOTIVO_DENEGACAO[cstat]) || 'situação irregular da loja ou do cliente'
+  return {
+    oQueAconteceu: `A SEFAZ negou o uso desta NFC-e por ${motivo}. Isso não se corrige no cadastro do produto, e emitir de novo não resolve.`,
+    oQueCorrigir: ['Avise o suporte e o contador com o número da nota e o código da SEFAZ', 'A venda continua aguardando e o caixa não fecha até o suporte resolver'],
+    suporte: true,
+  }
+}
+
+/** NFC-e 'pendente': a SEFAZ não respondeu (ou o serviço fiscal caiu). Pode ter sido autorizada: não se abandona nem se inutiliza. */
+export function explicarSemResposta(temChave: boolean): Explicacao {
+  return temChave
+    ? {
+        oQueAconteceu: 'A SEFAZ não respondeu a tempo. A nota pode ter sido autorizada mesmo assim, por isso o sistema não deixa abandonar a venda.',
+        oQueCorrigir: ['Toque em Consultar na SEFAZ: se ela já autorizou, a venda é finalizada', 'Se a SEFAZ não conhece a nota, emita de novo: a venda mantém o mesmo número'],
+        tentarDeNovo: true,
+      }
+    : {
+        oQueAconteceu: 'A nota ainda não foi confirmada pela SEFAZ (o serviço fiscal não respondeu ou a transmissão está desligada). Por isso o sistema não deixa abandonar a venda.',
+        oQueCorrigir: ['Emita de novo: a venda mantém o mesmo número', 'Se continuar sem resposta, avise o suporte'],
+        tentarDeNovo: true,
+      }
+}
+
 export function explicar(cstat: string | null, codigoProduto: string | null): Explicacao {
   const m = (cstat && MAPA[cstat]) || GENERICA
   return { ...m, oQueCorrigir: typeof m.oQueCorrigir === 'function' ? m.oQueCorrigir(codigoProduto) : m.oQueCorrigir }
