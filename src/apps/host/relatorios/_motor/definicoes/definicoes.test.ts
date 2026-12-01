@@ -13,8 +13,15 @@ const rpc = vi.hoisted(() => ({
   resumoCaixa: vi.fn(),
   contasPagarLista: vi.fn(),
   caixaGeral: vi.fn(),
+  estoqueLista: vi.fn(),
+  clientesLista: vi.fn(),
+  contasReceberLista: vi.fn(),
 }))
 vi.mock('@/lib/rpc', () => rpc)
+const banco = vi.hoisted(() => ({ creditos: [] as Array<{ id: string; credito_saldo: number }> }))
+vi.mock('@/lib/supabase/cliente', () => ({
+  supabase: { from: () => ({ select: () => ({ gt: async () => ({ data: banco.creditos, error: null }) }) }) },
+}))
 vi.mock('../leituras', async (original) => {
   const real = await original<typeof import('../leituras')>()
   return { ...real, lerRelatorio: (codigo: string, f: unknown, loja: string) => rpc.relatorio(codigo, f, loja) }
@@ -73,7 +80,27 @@ const RESUMO = (id: string, dav: number, extra: Partial<Record<string, unknown>>
   ...extra,
 })
 
+const PRODUTO = (id: string, descricao: string, quantidade: number, minimo: number, extra: Record<string, unknown> = {}) => ({
+  id, codigo_formatado: id.padStart(6, '0'), descricao, categoria: 'Sedas', custo: 1.5, preco_venda: 3, quantidade, minimo, ativo: true,
+  situacao: quantidade <= minimo && minimo > 0 ? 'repor' : 'normal', ...extra,
+})
+
 beforeEach(() => {
+  banco.creditos = [{ id: 'cli-2', credito_saldo: 25.5 }]
+  rpc.estoqueLista.mockImplementation(async ({ p_local, p_filtro }: { p_local: string; p_filtro: string }) => {
+    const frente = [PRODUTO('10', 'Seda Zomo Rosa', 2, 6), PRODUTO('11', NOME_LONGO, 1, 4), PRODUTO('12', 'Isqueiro Clipper', 9, 3), PRODUTO('13', 'Piteira', 0, 2)]
+    const fundo = [PRODUTO('10', 'Seda Zomo Rosa', 40, 0), PRODUTO('11', NOME_LONGO, 1, 0), PRODUTO('12', 'Isqueiro Clipper', 5, 0), PRODUTO('13', 'Piteira', 0, 0)]
+    const lista = p_local === 'frente' ? frente : fundo
+    return p_filtro === 'repor' ? lista.filter((p) => p.situacao === 'repor') : lista
+  })
+  rpc.clientesLista.mockResolvedValue([
+    { id: 'cli-1', nome: 'Mariana Albuquerque', telefone: '87999990000', cidade: 'Petrolina', uf: 'PE', compras: 12, total_gasto: 980.4, ultima_compra: '2026-11-20T15:00:00Z', bloqueado: false, etiquetas: [] },
+    { id: 'cli-2', nome: 'Tabacaria do Porto Ltda', telefone: null, cidade: null, uf: null, compras: 3, total_gasto: 1500, ultima_compra: null, bloqueado: true, etiquetas: [] },
+  ])
+  rpc.contasReceberLista.mockResolvedValue([
+    { cliente_id: 'cli-2', nome: 'Tabacaria do Porto Ltda', telefone: null, limite: 2000, em_aberto: 480.1, vencido: 100, proximo_vencimento: '2026-12-01', uso_limite_pct: 24.01, situacao: 'em_atraso' },
+    { cliente_id: 'cli-3', nome: 'João Victor Sampaio', telefone: null, limite: 500, em_aberto: 79.9, vencido: 0, proximo_vencimento: '2026-12-10', uso_limite_pct: 15.98, situacao: 'em_dia' },
+  ])
   rpc.relatorio.mockImplementation(async (codigo: string) => ({ linhas: RESPOSTAS[codigo] ?? [], por_forma: [{ forma: 'PIX', valor: 10.1 }] }))
   rpc.caixasDoDia.mockImplementation(async ({ p_data }: { p_data: string }) =>
     p_data === '2026-11-02'
@@ -114,9 +141,7 @@ describe('RL-02 · relatórios da especificação', () => {
       'Estoque mínimo e reposição', 'Produtos com alteração no preço', 'Histórico de custo', 'Entrada e saída manual de estoque',
       'Transferências de estoque', 'Listagem de clientes', 'Contas a receber', 'Contas a pagar', 'DRE', 'Balancete', 'Caixa geral', 'Fluxo de caixa',
     ])
-    expect(CATALOGO.filter((r) => !prontoParaAbrir(r)).map((r) => r.definicao.id)).toEqual([
-      'listagem-produtos', 'estoque-minimo', 'listagem-clientes', 'contas-receber', 'dre', 'balancete',
-    ])
+    expect(CATALOGO.filter((r) => !prontoParaAbrir(r)).map((r) => r.definicao.id)).toEqual(['dre', 'balancete'])
   })
 
   test('RL-02 · permissão por relatório: sem financeiro.caixa_geral, caixa geral e fluxo somem', () => {
@@ -234,5 +259,55 @@ describe('RL-02 · relatórios da especificação', () => {
       const paginas = paginar(m, medidorPdf)
       expect(foraDaFolha(paginas, medidorPdf), r.definicao.id).toEqual([])
     }
+  })
+
+  test('RL-02 · Listagem de produtos: estoque da Frente e do Fundo (sem Matriz, D1) e margem', async () => {
+    const m = await modelo('listagem-produtos')
+    const linhas = m.secoes[0].linhas.filter((l) => l.tipo === 'dados') as LinhaTabela[]
+    expect(linhas.map((l) => [l.celulas[1].texto, l.celulas[5].texto, l.celulas[6].texto])).toEqual([
+      ['Seda Zomo Rosa', '2', '40'],
+      [NOME_LONGO, '1', '1'],
+      ['Isqueiro Clipper', '9', '5'],
+      ['Piteira', '0', '0'],
+    ])
+    expect(linhas[0].celulas[4].texto).toBe('50,0%')
+    expect(m.secoes[0].linhas.at(-1)).toMatchObject({ rotulo: 'Estoque a custo (frente + fundo)', valores: [{ texto: '87,00' }] })
+    expect(rpc.estoqueLista).toHaveBeenCalledWith({ p_loja_id: 'loja-pnz', p_local: 'fundo', p_filtro: 'todos' })
+  })
+
+  test('RL-02 · Estoque mínimo: só a frente no mínimo ou abaixo, dizendo se transfere do fundo ou se compra', async () => {
+    const m = await modelo('estoque-minimo')
+    const linhas = m.secoes[0].linhas.filter((l) => l.tipo === 'dados') as LinhaTabela[]
+    expect(linhas.map((l) => [l.celulas[1].texto, l.celulas[4].texto, l.celulas[6].texto])).toEqual([
+      ['Seda Zomo Rosa', '4', 'Transferir 4 do fundo'],
+      [NOME_LONGO, '3', 'Transferir 1 do fundo e comprar 2'],
+      ['Piteira', '2', 'Comprar 2'],
+    ])
+    expect(m.secoes[0].linhas.at(-1)).toMatchObject({ valores: [{ texto: '2' }, { texto: '2' }] })
+  })
+
+  test('RL-02 · Listagem de clientes: do CRM, com o crédito do cliente', async () => {
+    const m = await modelo('listagem-clientes')
+    const linhas = m.secoes[0].linhas.filter((l) => l.tipo === 'dados') as LinhaTabela[]
+    expect(linhas.map((l) => [l.celulas[0].texto, l.celulas[2].texto, l.celulas[6].texto, l.celulas[7].texto])).toEqual([
+      ['Mariana Albuquerque', 'Petrolina-PE', '', 'Ativo'],
+      ['Tabacaria do Porto Ltda', '', '25,50', 'Bloqueado'],
+    ])
+    expect(total(m.secoes[0].linhas).celulas[6].texto).toBe('25,50')
+    expect(rpc.clientesLista).toHaveBeenCalledWith({ p_filtro: 'todos', p_limite: 500, p_offset: 0 })
+  })
+
+  test('RL-02 · Contas a receber: em aberto e vencido somados, uso do limite', async () => {
+    const m = await modelo('contas-receber')
+    const t = total(m.secoes[0].linhas)
+    expect([t.celulas[2].texto, t.celulas[3].texto]).toEqual(['560,00', '100,00'])
+    const [a] = m.secoes[0].linhas as LinhaTabela[]
+    expect([a.celulas[5].texto, a.celulas[6].texto]).toEqual(['24,0%', 'Em atraso'])
+  })
+
+  test('RL-02 · relatório de posição (sem período) mostra "Situação atual" no cabeçalho', async () => {
+    const m = await modelo('estoque-minimo')
+    const textos = paginar(m, medidorPdf)[0].elementos.flatMap((e) => (e.tipo === 'texto' ? e.linhas : []))
+    expect(textos).toContain('Situação atual')
   })
 })

@@ -25,6 +25,16 @@ import {
   sangriasSuprimentos,
   transferencias,
 } from './definicoes/estoque-e-vendas'
+import {
+  carregarContasReceber,
+  carregarEstoqueMinimo,
+  carregarListagemClientes,
+  carregarListagemProdutos,
+  contasReceber,
+  estoqueMinimo,
+  listagemClientes,
+  listagemProdutos,
+} from './definicoes/cadastros'
 import { carregarVendasPorPeriodo, vendasPorPeriodo } from './definicoes/vendas-por-periodo'
 import type { DadosRelatorio, DefinicaoRelatorio, FiltrosRelatorio } from './tipos'
 
@@ -50,16 +60,16 @@ export const CATALOGO: readonly RelatorioDoCatalogo[] = [
   { definicao: produtosVendidos, carregar: carregarProdutosVendidos },
   { definicao: fechamento, carregar: carregarFechamento },
   { definicao: sangriasSuprimentos, carregar: carregarSangriasSuprimentos },
-  // relatorio('listagem_produtos' | 'estoque_minimo') ainda devolve nao_implementado
-  emPreparacao('listagem-produtos', 'Listagem de produtos', 'Produtos e estoque', 'estoque.ver'),
-  emPreparacao('estoque-minimo', 'Estoque mínimo e reposição', 'Produtos e estoque', 'estoque.ver'),
+  { definicao: listagemProdutos, carregar: carregarListagemProdutos },
+  { definicao: estoqueMinimo, carregar: carregarEstoqueMinimo },
   { definicao: precosAlterados, carregar: carregarPrecosAlterados },
   { definicao: historicoCusto, carregar: carregarHistoricoCusto },
   { definicao: entradaSaidaEstoque, carregar: carregarEntradaSaidaEstoque },
   { definicao: transferencias, carregar: carregarTransferencias },
-  emPreparacao('listagem-clientes', 'Listagem de clientes', 'Clientes', 'clientes.ver'),
-  emPreparacao('contas-receber', 'Contas a receber', 'Clientes', 'financeiro.receber_ver'),
+  { definicao: listagemClientes, carregar: carregarListagemClientes },
+  { definicao: contasReceber, carregar: carregarContasReceber },
   { definicao: contasPagar, carregar: carregarContasPagar },
+  // relatorio('dre' | 'balancete') ainda devolve nao_implementado
   emPreparacao('dre', 'DRE', 'Financeiro', 'financeiro.caixa_geral'),
   emPreparacao('balancete', 'Balancete', 'Financeiro', 'financeiro.caixa_geral'),
   { definicao: caixaGeral, carregar: carregarCaixaGeral },
