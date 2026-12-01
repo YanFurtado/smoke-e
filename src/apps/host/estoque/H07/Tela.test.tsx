@@ -9,6 +9,7 @@ import Tela from './Tela'
 
 vi.mock('./dados', async (orig) => ({ ...(await orig<typeof import('./dados')>()), listarParaTransferir: vi.fn(), transferir: vi.fn() }))
 vi.mock('@/lib/rpc', async (orig) => ({ ...(await orig<typeof import('@/lib/rpc')>()), autorizadores: vi.fn(), autorizar: vi.fn() }))
+vi.mock('./stub-rpc', () => ({ RPC_ACEITA_UUID_LOCAL: true }))
 vi.mock('@/app/roteador', () => ({ listarTelas: () => [{ codigo: 'H06', app: 'host', caminho: 'estoque' }] }))
 
 const m = vi.mocked(dados)
@@ -184,6 +185,43 @@ describe('H07 · Transferir', () => {
     expect(m.transferir).toHaveBeenCalledTimes(2)
     expect(m.transferir.mock.calls[1][4]).toBe('Reposição da gôndola')
     expect(m.transferir.mock.calls[1][6]).toBe(m.transferir.mock.calls[0][6])
+  })
+
+  test('ES-04 · reenvio com o mesmo uuid e outra observação: avisa que pode valer a do envio anterior', async () => {
+    m.transferir.mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    await screen.findByText('Seda Zomo King Size Brown')
+    acrescentar('Seda Zomo King Size Rosa')
+    fireEvent.change(screen.getByLabelText('Observação'), { target: { value: 'Reposição da gôndola' } })
+    await transferirLista()
+    await screen.findByText('Sem conexão com o servidor')
+    fireEvent.change(screen.getByLabelText('Observação'), { target: { value: 'Reposição do sábado' } })
+    await transferirLista()
+    await screen.findByText(/Transferido: 1 produto/)
+    const aviso = screen.getByText('A observação pode ser a do envio anterior')
+    expect(aviso.parentElement).toHaveTextContent('com a observação "Reposição da gôndola"')
+    expect(aviso.parentElement).toHaveTextContent('Se aquele envio chegou ao banco, vale a observação dele')
+    // o uuid é o mesmo e a observação mandada agora é a nova (quem decide é o banco)
+    expect(m.transferir.mock.calls[1][4]).toBe('Reposição do sábado')
+    expect(m.transferir.mock.calls[1][6]).toBe(m.transferir.mock.calls[0][6])
+  })
+
+  test('ES-04 · reenvio com a mesma observação, ou primeiro envio, não avisa nada', async () => {
+    m.transferir.mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    await screen.findByText('Seda Zomo King Size Brown')
+    acrescentar('Seda Zomo King Size Rosa')
+    fireEvent.change(screen.getByLabelText('Observação'), { target: { value: ' Reposição ' } })
+    await transferirLista()
+    await screen.findByText('Sem conexão com o servidor')
+    fireEvent.change(screen.getByLabelText('Observação'), { target: { value: 'Reposição' } })
+    await transferirLista()
+    await screen.findByText(/Transferido: 1 produto/)
+    expect(screen.queryByText('A observação pode ser a do envio anterior')).toBeNull()
+    acrescentar('OCB King Size Slim Ultimate')
+    await transferirLista()
+    await waitFor(() => expect(m.transferir).toHaveBeenCalledTimes(3))
+    expect(screen.queryByText('A observação pode ser a do envio anterior')).toBeNull()
   })
 
   test('ES-04 · lista alterada ou nova depois de transferir usa uuid novo', async () => {
