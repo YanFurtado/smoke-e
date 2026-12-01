@@ -1,5 +1,6 @@
 ---
 name: pdv-relatorios
+model: sonnet
 description: Relatórios do PDV Smoke House: pré-visualização A4 paginada, PDF, Excel e todos os relatórios da especificação, com filtros de período e operador.
 ---
 
