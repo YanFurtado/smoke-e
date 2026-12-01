@@ -3,7 +3,7 @@
 // (simular_baixa e dar_baixa, BD-06). Aqui só se lê o que a tela digitou, se escolhe rótulo e se confere a soma das formas.
 import type { ParcelaSimulada, Retorno, SimulacaoBaixa } from '@/lib/rpc'
 import type { TomSituacao } from '@/ui'
-import { lerValor, num } from '../H14/regras'
+import { lerValor, num, type Parcela } from '../H14/regras'
 
 export { lerValor, num }
 
@@ -127,3 +127,37 @@ export function conferirFormas(linhas: LinhaForma[], pago: number | null): Confe
 /** p_pagamentos do dar_baixa. */
 export const pagamentosDaBaixa = (linhas: LinhaForma[], pago: number): { forma_id: string; valor: number }[] =>
   pago === 0 ? [] : linhas.map((l) => ({ forma_id: l.formaId, valor: lerValor(l.texto) ?? 0 }))
+
+// ── Baixa em dobro: chave de idempotência e resultado incerto ───────────────────────────────
+
+/** Chave nova por baixa aberta (uuid). // promover: igual à da H07. */
+export function novoUuid(): string {
+  const c = globalThis.crypto
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0
+    return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16)
+  })
+}
+
+/**
+ * A baixa pode ter sido gravada mesmo com erro? Sim quando a resposta não chegou (sem_conexao, erro_servidor ou erro que
+ * não é do contrato). Recusa de regra (saldo, senha, soma das formas...) garante que nada foi gravado.
+ */
+export function resultadoIncerto(e: unknown): boolean {
+  // Sem importar ErroRpc em tempo de execução: este arquivo também roda no e2e (Node), onde o cliente do Supabase não existe.
+  const codigo = e instanceof Error ? (e as { codigo?: unknown }).codigo : undefined
+  if (typeof codigo !== 'string') return true // não é erro do contrato: nada garante que a baixa não foi gravada
+  return codigo === 'sem_conexao' || codigo === 'erro_servidor'
+}
+
+/**
+ * Comparando as parcelas de antes do erro com as de agora: alguma sumiu (quitada) ou mudou o que já foi pago?
+ * Então a baixa foi gravada, mesmo sem a resposta.
+ */
+export function baixaApareceu(antes: Parcela[], depois: Parcela[]): boolean {
+  return antes.some((a) => {
+    const d = depois.find((x) => x.titulo_id === a.titulo_id)
+    return !d || d.situacao !== 'aberto' || centavos(d.pago) !== centavos(a.pago)
+  })
+}

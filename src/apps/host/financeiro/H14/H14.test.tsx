@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const rpc = vi.hoisted(() => ({
@@ -13,13 +13,13 @@ const rpc = vi.hoisted(() => ({
 vi.mock('@/lib/rpc', async (original) => ({ ...(await original<typeof import('@/lib/rpc')>()), ...rpc }))
 
 import { ErroRpc } from '@/lib/rpc'
-import { definirSessaoTeste, LOJA_PNZ } from '@/lib/sessao/testes'
+import { definirSessaoTeste, LOJA_LEM, LOJA_PNZ } from '@/lib/sessao/testes'
 import { renderTela } from '@testes/unit/utilitarios/render'
 import { AUTORIZADORES_EXEMPLO, CLIENTE_ID, EXTRATO_EXEMPLO, RECIBOS_EXEMPLO, respostaParcelas, respostaSimulacao } from './exemplo'
-import { comprasPorMes, dataHora, documentoFormatado, lerValor, mensagemCobranca, resumoPrazo, situacaoParcela, situacaoRecibo, telefoneWhatsapp } from './regras'
+import { comprasPorMes, dataHora, documentoFormatado, lerValor, lojaDaParcela, lojasDasParcelas, mensagemCobranca, resumoPrazo, situacaoParcela, situacaoRecibo, telefoneWhatsapp } from './regras'
 import type { ExtratoCliente } from '@/lib/rpc'
 import { reais } from '@/ui'
-import { deixarRecado, pegarRecado } from './recado'
+import { deixarRecado, limparRecado, pegarRecado } from './recado'
 import rota from './rota'
 
 const URL_FICHA = `/host/financeiro/receber/${CLIENTE_ID}`
@@ -28,7 +28,7 @@ const baixa = { path: '/host/financeiro/receber/:clienteId/baixa', element: <h1>
 const abrir = (urls: string[] = [URL_FICHA]) => renderTela(rota, { url: urls, caminho: '/host/financeiro/receber/:clienteId', rotas: [lista, baixa] })
 
 beforeEach(() => {
-  pegarRecado()
+  limparRecado()
   definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ })
   rpc.extratoCliente.mockResolvedValue(EXTRATO_EXEMPLO)
   rpc.parcelasCliente.mockImplementation(async (a: unknown) => respostaParcelas(a))
@@ -136,12 +136,31 @@ describe('FI-01 · H14 Ficha do cliente a prazo', () => {
     expect(screen.queryByRole('heading', { name: 'Dar baixa aberta' })).toBeNull()
   })
 
+  test('FI-02 · recado de outro cliente não aparece nesta ficha (e some, não fica esperando)', async () => {
+    deixarRecado('00000000-0000-4000-8000-0000000009ff', { tom: 'positivo', titulo: 'Baixa feita. Recibo 0150' })
+    abrir()
+    await esperarFicha()
+    expect(screen.queryByText('Baixa feita. Recibo 0150')).toBeNull()
+    expect(pegarRecado('00000000-0000-4000-8000-0000000009ff')).toBeNull()
+  })
+
+  test('FI-02 · recado velho (mais de dois minutos) não aparece', () => {
+    const agora = Date.now()
+    deixarRecado(CLIENTE_ID, { tom: 'positivo', titulo: 'Baixa feita. Recibo 0150' })
+    const relogio = vi.spyOn(Date, 'now').mockReturnValue(agora + 3 * 60 * 1000)
+    try {
+      expect(pegarRecado(CLIENTE_ID)).toBeNull()
+    } finally {
+      relogio.mockRestore()
+    }
+  })
+
   test('FI-02 · voltando da baixa, a ficha mostra o recado do recibo uma vez só', async () => {
-    deixarRecado({ tom: 'positivo', titulo: 'Baixa feita. Recibo 0144', texto: 'R$ 300,00 recebidos de Rafael Coelho Nunes' })
+    deixarRecado(CLIENTE_ID, { tom: 'positivo', titulo: 'Baixa feita. Recibo 0144', texto: 'R$ 300,00 recebidos de Rafael Coelho Nunes' })
     abrir()
     await esperarFicha()
     expect(screen.getByText('Baixa feita. Recibo 0144')).toBeInTheDocument()
-    expect(pegarRecado()).toBeNull()
+    expect(pegarRecado(CLIENTE_ID)).toBeNull()
   })
 
   test('FI-01 · cartão da parcela no celular mostra o tipo da venda (NFC-e ou DAV), não DAV fixo', async () => {
@@ -157,6 +176,47 @@ describe('FI-01 · H14 Ficha do cliente a prazo', () => {
     } finally {
       window.matchMedia = antes
     }
+  })
+
+  test('FI-02 · parcela de outra loja não marca e a ficha avisa (loja_id da parcela)', async () => {
+    definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
+    rpc.parcelasCliente.mockImplementation(async (a: unknown) =>
+      respostaParcelas(a).map((p) => ({ ...p, loja_id: p.venda_numero === 4517 ? LOJA_LEM.id : LOJA_PNZ.id })),
+    )
+    abrir()
+    await esperarFicha()
+    expect(screen.getByText('Uma parcela é da loja LEM')).toBeInTheDocument()
+    const daOutra = screen.getByRole('checkbox', { name: 'Marcar parcela 3 de 3 da venda 004517' })
+    expect(daOutra).toBeDisabled()
+    expect(daOutra).toHaveAttribute('title', 'Parcela da outra loja: troque de loja para dar baixa nela')
+    const daLoja = screen.getByRole('checkbox', { name: 'Marcar parcela 2 de 3 da venda 004702' })
+    expect(daLoja).toBeEnabled()
+    fireEvent.click(daLoja)
+    await waitFor(() => expect(screen.getByTestId('total-marcadas')).toHaveTextContent('R$ 205,20'))
+    // a baixa leva só a da loja atual
+    fireEvent.click(screen.getByRole('button', { name: /Dar baixa/ }))
+    await screen.findByRole('heading', { name: 'Dar baixa aberta' })
+  })
+
+  test('FI-02 · loja da compra no extrato vale quando parcelas_cliente ainda não traz loja_id', async () => {
+    definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
+    rpc.extratoCliente.mockResolvedValue({ ...EXTRATO_EXEMPLO, compras: EXTRATO_EXEMPLO.compras.map((c) => ({ ...c, loja_id: c.numero === 4988 ? LOJA_LEM.id : LOJA_PNZ.id })) })
+    abrir()
+    await esperarFicha()
+    expect(screen.getByText('Uma parcela é da loja LEM')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Marcar parcela 1 de 1 da venda 004988' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Marcar parcela 3 de 3 da venda 004517' })).toBeEnabled()
+  })
+
+  test('FI-02 · quem vê as duas lojas e as parcelas vêm sem loja: aviso de uma loja só; quem vê uma loja não leva aviso', async () => {
+    abrir()
+    await esperarFicha()
+    expect(screen.queryByText('Esta ficha mostra parcelas das duas lojas')).toBeNull()
+    cleanup()
+    definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
+    abrir()
+    await esperarFicha()
+    expect(screen.getByText('Esta ficha mostra parcelas das duas lojas')).toBeInTheDocument()
   })
 
   test('FI-01 · filtros Em aberto, Vencidas, Quitadas e Todas com a contagem do banco', async () => {
@@ -294,6 +354,26 @@ describe('FI-01 · regras de apresentação da H14', () => {
     expect(resumoPrazo({ ...EXTRATO_EXEMPLO, cliente: { ...EXTRATO_EXEMPLO.cliente, bloqueado: true } }).disponivel).toBe(0)
     expect(resumoPrazo({ ...EXTRATO_EXEMPLO, cliente: { ...EXTRATO_EXEMPLO.cliente, limite: 0 } }).disponivel).toBe(0)
     expect(resumoPrazo({ ...EXTRATO_EXEMPLO, compras: [] }).disponivel).toBe(1000)
+  })
+
+  test('FI-02 · loja da parcela: loja_id da parcela primeiro, depois a da compra no extrato, senão desconhecida', () => {
+    const [p] = respostaParcelas({ p_filtro: 'vencidas' })
+    expect(lojaDaParcela(p)).toBeNull()
+    expect(lojaDaParcela({ ...p, loja_id: 'loja-a' } as typeof p)).toBe('loja-a')
+    const extrato = { ...EXTRATO_EXEMPLO, compras: EXTRATO_EXEMPLO.compras.map((c) => ({ ...c, loja_id: 'loja-b' })) } as unknown as typeof EXTRATO_EXEMPLO
+    expect(lojaDaParcela(p, extrato)).toBe('loja-b')
+    expect(lojaDaParcela({ ...p, loja_id: 'loja-a' } as typeof p, extrato)).toBe('loja-a')
+  })
+
+  test('FI-02 · lojasDasParcelas separa as de outra loja e marca quando falta a loja', () => {
+    const abertas = respostaParcelas({ p_filtro: 'aberto' })
+    const mistas = abertas.map((p, i) => ({ ...p, loja_id: i % 2 === 0 ? 'pnz' : 'lem' }) as typeof p)
+    const r = lojasDasParcelas(mistas, null, 'pnz')
+    expect([...r.deOutraLoja]).toEqual(mistas.filter((_, i) => i % 2 === 1).map((p) => p.titulo_id))
+    expect(r.outrasLojas).toEqual(['lem'])
+    expect(r.desconhecida).toBe(false)
+    expect(lojasDasParcelas(abertas, null, 'pnz')).toMatchObject({ outrasLojas: [], desconhecida: true })
+    expect(lojasDasParcelas(abertas, null, 'pnz').deOutraLoja.size).toBe(0)
   })
 
   test('FI-01 · cobrança: vencidas com o total de hoje do banco; sem vencida, lembrete do próximo vencimento', () => {

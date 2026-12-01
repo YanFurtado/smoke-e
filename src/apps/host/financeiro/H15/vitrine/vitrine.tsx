@@ -6,7 +6,7 @@
 import '@/ui/estilos.css'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider, useParams } from 'react-router-dom'
 import type { RotaTela } from '@/app/tipos'
 import { MolduraHost } from '@/apps/host/_moldura/moldura'
 import { MENU } from '@/apps/host/_moldura/menu'
@@ -24,11 +24,12 @@ function Exemplo({ titulo }: { titulo: string }) {
 
 // A ficha (H14) como marcador: mostra o recado que a baixa deixou (o aviso de recibo).
 function FichaMarcador() {
+  const { clienteId = '' } = useParams()
   const [recado, setRecado] = React.useState<{ titulo: string } | null>(null)
   React.useEffect(() => {
-    const r = pegarRecado()
+    const r = pegarRecado(clienteId)
     if (r) setRecado(r)
-  }, [])
+  }, [clienteId])
   return (
     <>
       <Exemplo titulo="Ficha do cliente (marcador da H14)" />

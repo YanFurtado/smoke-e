@@ -59,6 +59,44 @@ export function resumoPrazo(extrato: ExtratoCliente): ResumoPrazo {
 /** Só parcela em aberto de compra não cancelada entra na baixa. */
 export const podeMarcar = (p: Parcela) => p.situacao === 'aberto' && !p.venda_cancelada
 
+type ComLoja = { loja_id?: string | null }
+
+/**
+ * Loja da parcela. parcelas_cliente deve passar a devolver loja_id (pedido ao pdv-banco); até lá vale o loja_id da compra
+ * no extrato, se vier. null = não dá para saber.
+ */
+export function lojaDaParcela(p: Parcela, extrato?: ExtratoCliente | null): string | null {
+  const direta = (p as Parcela & ComLoja).loja_id
+  if (direta) return direta
+  const compra = extrato?.compras?.find((c) => c.venda_id === p.venda_id) as (Compra & ComLoja) | undefined
+  return compra?.loja_id ?? null
+}
+
+export interface LojasDasParcelas {
+  /** Parcelas em aberto de outra loja que não a da sessão: a baixa não pega. */
+  deOutraLoja: ReadonlySet<string>
+  /** As outras lojas (ids) onde há parcelas em aberto. */
+  outrasLojas: string[]
+  /** Há parcela em aberto sem loja conhecida: o banco só recusa a mistura na hora da baixa. */
+  desconhecida: boolean
+}
+
+export function lojasDasParcelas(parcelas: Parcela[], extrato: ExtratoCliente | null | undefined, lojaId: string | null | undefined): LojasDasParcelas {
+  const deOutraLoja = new Set<string>()
+  const outras = new Set<string>()
+  let desconhecida = false
+  for (const p of parcelas) {
+    if (p.situacao !== 'aberto') continue
+    const loja = lojaDaParcela(p, extrato)
+    if (!loja) desconhecida = true
+    else if (lojaId && loja !== lojaId) {
+      deOutraLoja.add(p.titulo_id)
+      outras.add(loja)
+    }
+  }
+  return { deOutraLoja, outrasLojas: [...outras], desconhecida }
+}
+
 export interface SituacaoTela {
   rotulo: string
   tom: TomSituacao

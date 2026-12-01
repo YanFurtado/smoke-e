@@ -9,18 +9,23 @@ import type { SimulacaoBaixa } from '@/lib/rpc'
 import { autorizacaoCancelada, useAutorizacao, useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, CampoSelecao, Chave, Icone, Tecla, cx, reais, useTamanho, useTeclas } from '@/ui'
 import { deixarRecado } from '../H14/recado'
-import { data } from '../H14/regras'
+import { data, type Parcela } from '../H14/regras'
 import { carregarBaixa, confirmarBaixa, simular, type DadosBaixa, type PedidoSimulacao } from './dados'
 import { Parcelas, type LinhaBaixa } from './Parcelas'
 import {
+  baixaApareceu,
   caminhoFicha,
   centavos,
   conferirFormas,
   entraEm,
+  formasDaBaixa,
   idsDaUrl,
   lerValor,
+  novoUuid,
   pagamentosDaBaixa,
+  resultadoIncerto,
   totalDispensado,
+  type FormaBaixa,
   type LinhaForma,
 } from './regras'
 
@@ -55,13 +60,37 @@ export default function TelaDarBaixa() {
   const [pagoTexto, setPagoTexto] = useState('')
   const [pagoEditado, setPagoEditado] = useState(false)
   const [linhas, setLinhas] = useState<LinhaForma[]>([])
-  const [sim, setSim] = useState<{ chave: string; s: SimulacaoBaixa } | null>(null)
+  const [versao, setVersao] = useState(0)
+  const [sim, setSim] = useState<{ chave: string; versao: number; pedido: PedidoSimulacao; s: SimulacaoBaixa } | null>(null)
   const [erroSim, setErroSim] = useState<string | null>(null)
   const [confirmando, setConfirmando] = useState(false)
+  // Falha ao gravar: incerto = a resposta não chegou e a baixa pode ter sido gravada.
+  const [falha, setFalha] = useState<{ incerto: boolean; texto: string } | null>(null)
+  // Depois de um erro incerto: a tela recarrega as parcelas antes de deixar confirmar de novo.
+  const [releitura, setReleitura] = useState<'conferindo' | 'falhou' | null>(null)
+  const [aviso, setAviso] = useState<{ tom: 'info' | 'aviso'; titulo: string; texto: string } | null>(null)
   const campoPago = useRef<HTMLInputElement>(null)
   const focou = useRef(false)
+  // Uma chave por baixa aberta: a mesma em toda nova tentativa (ver stub-rpc.ts). Só troca depois de recusa de regra.
+  const chaveBaixa = useRef(novoUuid())
+  const parcelasAntesDoErro = useRef<Parcela[]>([])
+  const gravando = useRef(false)
 
-  // Parcelas, nome, data de hoje e formas.
+  const formasIniciais = useCallback((formas: FormaBaixa[]): LinhaForma[] => {
+    if (formas.length === 0) return []
+    const inicial = formas.find((f) => f.tipo === 'dinheiro') ?? formas[0]
+    return [{ chave: novaChave(), formaId: inicial.id, texto: '', editado: false }]
+  }, [])
+
+  const aplicar = useCallback(
+    (d: DadosBaixa) => {
+      setDados(d)
+      setLinhas((atual) => (atual.length > 0 ? atual : formasIniciais(d.formas)))
+    },
+    [formasIniciais],
+  )
+
+  // Parcelas, nome, data de hoje e formas. Baixa nova (outras parcelas na URL) = chave nova.
   useEffect(() => {
     if (!lojaId || !clienteId) return
     if (ids.length === 0) {
@@ -70,21 +99,14 @@ export default function TelaDarBaixa() {
     }
     let vivo = true
     setErro(null)
+    chaveBaixa.current = novoUuid()
     carregarBaixa(clienteId, lojaId, ids)
-      .then((d) => {
-        if (!vivo) return
-        setDados(d)
-        setLinhas((atual) => {
-          if (atual.length > 0 || d.formas.length === 0) return atual
-          const inicial = d.formas.find((f) => f.tipo === 'dinheiro') ?? d.formas[0]
-          return [{ chave: novaChave(), formaId: inicial.id, texto: '', editado: false }]
-        })
-      })
+      .then((d) => vivo && aplicar(d))
       .catch((e) => vivo && setErro(textoErro(e)))
     return () => {
       vivo = false
     }
-  }, [lojaId, clienteId, chaveIds, tentativa]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lojaId, clienteId, chaveIds, tentativa, aplicar]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const desconto = descontoTexto.trim() === '' ? 0 : lerValor(descontoTexto)
   const pagoDigitado = pagoEditado ? (pagoTexto.trim() === '' ? null : lerValor(pagoTexto)) : undefined
@@ -95,7 +117,7 @@ export default function TelaDarBaixa() {
     if (abertas.length === 0 || desconto == null || pagoDigitado === null) return null
     return { tituloIds: abertas, ...(pagoDigitado !== undefined ? { valorPago: pagoDigitado } : {}), desconto, dispensar }
   }, [dados, desconto, pagoDigitado, dispensar])
-  const chavePedido = pedido ? JSON.stringify(pedido) : ''
+  const chavePedido = pedido ? `${versao}:${JSON.stringify(pedido)}` : ''
 
   useEffect(() => {
     if (!pedido) return
@@ -104,7 +126,7 @@ export default function TelaDarBaixa() {
       simular(pedido)
         .then((s) => {
           if (!vivo) return
-          setSim({ chave: chavePedido, s })
+          setSim({ chave: chavePedido, versao, pedido, s })
           setErroSim(null)
           if (pedido.valorPago === undefined) setPagoTexto(reais(s.total_devido))
         })
@@ -117,7 +139,16 @@ export default function TelaDarBaixa() {
   }, [chavePedido]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const simulacao = sim?.s ?? null
+  // simAtual: a simulação é exatamente do que está na tela agora (valor pago, desconto, dispensa e parcelas).
   const simAtual = !!pedido && sim?.chave === chavePedido
+  // valoresAtuais: os "Valores de hoje" não dependem do valor pago, então só mudam com desconto, dispensa e parcelas.
+  const valoresAtuais =
+    !!sim &&
+    !!pedido &&
+    sim.versao === versao &&
+    sim.pedido.desconto === pedido.desconto &&
+    sim.pedido.dispensar === pedido.dispensar &&
+    sim.pedido.tituloIds.join(',') === pedido.tituloIds.join(',')
   const pago = pagoEditado ? (pagoDigitado ?? null) : (simulacao?.total_devido ?? null)
 
   // Uma forma só acompanha o valor pago até o operador mexer nela.
@@ -137,8 +168,12 @@ export default function TelaDarBaixa() {
   const conferencia = conferirFormas(linhas, pago)
   const passaDoDevido = !!simulacao && simAtual && simulacao.sobra > 0
   const descontoAlto = !!simulacao && simAtual && simulacao.desconto_sobra > 0
+  // O banco aceita um token só: dispensar multa e juros junto com desconto acima do limite deixaria o operador preso.
+  const juntaDispensaEDesconto = dispensar && desconto != null && desconto > 0
   const podeConfirmar =
     !confirmando &&
+    releitura === null &&
+    !juntaDispensaEDesconto &&
     simAtual &&
     !!simulacao &&
     pago != null &&
@@ -154,32 +189,84 @@ export default function TelaDarBaixa() {
     else navegar(caminhoFicha(clienteId), { replace: true })
   }, [local.key, navegar, clienteId])
 
+  /** Depois de um erro em que a resposta não chegou: lê as parcelas de novo e só então libera o Confirmar. */
+  async function conferir() {
+    if (!lojaId) return
+    setReleitura('conferindo')
+    setAviso(null)
+    try {
+      const d = await carregarBaixa(clienteId, lojaId, ids)
+      const gravou = baixaApareceu(parcelasAntesDoErro.current, d.parcelas)
+      aplicar(d)
+      setSim(null)
+      setErroSim(null)
+      setVersao((v) => v + 1)
+      if (gravou) {
+        // O que sobrou é outra conta: valores e chave novos, e o aviso diz onde ver o recibo.
+        chaveBaixa.current = novoUuid()
+        setPagoEditado(false)
+        setPagoTexto('')
+        setDescontoTexto('0,00')
+        setDispensar(false)
+        setLinhas(formasIniciais(d.formas))
+        setAviso({
+          tom: 'aviso',
+          titulo: 'A baixa anterior foi gravada',
+          texto: 'As parcelas mudaram. Veja o recibo na aba Pagamentos e recibos da ficha. Os valores abaixo são só o que ainda falta',
+        })
+      } else {
+        setAviso({ tom: 'info', titulo: 'A baixa não foi gravada', texto: 'Conferi as parcelas no servidor e nada mudou. Pode confirmar de novo' })
+      }
+      setReleitura(null)
+    } catch {
+      setReleitura('falhou')
+    }
+  }
+
   async function confirmar() {
     if (!podeConfirmar || !dados || pago == null || desconto == null) return
+    // Dois toques no mesmo instante não passam: o segundo só entra depois que o primeiro terminar.
+    if (gravando.current) return
+    gravando.current = true
     setConfirmando(true)
-    setErro(null)
+    setFalha(null)
+    setAviso(null)
     const nome = dados.cliente.nome
+    const antes = dados.parcelas
+    const chave = chaveBaixa.current
     const motivo = dispensar ? `Dar baixa de ${nome} dispensando multa e juros` : `Dar baixa de ${nome} com desconto de ${reais(desconto)}`
     try {
       const r = await aut.executar(dispensar ? 'financeiro.dispensar_juros' : 'financeiro.desconto_baixa', motivo, (token) =>
         confirmarBaixa({
-          tituloIds: dados.parcelas.map((p) => p.titulo_id),
+          tituloIds: antes.map((p) => p.titulo_id),
           valorPago: pago,
           desconto,
           dispensar,
           pagamentos: pagamentosDaBaixa(linhas, pago),
           token,
+          chave,
         }),
       )
-      deixarRecado({
+      deixarRecado(clienteId, {
         tom: 'positivo',
         titulo: r.numero != null ? `Baixa feita. Recibo ${numeroRecibo(r.numero)}` : 'Baixa feita',
         texto: `${reais(pago)} recebidos de ${nome}. Para imprimir o recibo, abra a aba Pagamentos e recibos`,
       })
       sair()
     } catch (e) {
-      if (!autorizacaoCancelada(e)) setErro(textoErro(e))
+      if (autorizacaoCancelada(e)) return
+      if (resultadoIncerto(e)) {
+        // A resposta pode ter se perdido com a baixa já gravada: não deixa confirmar antes de recarregar as parcelas.
+        setFalha({ incerto: true, texto: textoErro(e) })
+        parcelasAntesDoErro.current = antes
+        void conferir()
+      } else {
+        // Recusa de regra: nada foi gravado. A próxima tentativa é outra baixa.
+        setFalha({ incerto: false, texto: textoErro(e) })
+        chaveBaixa.current = novoUuid()
+      }
     } finally {
+      gravando.current = false
       setConfirmando(false)
     }
   }
@@ -195,9 +282,11 @@ export default function TelaDarBaixa() {
   }
   const tirar = (chave: string) => setLinhas((l) => (l.length > 1 ? l.filter((x) => x.chave !== chave) : l))
 
-  const linhasBaixa: LinhaBaixa[] = (dados?.parcelas ?? []).map((p) => ({ parcela: p, sim: simulacao?.parcelas.find((x) => x.titulo_id === p.titulo_id) ?? null }))
+  // A grade só mostra a simulação do que está na tela agora; no resto do tempo, "…".
+  const linhasBaixa: LinhaBaixa[] = (dados?.parcelas ?? []).map((p) => ({ parcela: p, sim: simAtual ? (simulacao?.parcelas.find((x) => x.titulo_id === p.titulo_id) ?? null) : null }))
   const nome = dados?.cliente.nome ?? ''
-  const dispensado = simulacao ? totalDispensado(simulacao) : 0
+  const siglaDa = (id: string) => sessao?.lojas.find((l) => l.id === id)?.sigla ?? 'outra loja'
+  const dispensado = simulacao && valoresAtuais ? totalDispensado(simulacao) : 0
   const erroPago =
     pagoEditado && pagoDigitado === null
       ? 'Digite o valor em reais, ex.: 300,00'
@@ -249,6 +338,35 @@ export default function TelaDarBaixa() {
           {erro}
         </Aviso>
       )}
+      {falha && (
+        <Aviso tom="erro" titulo={falha.incerto ? 'A resposta do servidor não chegou' : 'Não foi possível dar a baixa'}>
+          {falha.texto}
+          {falha.incerto && '. A baixa pode ter sido gravada: a tela confere as parcelas antes de deixar confirmar de novo'}
+        </Aviso>
+      )}
+      {releitura === 'conferindo' && (
+        <Aviso tom="info" titulo="Conferindo se a baixa foi gravada…">
+          O Confirmar baixa volta quando a conferência terminar
+        </Aviso>
+      )}
+      {releitura === 'falhou' && (
+        <Aviso
+          tom="erro"
+          titulo="Não consegui conferir se a baixa foi gravada"
+          acao={
+            <Botao tamanho="compacto" onClick={() => void conferir()}>
+              Conferir de novo
+            </Botao>
+          }
+        >
+          Não confirme de novo antes de conferir. Se não der, volte à ficha e veja a aba Pagamentos e recibos
+        </Aviso>
+      )}
+      {aviso && releitura === null && (
+        <Aviso tom={aviso.tom} titulo={aviso.titulo}>
+          {aviso.texto}
+        </Aviso>
+      )}
       {erroSim && !erro && (
         <Aviso tom="erro" titulo="Não foi possível calcular os valores de hoje">
           {erroSim}
@@ -259,10 +377,23 @@ export default function TelaDarBaixa() {
           Alguém pode ter dado baixa nela em outro terminal. A baixa vale só para as que continuam em aberto
         </Aviso>
       )}
+      {dados && dados.deOutraLoja > 0 && (
+        <Aviso
+          tom="aviso"
+          titulo={`${dados.deOutraLoja === 1 ? 'Uma parcela marcada é' : `${dados.deOutraLoja} parcelas marcadas são`} da loja ${dados.outrasLojas.map(siglaDa).join(', ')}`}
+        >
+          A baixa vale só para a loja atual ({sessao?.loja.sigla}) e esta parcela ficou de fora. Troque de loja para dar baixa nela
+        </Aviso>
+      )}
+      {dados && dados.lojaDesconhecida && dados.deOutraLoja === 0 && (sessao?.lojas.length ?? 0) > 1 && (
+        <Aviso tom="info" titulo="Parcelas de uma loja só">
+          O banco recusa a baixa com parcelas de lojas diferentes. Se recusar, volte à ficha e marque só as de uma loja
+        </Aviso>
+      )}
       {dados && dados.parcelas.length === 0 && !erro && (
         <Aviso
           tom="aviso"
-          titulo="Estas parcelas já não estão em aberto"
+          titulo={dados.deOutraLoja > 0 ? 'As parcelas marcadas são de outra loja' : 'Estas parcelas já não estão em aberto'}
           acao={
             <Botao tamanho="compacto" onClick={sair}>
               Voltar à ficha
@@ -280,9 +411,9 @@ export default function TelaDarBaixa() {
           <section aria-label="Valores de hoje" className="flex flex-col gap-3 rounded-cartao border border-linha bg-cartao p-5">
             <h2 className="text-janela font-medium text-tinta">Valores de hoje</h2>
             <dl className="flex flex-col gap-2.5 text-corpo">
-              <Linha rotulo="Valor das parcelas" valor={simulacao ? sem(simulacao.valor_parcelas) : '…'} />
-              <Linha rotulo="Multa 2%" valor={simulacao ? sem(simulacao.multa) : '…'} />
-              <Linha rotulo="Juros 1% ao mês, por dia" valor={simulacao ? sem(simulacao.juros) : '…'} />
+              <Linha rotulo="Valor das parcelas" valor={simulacao && valoresAtuais ? sem(simulacao.valor_parcelas) : '…'} />
+              <Linha rotulo="Multa 2%" valor={simulacao && valoresAtuais ? sem(simulacao.multa) : '…'} />
+              <Linha rotulo="Juros 1% ao mês, por dia" valor={simulacao && valoresAtuais ? sem(simulacao.juros) : '…'} />
             </dl>
             <div className="flex items-center justify-between gap-4">
               <label htmlFor="desconto-baixa" className="text-corpo text-secundario">
@@ -316,10 +447,15 @@ export default function TelaDarBaixa() {
               }
               sub={dispensar && dispensado > 0 ? `Dispensados ${reais(dispensado)} de multa e juros. Pede a senha do supervisor` : 'Pede a senha do supervisor'}
             />
+            {juntaDispensaEDesconto && (
+              <Aviso tom="aviso" titulo="Escolha só uma: dispensa ou desconto">
+                O banco aceita uma senha de supervisor por baixa. Tire o desconto ou desligue Dispensar multa e juros
+              </Aviso>
+            )}
             <div className="mt-auto flex items-baseline justify-between gap-4 border-t border-linha pt-4">
               <span className="text-corpo text-tinta">Total devido</span>
               <span className="font-mono text-quadro-celular font-medium text-tinta tablet:text-quadro" data-testid="total-devido">
-                {simulacao ? reais(simulacao.total_devido) : '…'}
+                {simulacao && valoresAtuais ? reais(simulacao.total_devido) : '…'}
               </span>
             </div>
           </section>

@@ -39,8 +39,8 @@ interface CorpoSimular {
   p_dispensar?: boolean
 }
 
-function alocar(ids: string[], valor: number, descontoTotal: number, dispensar: boolean): SimulacaoBaixa {
-  const abertas = PARCELAS_ABERTAS.filter((p) => ids.includes(p.titulo_id)).sort((a, b) => a.vencimento.localeCompare(b.vencimento) || a.parcela - b.parcela)
+function alocar(ids: string[], valor: number, descontoTotal: number, dispensar: boolean, base: Parcela[]): SimulacaoBaixa {
+  const abertas = base.filter((p) => ids.includes(p.titulo_id)).sort((a, b) => a.vencimento.localeCompare(b.vencimento) || a.parcela - b.parcela)
   let resto = valor
   let descResto = descontoTotal
   const linhas = abertas.map((p) => {
@@ -82,14 +82,14 @@ function alocar(ids: string[], valor: number, descontoTotal: number, dispensar: 
   }
 }
 
-/** Resposta de simular_baixa para { p_titulo_ids, p_valor_pago?, p_desconto?, p_dispensar? }. */
-export function simularExemplo(corpo: unknown): SimulacaoBaixa {
+/** Resposta de simular_baixa para { p_titulo_ids, p_valor_pago?, p_desconto?, p_dispensar? }. `base`: as parcelas em aberto do servidor. */
+export function simularExemplo(corpo: unknown, base: Parcela[] = PARCELAS_ABERTAS): SimulacaoBaixa {
   const { p_titulo_ids: ids = [], p_valor_pago: pago = null, p_desconto: desconto = 0, p_dispensar: dispensar = false } = (corpo ?? {}) as CorpoSimular
   if (pago == null) {
-    const devido = alocar(ids, 0, desconto, dispensar)
-    return alocar(ids, devido.total_devido, desconto, dispensar)
+    const devido = alocar(ids, 0, desconto, dispensar, base)
+    return alocar(ids, devido.total_devido, desconto, dispensar, base)
   }
-  return alocar(ids, pago, desconto, dispensar)
+  return alocar(ids, pago, desconto, dispensar, base)
 }
 
 export const NUMERO_RECIBO_EXEMPLO = 144

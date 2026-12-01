@@ -18,6 +18,7 @@ import { pegarRecado } from './recado'
 import {
   CAMINHO_H13,
   documentoFormatado,
+  lojasDasParcelas,
   mensagemCobranca,
   numeroRecibo,
   resumoPrazo,
@@ -71,9 +72,9 @@ export default function TelaFichaPrazo() {
 
   // Recado deixado pela H15 (Baixa feita. Recibo 0144). Lido no efeito, não na renderização: o React pode renderizar duas vezes.
   useEffect(() => {
-    const r = pegarRecado()
+    const r = pegarRecado(clienteId)
     if (r) setMensagem(r)
-  }, [])
+  }, [clienteId])
 
   const carregarTudo = useCallback(async () => {
     if (!lojaId || !clienteId) return
@@ -85,7 +86,8 @@ export default function TelaFichaPrazo() {
       setParcelas(p)
       setRecibos(r)
       setResumo(resumoPrazo(e))
-      setMarcadas((m) => new Set([...m].filter((id) => p.aberto.some((x) => x.titulo_id === id))))
+      const fora = lojasDasParcelas(p.aberto, e, lojaId).deOutraLoja
+      setMarcadas((m) => new Set([...m].filter((id) => p.aberto.some((x) => x.titulo_id === id) && !fora.has(id))))
       setCursor((c) => c ?? p.aberto[0]?.titulo_id ?? null)
       setReciboSel((s) => s ?? r[0]?.recibo_id ?? null)
     } catch (e) {
@@ -98,6 +100,8 @@ export default function TelaFichaPrazo() {
   }, [carregarTudo, tentativa])
 
   // Total de hoje das parcelas marcadas: simular_baixa (multa e juros pelo banco).
+  // Parcelas de outra loja não marcam: a baixa vale para a loja da sessão. Sem loja conhecida, só o aviso.
+  const lojasParcelas = useMemo(() => lojasDasParcelas(parcelas?.aberto ?? [], extrato, lojaId), [parcelas, extrato, lojaId])
   const idsMarcadas = useMemo(() => [...marcadas].sort(), [marcadas])
   const chaveMarcadas = idsMarcadas.join(',')
   useEffect(() => {
@@ -190,6 +194,21 @@ export default function TelaFichaPrazo() {
   const compraProdutos = extrato?.compras.find((x) => x.venda_id === produtosDe) ?? null
   const nomeLoja = sessao?.loja.nome ?? 'Smoke House'
   const temMarcadas = aba === 'parcelas' && marcadas.size > 0
+  const siglaDa = (id: string) => sessao?.lojas.find((l) => l.id === id)?.sigla ?? 'outra loja'
+  const avisoDeLoja: Mensagem | null =
+    lojasParcelas.deOutraLoja.size > 0
+      ? {
+          tom: 'aviso',
+          titulo: `${lojasParcelas.deOutraLoja.size === 1 ? 'Uma parcela é' : `${lojasParcelas.deOutraLoja.size} parcelas são`} da loja ${lojasParcelas.outrasLojas.map(siglaDa).join(', ')}`,
+          texto: `Dar baixa vale só para as parcelas da loja atual (${sessao?.loja.sigla ?? ''}). Troque de loja para dar baixa nas outras`,
+        }
+      : lojasParcelas.desconhecida && (sessao?.lojas.length ?? 0) > 1
+        ? {
+            tom: 'info',
+            titulo: 'Esta ficha mostra parcelas das duas lojas',
+            texto: 'Marque parcelas de uma loja só: o banco recusa a baixa com lojas misturadas',
+          }
+        : null
 
   return (
     <div className={cx('flex flex-col gap-5', celular && temMarcadas && 'pb-[88px]')}>
@@ -239,6 +258,12 @@ export default function TelaFichaPrazo() {
         <Quadro rotulo="Disponível" valor={resumo ? reais(resumo.disponivel) : '—'} />
       </section>
 
+      {avisoDeLoja && (
+        <Aviso tom={avisoDeLoja.tom} titulo={avisoDeLoja.titulo}>
+          {avisoDeLoja.texto}
+        </Aviso>
+      )}
+
       {mensagem && (
         <Aviso
           tom={mensagem.tom}
@@ -272,6 +297,7 @@ export default function TelaFichaPrazo() {
             aoMoverCursor={setCursor}
             aoProdutos={setProdutosDe}
             aoDarBaixa={darBaixa}
+            foraDaLoja={lojasParcelas.deOutraLoja}
           />
         )}
         {aba === 'compras' && <AbaCompras compras={extrato?.compras ?? null} />}

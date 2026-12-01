@@ -9,11 +9,17 @@ const VITRINE = '/src/apps/host/financeiro/H14/vitrine/index.html'
 const FICHA = `/host/financeiro/receber/${CLIENTE_ID}`
 const naVitrine = (urls: string[], extra = '') => `${VITRINE}?url=${encodeURIComponent(urls.join('|'))}${extra}`
 
-async function abrir(page: Page, opcoes: { comLista?: boolean; aba?: string } = {}) {
+// Ids das lojas da vitrine (definirSessaoTeste: LOJA_PNZ e LOJA_LEM).
+const PNZ = 'loja-pnz'
+const LEM = 'loja-lem'
+
+async function abrir(page: Page, opcoes: { comLista?: boolean; aba?: string; dav4517DaOutraLoja?: boolean } = {}) {
   await fixarHora(page, AGORA_EXEMPLO, { parado: true })
   await simularRpc(page, 'registrar_acesso', null)
   await simularRpc(page, 'extrato_cliente', EXTRATO_EXEMPLO)
-  await simularRpc(page, 'parcelas_cliente', respostaParcelas)
+  await simularRpc(page, 'parcelas_cliente', (corpo: unknown) =>
+    respostaParcelas(corpo).map((p) => ({ ...p, loja_id: opcoes.dav4517DaOutraLoja && p.venda_numero === 4517 ? LEM : PNZ })),
+  )
   await simularRpc(page, 'recibos_cliente', RECIBOS_EXEMPLO)
   const simulacoes = await simularRpc(page, 'simular_baixa', respostaSimulacao)
   const ficha = opcoes.aba ? `${FICHA}?aba=${opcoes.aba}` : FICHA
@@ -77,6 +83,18 @@ test('FI-01 · marcar as duas vencidas: total de hoje do banco R$ 318,76 (multa 
   // abre a H15 com as parcelas marcadas na URL
   await expect(page.getByRole('heading', { name: 'Dar baixa (marcador da H15)' })).toBeVisible()
   await expect(page.getByTestId('rota-baixa')).toHaveText(new RegExp(`^/host/financeiro/receber/${CLIENTE_ID}/baixa\\?p=.+,.+$`))
+})
+
+test('FI-02 · parcela da outra loja não marca e a ficha avisa', async ({ page }, testInfo) => {
+  await abrir(page, { dav4517DaOutraLoja: true })
+  await expect(page.getByText('Uma parcela é da loja LEM')).toBeVisible()
+  if (testInfo.project.name === 'celular') {
+    await expect(page.getByRole('option', { name: /Parcela 3 de 3 · DAV 004517/ })).toContainText('Outra loja')
+    await tocar(page.getByRole('option', { name: /Parcela 3 de 3 · DAV 004517/ }), testInfo)
+    await expect(page.getByText(/parcela marcada/)).toHaveCount(0)
+  } else {
+    await expect(page.getByRole('checkbox', { name: 'Marcar parcela 3 de 3 da venda 004517' })).toBeDisabled()
+  }
 })
 
 test('FI-01 · filtros de parcelas com contagem; Quitadas não deixa marcar', async ({ page }, testInfo) => {
