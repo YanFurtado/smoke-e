@@ -20,6 +20,8 @@ export interface Efeito {
   texto: string
   /** Valor em reais, quando o efeito tem. */
   valor?: number
+  /** Detalhe da linha de cima (recuado, sem ícone): não soma de novo. */
+  sub?: boolean
 }
 
 /** Estorno na maquininha (crédito, débito), no Pix ou na forma em que foi pago. */
@@ -38,8 +40,11 @@ export function efeitosDoCancelamento(p: PreviaCancelamento): Efeito[] {
   if (p.sai_do_historico) efeitos.push({ chave: 'historico', icone: 'pessoa', texto: 'A compra sai do histórico do cliente' })
   if (p.dinheiro_devolver > 0) efeitos.push({ chave: 'dinheiro', icone: 'moeda', texto: 'Devolver em dinheiro', valor: p.dinheiro_devolver })
   if (p.credito_volta > 0) efeitos.push({ chave: 'credito', icone: 'pessoa', texto: 'Crédito do cliente que volta', valor: p.credito_volta })
-  // Crédito de troca que a venda usou (o banco manda em previa_cancelamento.credito_troca quando a venda tinha uma troca).
-  if ((p.credito_troca ?? 0) > 0) efeitos.push({ chave: 'credito-troca', icone: 'transferir', texto: 'Crédito de troca usado na venda', valor: p.credito_troca })
+  // credito_volta já inclui o crédito de troca usado na venda; o banco devolve essa parte como crédito do cliente (a troca já está usada).
+  if (p.credito_troca_volta > 0) {
+    const texto = p.credito_troca_modo === 'credito_do_cliente' ? 'Do crédito de troca usado (volta como crédito do cliente)' : 'Do crédito de troca usado'
+    efeitos.push({ chave: 'credito-troca', icone: 'transferir', texto, valor: p.credito_troca_volta, sub: true })
+  }
   p.estornos.forEach((e, i) => efeitos.push({ chave: `estorno-${i}`, icone: 'transferir', texto: rotuloDoEstorno(e), valor: e.valor }))
   if (p.prazo_cancelado > 0) efeitos.push({ chave: 'prazo', icone: 'doc', texto: 'O que falta pagar a prazo é cancelado', valor: p.prazo_cancelado })
   return efeitos

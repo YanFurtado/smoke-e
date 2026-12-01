@@ -225,13 +225,20 @@ function Aberta({ vendaId, aoFechar, aoConcluir }: Omit<PropsJanelaVenda, 'abert
                   <p className="py-3 text-corpo text-apagado">Nada a devolver ou estornar</p>
                 ) : (
                   <ul className="flex flex-col">
-                    {efeitos.map((e) => (
-                      <li key={e.chave} className={cx('flex min-h-11 items-center gap-3 border-t border-linha text-corpo first:border-t-0')}>
-                        <Icone nome={e.icone} className="shrink-0 text-secundario" />
-                        <span className="min-w-0 flex-1">{e.texto}</span>
-                        {e.valor != null && <span className="shrink-0 font-mono">{reais(e.valor)}</span>}
-                      </li>
-                    ))}
+                    {efeitos.map((e) =>
+                      e.sub ? (
+                        <li key={e.chave} className="flex min-h-8 items-center gap-3 pl-9 text-celula text-secundario">
+                          <span className="min-w-0 flex-1">{e.texto}</span>
+                          {e.valor != null && <span className="shrink-0 font-mono">{reais(e.valor)}</span>}
+                        </li>
+                      ) : (
+                        <li key={e.chave} className={cx('flex min-h-11 items-center gap-3 border-t border-linha text-corpo first:border-t-0')}>
+                          <Icone nome={e.icone} className="shrink-0 text-secundario" />
+                          <span className="min-w-0 flex-1">{e.texto}</span>
+                          {e.valor != null && <span className="shrink-0 font-mono">{reais(e.valor)}</span>}
+                        </li>
+                      ),
+                    )}
                   </ul>
                 )}
               </section>

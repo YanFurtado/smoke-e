@@ -34,6 +34,8 @@ const PREVIA: PreviaCancelamento = {
   sai_do_historico: true,
   dinheiro_devolver: 40,
   credito_volta: 12,
+  credito_troca_volta: 0,
+  credito_troca_modo: null,
   prazo_cancelado: 0,
   estornos: [{ forma: 'Pix', tipo: 'pix', valor: 43 }],
 }
@@ -308,19 +310,29 @@ describe('D17 · cancelamento repetido, duplo envio e crédito de troca', () => 
     expect(m.cancelar).toHaveBeenCalledTimes(1)
   })
 
-  it('CX-03 · a prévia mostra o crédito de troca que a venda usou, quando o banco manda', async () => {
-    m.lerPrevia.mockResolvedValue({ ...PREVIA, credito_troca: 25 })
+  it('CX-03 · a prévia mostra a parte do crédito que veio de troca (volta como crédito do cliente) sem somar de novo', async () => {
+    m.lerPrevia.mockResolvedValue({ ...PREVIA, credito_volta: 37, credito_troca_volta: 25, credito_troca_modo: 'credito_do_cliente' })
     await abrir()
     const efeitos = screen.getByRole('region', { name: 'O que acontece' })
-    expect(within(efeitos).getByText('Crédito de troca usado na venda')).toBeInTheDocument()
+    expect(within(efeitos).getByText('Crédito do cliente que volta')).toBeInTheDocument()
+    expect(within(efeitos).getByText('R$ 37,00')).toBeInTheDocument()
+    expect(within(efeitos).getByText('Do crédito de troca usado (volta como crédito do cliente)')).toBeInTheDocument()
     expect(within(efeitos).getByText('R$ 25,00')).toBeInTheDocument()
   })
 
-  it('CX-03 · sem crédito de troca na prévia (ou zero), a linha não aparece', () => {
+  it('CX-03 · venda com troca não desfeita ou crédito de troca sem cliente: o bloqueio do banco trava o botão', async () => {
+    const b = 'Venda que já teve troca não pode ser cancelada (a troca precisa estar desfeita)'
+    m.lerPrevia.mockResolvedValue({ ...PREVIA, pode_cancelar: false, bloqueio: b })
+    render(<Janela />)
+    expect(await screen.findByText(b)).toBeInTheDocument()
+    expect(botaoCancelar()).toBeDisabled()
+  })
+
+  it('CX-03 · sem crédito de troca na prévia (zero), a linha de detalhe não aparece', () => {
     expect(efeitosDoCancelamento(PREVIA).some((e) => e.chave === 'credito-troca')).toBe(false)
-    expect(efeitosDoCancelamento({ ...PREVIA, credito_troca: 0 }).some((e) => e.chave === 'credito-troca')).toBe(false)
-    const e = efeitosDoCancelamento({ ...PREVIA, credito_troca: 12.5 }).find((x) => x.chave === 'credito-troca')
-    expect(e).toMatchObject({ texto: 'Crédito de troca usado na venda', valor: 12.5 })
+    const e = efeitosDoCancelamento({ ...PREVIA, credito_volta: 12.5, credito_troca_volta: 12.5, credito_troca_modo: 'credito_do_cliente' })
+    expect(e.find((x) => x.chave === 'credito')).toMatchObject({ valor: 12.5 })
+    expect(e.find((x) => x.chave === 'credito-troca')).toMatchObject({ valor: 12.5, sub: true })
   })
 })
 

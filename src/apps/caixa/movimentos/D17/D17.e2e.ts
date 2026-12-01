@@ -11,6 +11,8 @@ interface PreviaE2e {
   sai_do_historico: boolean
   dinheiro_devolver: number
   credito_volta: number
+  credito_troca_volta: number
+  credito_troca_modo: 'credito_do_cliente' | null
   prazo_cancelado: number
   estornos: { forma: string; tipo: string; valor: number }[]
 }
@@ -28,6 +30,8 @@ const PREVIA: PreviaE2e = {
   sai_do_historico: true,
   dinheiro_devolver: 40,
   credito_volta: 12,
+  credito_troca_volta: 0,
+  credito_troca_modo: null,
   prazo_cancelado: 0,
   estornos: [{ forma: 'Pix', tipo: 'pix', valor: 43 }],
 }

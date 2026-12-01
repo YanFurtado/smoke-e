@@ -2,15 +2,9 @@
 //   venda_detalhe                cliente, hora, operador e total no cabeçalho
 //   previa_cancelamento          o que acontece: produtos que voltam à frente, histórico, dinheiro, crédito, estornos, prazo e bloqueios
 //   cancelar_venda_finalizada    motivo + observação + token do supervisor (venda.cancelar_finalizada); tudo numa transação
-import { cancelarVendaFinalizada, previaCancelamento, vendaDetalhe, type PreviaCancelamento as PreviaDoBanco, type VendaDetalhe } from '@/lib/rpc'
+import { cancelarVendaFinalizada, previaCancelamento, vendaDetalhe, type PreviaCancelamento, type VendaDetalhe } from '@/lib/rpc'
 
-export type { VendaDetalhe }
-
-/**
- * previa_cancelamento pode passar a trazer o crédito de troca que a venda usou (`credito_troca`, em reais), a pedido do
- * D17. Enquanto o `tipos-retorno.ts` do pdv-banco não tem o campo, ele é opcional aqui: sem ele, a linha não aparece.
- */
-export type PreviaCancelamento = PreviaDoBanco & { credito_troca?: number }
+export type { PreviaCancelamento, VendaDetalhe }
 
 export const PERMISSAO = 'venda.cancelar_finalizada'
 
