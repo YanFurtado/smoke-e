@@ -1,5 +1,5 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, test } from 'vitest'
+import { configure, act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderApp, renderComRoteador } from '@testes/unit/utilitarios/render'
 import { CHAVES } from './armazenamento'
 import { CHAVE_ATRIBUICAO } from '../vitrine/E15'
@@ -8,6 +8,12 @@ import { ProvedorLoja, useLoja, type ContextoLoja } from './contexto'
 import { paraLojaPublica, vitrineCategorias, vitrineLojas } from './dados'
 import { situacaoHorario } from './horario'
 import { tipoDaTela } from './moldura'
+
+// renderApp carrega as telas sob demanda (lazy); com a suíte inteira rodando, 1 s de espera não basta
+configure({ asyncUtilTimeout: 5000 })
+
+// leituras públicas da loja (lojaLojas, lojaCategorias, lojaCatalogo) com os dados de exemplo
+vi.mock('@/lib/rpc', async (original) => ({ ...(await original<Record<string, unknown>>()), ...(await import('./exemplos-rpc')).rpcLojaExemplo }))
 
 const IDADE_OK = JSON.stringify({ confirmadaEm: '2026-12-01T13:00:00.000Z' })
 
@@ -254,11 +260,15 @@ describe('moldura da loja: dados de loja_lojas()', () => {
     expect(paraLojaPublica(base)?.horario).toEqual({ semana: [8, 23], domingo: [10, 22] })
     expect(paraLojaPublica(base)?.whatsappRotulo).toBe('(87) 98825-7595')
     expect(paraLojaPublica({ ...base, codigo: 'XYZ' })).toBeNull()
+    // campos públicos do banco: valem quando preenchidos; vazios, vale o complemento
+    const cheio = paraLojaPublica({ ...base, cnpj: '12345678000190', google_nota: 4.8, google_avaliacoes: 120, descricao_curta: 'Loja nova' })
+    expect(cheio).toMatchObject({ cnpj: '12.345.678/0001-90', nota: '4,8', avaliacoes: 120, descricao: 'Loja nova' })
+    expect(paraLojaPublica(base)).toMatchObject({ cnpj: null, nota: '4,6', avaliacoes: 88 })
   })
 
   test('moldura-loja · categorias com slug e quantidade', async () => {
     const cats = await vitrineCategorias('pnz')
-    expect(cats.map((c) => c.slug)).toEqual(['sedas', 'piteiras', 'isqueiros', 'acessorios', 'tattoo-supply', 'vinhos', 'presentes', 'atacado'])
+    expect(cats.map((c) => c.slug)).toEqual(['sedas', 'piteiras', 'isqueiros', 'acessorios', 'tattoo-supply', 'vinhos', 'presentes', 'atacado', 'narguile'])
     expect(cats[0]).toMatchObject({ nome: 'Sedas', quantidade: 13 })
   })
 })
