@@ -11,48 +11,13 @@ import { reais } from '@/ui/formato'
 import { BotaoLoja, CampoLoja, TituloPincel } from '@/ui/loja'
 import { caminhoLoja } from '@/apps/loja/_moldura/caminhos'
 import { useLojaAtual } from '@/apps/loja/_moldura/contexto'
-import { caminhoCheckout } from '../E09/caminhos'
-import { useItensDoResumo } from '../E09/itens'
-import { gravarRascunho, lerRascunho, type RascunhoPedido } from '../E09/rascunho'
-import { ResumoLateral, ResumoRecolhido } from '../E09/Resumo'
-import { calcularTotais } from '../E09/totais'
+import { caminhoCheckout } from '../_comum/caminhos'
+import { EtapaFechada, Etapas, MigalhasCheckout, EtapaFeita } from '../_comum/Etapas'
+import { useItensDoResumo } from '../_comum/itens'
+import { gravarRascunho, lerRascunho, type RascunhoPedido } from '../_comum/rascunho'
+import { ResumoLateral, ResumoRecolhido } from '../_comum/Resumo'
+import { calcularTotais } from '../_comum/totais'
 import { horariosRetirada, useBairros, validarEntrega, type EntregaRascunho, type ErrosEntrega } from './entrega'
-
-const ETAPAS = ['Seus dados', 'Entrega', 'Pagamento'] as const
-
-function Etapas({ atual }: { atual: number }) {
-  return (
-    <ol aria-label="Etapas do pedido" className="mt-3 flex items-center gap-1.5 whitespace-nowrap text-xs tablet:gap-3 tablet:text-sm">
-      {ETAPAS.map((e, i) => {
-        const n = i + 1
-        const on = n === atual
-        const feita = n < atual
-        return (
-          <li key={e} className="flex items-center gap-1.5 tablet:gap-3" aria-current={on ? 'step' : undefined}>
-            {i > 0 && <span aria-hidden className="h-px w-3 bg-loja-linha-forte tablet:w-8" />}
-            <span
-              className={`grid size-6 place-items-center rounded-full text-xs font-semibold ${
-                feita ? 'bg-loja-preto text-white' : on ? 'bg-loja-verde-botao text-white' : 'bg-loja-campo text-loja-secundario'
-              }`}
-            >
-              {feita ? <Icone nome="ok" tamanho={14} rotulo="feita" /> : n}
-            </span>
-            <span className={on ? 'font-semibold text-loja-texto' : 'text-loja-secundario'}>{e}</span>
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
-
-function EtapaFechada({ titulo }: { titulo: string }) {
-  return (
-    <section aria-label={titulo} aria-disabled="true" className="flex min-h-14 items-center justify-between rounded-cartao border border-loja-linha bg-loja-campo px-4 py-4 tablet:min-h-[70px] tablet:px-6">
-      <h2 className="text-base font-semibold text-loja-apagado tablet:text-lg">{titulo}</h2>
-      <Icone nome="cadeado" tamanho={18} rotulo="Preencha a etapa anterior" className="text-loja-apagado" />
-    </section>
-  )
-}
 
 function OpcaoEntrega(p: { valor: EntregaRascunho['tipo']; atual: EntregaRascunho['tipo']; titulo: string; detalhe: string; desligada?: boolean; aoEscolher: () => void }) {
   const on = p.valor === p.atual
@@ -86,7 +51,7 @@ export default function CheckoutEntrega() {
   const rascunho = useRef<RascunhoPedido | null>(lerRascunho(sigla))
   const { bairros, estado: estadoBairros, tentarDeNovo } = useBairros(loja.codigo)
   const horarios = useMemo(() => horariosRetirada(loja.horario), [loja.horario])
-  const anterior = rascunho.current?.entrega as EntregaRascunho | undefined
+  const anterior = rascunho.current?.entrega
   const [entrega, setEntrega] = useState<EntregaRascunho>(() => ({
     tipo: anterior?.tipo ?? 'retirada',
     horario: anterior?.horario && horarios.includes(anterior.horario) ? anterior.horario : horarios[0],
@@ -127,7 +92,7 @@ export default function CheckoutEntrega() {
         ? { tipo: 'retirada', horario: entrega.horario, taxa: 0 }
         : { ...entrega, horario: undefined, rua: entrega.rua?.trim(), numero: entrega.numero?.trim(), taxa }
     const valida = (valor.tipo === 'retirada' || estadoBairros === 'pronto') && Object.keys(validarEntrega(valor, bairros)).length === 0
-    rascunho.current = gravarRascunho({ ...r, entrega: valor as unknown as Record<string, unknown>, etapas: { ...r.etapas, entrega: valida } })
+    rascunho.current = gravarRascunho({ ...r, entrega: valor, etapas: { ...r.etapas, entrega: valida } })
   }, [entrega, taxa, bairros, estadoBairros])
 
   useTeclas({ Esc: () => navegar(caminhoLoja.inicio(sigla)) }, { ativo: !painel })
@@ -177,15 +142,7 @@ export default function CheckoutEntrega() {
 
   return (
     <div className="mx-auto max-w-[1264px] px-4 pt-4 pb-12 tablet:px-8 tablet:pt-8" data-tela="E10">
-      <nav aria-label="Você está em" className="text-[13px] text-loja-apagado">
-        <Link to={caminhoLoja.inicio(sigla)} className="text-loja-secundario underline underline-offset-2 hover:text-loja-texto">
-          Voltar para a loja
-        </Link>
-        <span aria-hidden className="mx-2">
-          /
-        </span>
-        <span aria-current="page">Finalizar pedido</span>
-      </nav>
+      <MigalhasCheckout inicio={caminhoLoja.inicio(sigla)} />
 
       <div className="mt-4 grid gap-6 tablet:grid-cols-[minmax(0,1fr)_316px] computador:grid-cols-[minmax(0,1fr)_380px] computador:gap-8">
         <div className="min-w-0">
@@ -200,17 +157,11 @@ export default function CheckoutEntrega() {
             </div>
           )}
 
-          <section aria-label="1. Seus dados" className="mt-4 rounded-cartao border border-loja-linha bg-loja-cartao px-4 py-4 tablet:mt-6 tablet:px-6 tablet:py-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-base font-semibold tablet:text-lg">1. Seus dados</h2>
-              <Link to={caminhoCheckout.dados(sigla)} className="text-[13px] font-semibold text-loja-verde-escuro hover:underline" aria-label="Alterar seus dados">
-                Alterar
-              </Link>
-            </div>
-            <p className="mt-1.5 text-sm text-loja-secundario">
+          <div className="mt-4 tablet:mt-6">
+            <EtapaFeita titulo="1. Seus dados" alterar={caminhoCheckout.dados(sigla)} rotuloAlterar="Alterar seus dados">
               {r.cliente.nome} · {r.cliente.whatsapp}
-            </p>
-          </section>
+            </EtapaFeita>
+          </div>
 
           <form noValidate onSubmit={continuar} aria-labelledby="e10-titulo" className="mt-4 rounded-cartao border-[1.5px] border-loja-verde-botao bg-loja-cartao p-4 tablet:p-6">
             <h2 id="e10-titulo" className="text-lg font-semibold tablet:text-xl">

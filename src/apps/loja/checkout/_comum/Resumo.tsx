@@ -1,4 +1,4 @@
-// promover (resumo do pedido das telas E09 a E11)
+/* Resumo do pedido das telas E09 a E11 (lateral no computador e no tablet, recolhido no celular). */
 import { useId, useState } from 'react'
 import { Icone } from '@/ui'
 import { reais } from '@/ui/formato'
@@ -16,6 +16,8 @@ interface ResumoProps {
   semDados: boolean
   /** Lendo o catálogo (etiqueta 3 por 2): aria-busy até as contas ficarem certas. */
   carregando?: boolean
+  /** Com a forma de pagamento escolhida (E11): total dela e a linha de baixo. Sem isto, mostra o total no Pix. */
+  totalFinal?: { valor: number; nota?: string }
   colaborador: string | null
   editarCarrinho: () => void
 }
@@ -41,7 +43,8 @@ function Linhas({ itens }: { itens: ItemResumo[] }) {
   )
 }
 
-function Contas({ totais, descontoPixPct, entrega, semDados }: Pick<ResumoProps, 'totais' | 'descontoPixPct' | 'entrega' | 'semDados'>) {
+function Contas({ totais, descontoPixPct, entrega, semDados, totalFinal }: Pick<ResumoProps, 'totais' | 'descontoPixPct' | 'entrega' | 'semDados' | 'totalFinal'>) {
+  const pix = totalFinal ? totais.descontoPix : totais.subtotal - totais.promocao - totais.totalPix + totais.taxaEntrega
   return (
     <>
       <dl className="grid gap-2 text-[13px]">
@@ -55,10 +58,10 @@ function Contas({ totais, descontoPixPct, entrega, semDados }: Pick<ResumoProps,
             <dd>-{reais(totais.promocao)}</dd>
           </div>
         )}
-        {descontoPixPct > 0 && (
+        {descontoPixPct > 0 && pix > 0 && (
           <div className="flex justify-between gap-4 text-loja-verde-escuro">
             <dt>Desconto Pix ({descontoPixPct}%)</dt>
-            <dd>-{reais(totais.subtotal - totais.promocao - totais.totalPix + totais.taxaEntrega)}</dd>
+            <dd>-{reais(pix)}</dd>
           </div>
         )}
         <div className="flex justify-between gap-4 text-loja-secundario">
@@ -69,11 +72,15 @@ function Contas({ totais, descontoPixPct, entrega, semDados }: Pick<ResumoProps,
       <div className="mt-4 border-t border-loja-linha pt-4">
         <div className="flex items-baseline justify-between gap-4">
           <span className="text-base font-semibold">Total</span>
-          <span className="text-[22px] font-bold" data-total-pix>
-            {reais(totais.totalPix)}
+          <span className="text-[22px] font-bold" data-total>
+            {reais(totalFinal ? totalFinal.valor : totais.totalPix)}
           </span>
         </div>
-        {descontoPixPct > 0 && <p className="mt-1 text-right text-xs text-loja-verde-escuro">com {descontoPixPct}% de desconto no Pix</p>}
+        {totalFinal ? (
+          totalFinal.nota && <p className="mt-1 text-right text-xs text-loja-secundario">{totalFinal.nota}</p>
+        ) : (
+          descontoPixPct > 0 && <p className="mt-1 text-right text-xs text-loja-verde-escuro">com {descontoPixPct}% de desconto no Pix</p>
+        )}
         {semDados && (
           <p role="note" className="mt-3 text-xs text-loja-apagado">
             Não conseguimos conferir as promoções agora. Os descontos são confirmados no fim do pedido.
@@ -96,7 +103,7 @@ export function ResumoLateral(p: ResumoProps) {
       </div>
       <Linhas itens={p.itens} />
       <div className="mt-5 border-t border-loja-linha pt-4">
-        <Contas totais={p.totais} descontoPixPct={p.descontoPixPct} entrega={p.entrega} semDados={p.semDados} />
+        <Contas totais={p.totais} descontoPixPct={p.descontoPixPct} entrega={p.entrega} semDados={p.semDados} totalFinal={p.totalFinal} />
       </div>
       {p.colaborador && (
         <p className="mt-3 text-xs text-loja-secundario">
@@ -132,13 +139,13 @@ export function ResumoRecolhido(p: ResumoProps) {
             {p.totais.quantidade} {p.totais.quantidade === 1 ? 'item' : 'itens'} · loja {p.codigoLoja}
           </span>
         </span>
-        <span className="text-base font-bold">{reais(p.totais.totalPix)}</span>
+        <span className="text-base font-bold">{reais(p.totalFinal ? p.totalFinal.valor : p.totais.totalPix)}</span>
         <Icone nome={aberto ? 'seta-cima' : 'seta-baixo'} tamanho={18} className="text-loja-secundario" />
       </button>
       <div id={id} hidden={!aberto} className="border-t border-loja-linha px-4 pt-4 pb-4">
         <Linhas itens={p.itens} />
         <div className="mt-4 border-t border-loja-linha pt-4">
-          <Contas totais={p.totais} descontoPixPct={p.descontoPixPct} entrega={p.entrega} semDados={p.semDados} />
+          <Contas totais={p.totais} descontoPixPct={p.descontoPixPct} entrega={p.entrega} semDados={p.semDados} totalFinal={p.totalFinal} />
         </div>
         {p.colaborador && (
           <p className="mt-3 text-xs text-loja-secundario">
