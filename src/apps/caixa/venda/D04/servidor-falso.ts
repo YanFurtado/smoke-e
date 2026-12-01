@@ -13,13 +13,19 @@ export interface ProdutoFalso {
   fundo: number
   minimo: number
   foto_path?: string | null
+  /** Limite de desconto do produto (0 ou ausente: vale o da loja). */
+  desconto_max?: number
 }
 
 interface ItemFalso {
   id: string
   produto_id: string
   quantidade: number
+  /** Preço que vale no cupom (F10 muda) e o de tabela (o desconto é contra ele). */
   preco: number
+  preco_tabela: number
+  /** F10 já autorizado por senha: não pede de novo ao finalizar. */
+  autorizado: boolean
   cancelado: boolean
   ordem: number
 }
@@ -36,6 +42,7 @@ interface VendaFalsa {
   acrescimo: number
   troco: number
   credito_troca: number
+  observacao: string | null
   pagamentos: { forma_id: string; forma: string; tipo: string; valor: number }[]
   finalizada_em: string | null
   cliente: { id: string; nome: string; documento: string | null } | null
@@ -89,12 +96,14 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
   let seq = 0
   let numeroDav = 0
   const saldoCliente = new Map<string, number>()
-  const tokens = new Set<string>()
+  const tokens = new Map<string, string>() // token -> ação autorizada (uso único)
   const centavos = (n: number) => Math.round(n * 100)
 
   const ativos = (v: VendaFalsa) => v.itens.filter((i) => !i.cancelado)
   const qtd = (v: VendaFalsa) => ativos(v).reduce((s, i) => s + i.quantidade, 0)
   const total = (v: VendaFalsa) => Math.round(ativos(v).reduce((s, i) => s + i.quantidade * i.preco, 0) * 100) / 100
+  /** Soma dos itens a preço de tabela (o que a RPC chama de subtotal). */
+  const bruto = (v: VendaFalsa) => Math.round(ativos(v).reduce((s, i) => s + i.quantidade * i.preco_tabela, 0) * 100) / 100
   const reservado = (produtoId: string) =>
     vendas.filter((v) => v.situacao === 'aberta').reduce((s, v) => s + ativos(v).filter((i) => i.produto_id === produtoId).reduce((a, i) => a + i.quantidade, 0), 0)
 
@@ -128,7 +137,7 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       if (doTerminal.length >= 4) throw new ErroFalso('limite_vendas', 'Máximo de 4 vendas abertas por caixa')
       const v: VendaFalsa = {
         id: `venda-${++seq}`, terminal_id: terminalId, loja_id: lojaId, tipo, situacao: 'aberta', ordem: seq, cliente: null, itens: [],
-        numero: null, desconto: 0, acrescimo: 0, troco: 0, credito_troca: 0, pagamentos: [], finalizada_em: null,
+        numero: null, desconto: 0, acrescimo: 0, troco: 0, credito_troca: 0, observacao: null, pagamentos: [], finalizada_em: null,
       }
       vendas.push(v)
       avisar(v, false)
@@ -166,7 +175,7 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
               : 'Em falta na frente e no fundo'
         throw new ErroFalso('sem_estoque_frente', msg)
       }
-      const item: ItemFalso = { id: `item-${++seq}`, produto_id: p.id, quantidade, preco: p.preco, cancelado: false, ordem: seq }
+      const item: ItemFalso = { id: `item-${++seq}`, produto_id: p.id, quantidade, preco: p.preco, preco_tabela: p.preco, autorizado: false, cancelado: false, ordem: seq }
       v.itens.push(item)
       avisar(v)
       const resto = disponivel - quantidade
@@ -194,14 +203,14 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
         cliente: v.cliente ? { ...v.cliente, telefone: null } : null,
         qtd_itens: qtd(v),
         numero: v.numero,
-        subtotal: total(v),
+        subtotal: bruto(v),
         desconto_valor: v.desconto,
-        desconto_itens: 0,
+        desconto_itens: Math.round((bruto(v) - total(v)) * 100) / 100,
         acrescimo_valor: v.acrescimo,
         total: Math.round((total(v) - v.desconto + v.acrescimo) * 100) / 100,
         troco: v.troco,
         credito_troca: v.credito_troca,
-        observacao: null,
+        observacao: v.observacao,
         aberta_em: new Date(Date.UTC(2026, 11, 1, 13, 0, v.ordem)).toISOString(),
         finalizada_em: v.finalizada_em,
         loja: { codigo: 'PNZ', nome: 'Smoke House PNZ', nome_fantasia: 'Smoke House', razao_social: null, cnpj: null, ie: null, endereco: null, numero: null, bairro: null, cidade: 'Petrolina', uf: 'PE', telefone: null, provisorio: true },
@@ -218,7 +227,7 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
             descricao: p.descricao,
             unidade: 'UN',
             quantidade: i.quantidade,
-            preco_tabela: i.preco,
+            preco_tabela: i.preco_tabela,
             preco_unitario: i.preco,
             total: i.quantidade * i.preco,
             cancelado: i.cancelado,
@@ -247,6 +256,36 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       if (it.cancelado) throw new ErroFalso('item_cancelado', 'Este item já foi cancelado')
       it.cancelado = true
       avisar(v)
+    },
+
+    /** F10: mesmas regras de alterar_preco_item (desconto é contra a tabela; acima do limite do item pede token). */
+    alterarPreco(itemId: string, preco: number, token?: string | null) {
+      const v = vendas.find((x) => x.itens.some((i) => i.id === itemId))
+      const it = v?.itens.find((i) => i.id === itemId)
+      if (!v || !it || it.cancelado) throw new ErroFalso('item_inexistente', 'Item não encontrado')
+      aberta(v.id)
+      if (!(preco > 0)) throw new ErroFalso('preco_invalido', 'Informe um preço maior que zero')
+      const pct = Math.round((Math.max(centavos(it.preco_tabela) - centavos(preco), 0) / centavos(it.preco_tabela)) * 10000) / 100
+      const limite = catalogo.find((x) => x.id === it.produto_id)?.desconto_max || LIMITE_DESCONTO
+      let autorizou = false
+      if (pct > limite) {
+        if (!token || tokens.get(token) !== 'venda.desconto_acima_limite') {
+          throw new ErroFalso('senha_supervisor', 'Esta função pede a senha do supervisor', 'venda.desconto_acima_limite')
+        }
+        tokens.delete(token) // uso único
+        autorizou = true
+      }
+      it.preco = preco
+      it.autorizado = autorizou
+      avisar(v)
+      return { desconto_pct: pct, precisou_autorizar: autorizou }
+    },
+
+    /** F9: observação do cupom (até 300 caracteres; vazio apaga). */
+    definirObservacao(vendaId: string, texto: string) {
+      const v = aberta(vendaId)
+      v.observacao = texto.trim().slice(0, 300) || null
+      avisar(v, false)
     },
 
     cancelarCupom(vendaId: string) {
@@ -288,7 +327,7 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       if (autorizadorId !== 'u-carla') throw new ErroFalso('autorizador_inexistente', 'Escolha quem autoriza')
       if (senha !== '1234') throw new ErroFalso('senha_incorreta', 'Senha incorreta')
       const t = `tok-${++seq}-${acao}`
-      tokens.add(t)
+      tokens.set(t, acao)
       return t
     },
 
@@ -303,12 +342,15 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
         if (p.frente - outros < daVenda) throw new ErroFalso('sem_estoque_frente', `${p.descricao}: Sem estoque na frente de loja`)
       }
       if (desconto < 0 || acrescimo < 0) throw new ErroFalso('valor_invalido', 'Desconto e acréscimo não podem ser negativos')
-      const bruto = centavos(total(v))
-      const totalV = bruto - centavos(desconto) + centavos(acrescimo)
+      // como finalizar_venda: desconto total = descontos dos itens (F10) + F8, contra a soma a preço de tabela
+      const bruto0 = centavos(bruto(v))
+      const descItens = bruto0 - centavos(total(v))
+      const totalV = bruto0 - descItens - centavos(desconto) + centavos(acrescimo)
       if (totalV < 0) throw new ErroFalso('desconto_maior_que_total', 'O desconto não pode passar do total')
-      const pct = bruto > 0 ? Math.round((centavos(desconto) / bruto) * 10000) / 100 : 0
-      if (pct > LIMITE_DESCONTO) {
-        if (!tokenDesconto || !tokens.has(tokenDesconto)) {
+      const pct = bruto0 > 0 ? Math.round(((descItens + centavos(desconto)) / bruto0) * 10000) / 100 : 0
+      const precisaAut = pct > LIMITE_DESCONTO && (desconto > 0 || ativos(v).some((i) => i.preco < i.preco_tabela && !i.autorizado))
+      if (precisaAut) {
+        if (!tokenDesconto || tokens.get(tokenDesconto) !== 'venda.desconto_acima_limite') {
           throw new ErroFalso('senha_supervisor', 'Esta função pede a senha do supervisor', 'venda.desconto_acima_limite')
         }
         tokens.delete(tokenDesconto) // uso único
@@ -371,7 +413,7 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       preco_venda: p.preco,
       preco_atacado: null as unknown as number,
       qtd_min_atacado: null as unknown as number,
-      desconto_max_pct: 0,
+      desconto_max_pct: p.desconto_max ?? 0,
       foto_path: (p.foto_path ?? null) as unknown as string,
       categoria: 'Acessórios',
       marca: 'Zomo',

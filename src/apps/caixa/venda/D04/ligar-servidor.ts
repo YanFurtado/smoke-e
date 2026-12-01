@@ -81,6 +81,20 @@ export async function ligarServidor(page: Page, srv: ServidorFalso) {
       (c.p_token_desconto as string) ?? null,
     ),
   ])
+  await rpc('alterar_preco_item', (c) => [srv.alterarPreco(String(c.p_item_id), Number(c.p_preco_unitario), (c.p_token as string) ?? null)])
+  await rpc('definir_observacao_venda', (c) => srv.definirObservacao(String(c.p_venda_id), String(c.p_observacao ?? '')))
+  // D12 lê o "Desconto máximo sem senha" da loja direto da tabela (RLS libera a leitura)
+  await page.route('**/rest/v1/configuracoes?**', (route) => {
+    const h = route.request().headers()
+    const cors = {
+      'access-control-allow-origin': h['origin'] ?? '*',
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-methods': 'GET,OPTIONS',
+      'access-control-allow-headers': h['access-control-request-headers'] ?? '*',
+    }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    return route.fulfill({ status: 200, headers: cors, json: { desconto_max_sem_senha: 5 } })
+  })
   await rpc('autorizadores', () => srv.autorizadores())
   await rpc('autorizar', (c) => srv.autorizar(String(c.p_acao), String(c.p_autorizador_id), String(c.p_senha)))
   await silenciarImpressao(page)

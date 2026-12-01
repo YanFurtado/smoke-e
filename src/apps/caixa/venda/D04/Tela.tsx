@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Aviso, BarraBusca, BarraCelular, BlocoTotal, Botao, CupomTela, numeroItem, reais, Tecla } from '@/ui'
+import { Aviso, BarraBusca, BarraCelular, BlocoTotal, Botao, CupomTela, cx, numeroItem, reais, Tecla } from '@/ui'
 import { focarComTextoSelecionado, useLeitorCodigo } from '@/lib/dispositivos'
 import { definirClienteVenda, ErroRpc } from '@/lib/rpc'
 import { caminhoDaTela, useConfirmar, useModoCaixa, useSessaoCaixa, useTeclasDaTela } from '@/apps/caixa/_moldura'
@@ -17,6 +17,7 @@ import { BuscaProduto, type ProdutoBusca } from '@/apps/caixa/venda/D03'
 import { MenuPrincipal } from '@/apps/caixa/venda/D11'
 import { FaixaEstoqueBaixo } from '@/apps/caixa/venda/D04b'
 import { ProdutoSemEstoque, type ProdutoParaAviso } from '@/apps/caixa/venda/D05'
+import { AlterarValor, Observacao, type ItemDoCupom } from '@/apps/caixa/venda/D12'
 import { FormasPagamento, imprimirCupom } from '@/apps/caixa/venda/D07'
 import { CancelarD06, type ItemParaCancelar } from './encaixes'
 import { avisoSemTela, ehMovimento, JanelasDeCliente, JanelasDeMovimento, useDesativadasPeloCaixa, type AcaoMenu, type AcaoMovimento } from './janelas'
@@ -57,6 +58,8 @@ export default function VendaEmAndamento() {
   const [menuAberto, setMenuAberto] = useState(false)
   const [clienteAberto, setClienteAberto] = useState(false)
   const [pagamentoAberto, setPagamentoAberto] = useState(false)
+  const [alterandoValor, setAlterandoValor] = useState(false) // F10 (D12)
+  const [observando, setObservando] = useState(false) // F9 (D12)
   // D05: produto recusado por falta de estoque na frente (o produto não entrou na venda)
   const [semEstoque, setSemEstoque] = useState<{ produto: ProdutoParaAviso; mensagem: string; retorno: 'barra' | 'busca' } | null>(null)
   // mensagem da venda finalizada que acompanha a volta ao Caixa livre
@@ -71,7 +74,7 @@ export default function VendaEmAndamento() {
   const campo = useRef<HTMLInputElement>(null)
   const fila = useRef<Promise<unknown>>(Promise.resolve())
 
-  const janelaAberta = busca !== null || cancelando !== null || menuAberto || clienteAberto || movimento !== null || pagamentoAberto || semEstoque !== null
+  const janelaAberta = busca !== null || cancelando !== null || menuAberto || clienteAberto || movimento !== null || pagamentoAberto || semEstoque !== null || alterandoValor || observando
   const caixaLivre = modo === 'nfce' ? caminhoDaTela('N01') : caminhoDaTela('D02')
 
   const itensAtivos = useMemo(() => (detalhe?.itens ?? []).filter((i) => !i.cancelado), [detalhe])
@@ -335,6 +338,23 @@ export default function VendaEmAndamento() {
     setPagamentoAberto(true)
   }
   const abrirCliente = () => setClienteAberto(true)
+  // F10: precisa de item no cupom. F9: precisa da venda (a primeira leitura abre a venda).
+  const abrirAlterarValor = () => {
+    if (!atual || !detalhe || itensAtivos.length === 0) {
+      mostrarErro('Não há item para alterar o valor', 'aviso', 'Lance um produto antes de apertar F10.')
+      return
+    }
+    setAviso(null)
+    setAlterandoValor(true)
+  }
+  const abrirObservacao = () => {
+    if (!atual || !detalhe) {
+      mostrarErro('Não há venda aberta para a observação', 'aviso', 'Lance um produto antes de apertar F9.')
+      return
+    }
+    setAviso(null)
+    setObservando(true)
+  }
 
   const definirCliente = async (clienteId: string | null) => {
     const vendaId = await garantirVenda()
@@ -355,6 +375,8 @@ export default function VendaEmAndamento() {
     else if (acao === 'nova_venda') novaVenda()
     else if (acao === 'trocar_venda') trocarVenda()
     else if (acao === 'cancelar_cupom') void cancelarCupom()
+    else if (acao === 'alterar_valor') abrirAlterarValor()
+    else if (acao === 'observacao') abrirObservacao()
     else if (ehMovimento(acao)) setMovimento(acao)
     else mostrarErro(avisoSemTela(acao), 'aviso')
   }
@@ -365,8 +387,8 @@ export default function VendaEmAndamento() {
     { tecla: 'F6', rotulo: 'Cancelar cupom', acao: () => void cancelarCupom() },
     { tecla: 'F7', rotulo: 'Nova venda', acao: novaVenda },
     { tecla: 'F8', rotulo: 'Trocar venda', acao: trocarVenda },
-    { tecla: 'F9', acao: semAcaoAinda }, // observação (D12, Onda 2)
-    { tecla: 'F10', rotulo: 'Alterar valor', acao: semAcaoAinda }, // D12 (Onda 2)
+    { tecla: 'F9', acao: abrirObservacao }, // D12
+    { tecla: 'F10', rotulo: 'Alterar valor', acao: abrirAlterarValor }, // D12
     { tecla: 'F11', rotulo: 'Menu', acao: abrirMenu }, // D11
     ...(aviso ? [{ tecla: 'Esc', acao: fecharAviso }] : []),
   ])
@@ -442,7 +464,8 @@ export default function VendaEmAndamento() {
 
       <div className="order-3 flex min-h-0 flex-col gap-4 tablet:col-start-2 tablet:row-start-2">
         <UltimoItem item={ultimoItem} className="shrink-0" />
-        <div className="mt-auto flex flex-col gap-4">
+        {/* no celular o total fica na barra de baixo: sem faixa, este bloco não ocupa lugar */}
+        <div className={cx('mt-auto flex-col gap-4', alertaEstoque ? 'flex' : 'hidden tablet:flex')}>
           <FaixaEstoqueBaixo alerta={alertaEstoque} />
           <BlocoTotal total={total} itens={qtdItens} className="hidden tablet:flex" />
         </div>
@@ -500,6 +523,42 @@ export default function VendaEmAndamento() {
           aoFechar={() => setBusca(null)}
         />
       }
+
+      {alterandoValor && (
+        <AlterarValor
+          itens={itensAtivos.map(
+            (i): ItemDoCupom => ({
+              id: i.id,
+              produtoId: i.produto_id,
+              codigo: i.codigo,
+              descricao: i.descricao,
+              quantidade: i.quantidade,
+              precoTabela: Number(i.preco_tabela),
+              precoUnitario: Number(i.preco_unitario),
+              foto_path: produtos[i.produto_id]?.foto_path,
+              marca: produtos[i.produto_id]?.marca,
+            }),
+          )}
+          totalVenda={total}
+          aoConcluir={(alterou) => {
+            setAlterandoValor(false)
+            if (alterou) void recarregar().catch(() => {})
+          }}
+        />
+      )}
+
+      {observando && detalhe && (
+        <Observacao
+          vendaId={detalhe.id}
+          atual={detalhe.observacao}
+          aoFechar={() => setObservando(false)}
+          aoGravar={(texto) => {
+            setObservando(false)
+            mostrarErro(texto ? 'Observação gravada no cupom' : 'Observação apagada do cupom', 'positivo')
+            void recarregar().catch(() => {})
+          }}
+        />
+      )}
 
       {semEstoque && <ProdutoSemEstoque produto={semEstoque.produto} mensagem={semEstoque.mensagem} aoVoltar={voltarDoSemEstoque} />}
 

@@ -34,6 +34,8 @@ export function rpcFalso(srv: () => ServidorFalso) {
         (a.p_token_desconto as string) ?? null,
       ),
     ),
+    alterarPrecoItem: r((a) => srv().alterarPreco(String(a.p_item_id), Number(a.p_preco_unitario), (a.p_token as string) ?? null)),
+    definirObservacaoVenda: r((a) => srv().definirObservacao(String(a.p_venda_id), String(a.p_observacao ?? ''))),
     autorizadores: r(() => srv().autorizadores()),
     autorizar: r((a) => srv().autorizar(String(a.p_acao), String(a.p_autorizador_id), String(a.p_senha))),
   }
