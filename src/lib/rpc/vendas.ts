@@ -66,7 +66,7 @@ export async function desfazerTroca(args: Args<'desfazer_troca'>): Promise<Retor
   return await chamar('desfazer_troca', args)
 }
 
-/** Numa transação: caixa aberto, estoque da frente, formas (troco só em forma que aceita), crédito do cliente, PRAZO (limite, bloqueio, vencida pede token), desconto acima do limite pede token, número da loja (DAV) ou da série do terminal (NFC-e), baixa da frente, pagamentos, títulos e crédito.
+/** Numa transação: caixa aberto (NFC-e fica aguardando_autorizacao até a SEFAZ autorizar, P15), estoque da frente, formas (troco só em forma que aceita), crédito do cliente, PRAZO (limite, bloqueio, vencida pede token), desconto acima do limite pede token, número da loja (DAV) ou da série do terminal (NFC-e), baixa da frente, pagamentos, títulos e crédito.
  * Telas: D07,D07b,D08,N01,N02 · situação: pronta */
 export async function finalizarVenda(args: Args<'finalizar_venda'>): Promise<FinalizarVenda> {
   return primeira(await chamar('finalizar_venda', args)) as unknown as FinalizarVenda
