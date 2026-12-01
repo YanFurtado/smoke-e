@@ -5,6 +5,7 @@
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { test, expect, capturarTela, fixarHora } from '../../../../../tests/e2e/utilitarios/teste'
 import { criarServidorFalso, ErroFalso, type ServidorFalso } from './servidor-falso'
+import { buscaFalsa, fichaDe } from '@/apps/caixa/clientes/D13/dados-teste'
 
 const SERVIDOR = '2026-12-01T10:12:00-03:00'
 const vitrine = (url: string, terminal = 1) =>
@@ -55,6 +56,12 @@ async function ligarServidor(page: Page, srv: ServidorFalso) {
   await rpc('lancar_item', (c) => [srv.lancar(String(c.p_venda_id), String(c.p_produto_id), Number(c.p_quantidade ?? 1))])
   await rpc('cancelar_item', (c) => srv.cancelarItem(String(c.p_item_id)))
   await rpc('cancelar_venda_aberta', (c) => srv.cancelarCupom(String(c.p_venda_id)))
+  await rpc('buscar_clientes', (c) => buscaFalsa(String(c.p_texto ?? '')))
+  await rpc('ficha_cliente', (c) => fichaDe(String(c.p_cliente_id)))
+  await rpc('definir_cliente_venda', (c) => {
+    const ficha = c.p_cliente_id ? fichaDe(String(c.p_cliente_id)) : null
+    srv.definirCliente(String(c.p_venda_id), ficha ? { id: ficha.id, nome: ficha.nome, documento: ficha.documento } : null)
+  })
   await realtimeFalso(page, srv)
 }
 
@@ -283,5 +290,46 @@ test.describe('D04 · Venda em andamento', () => {
     await page.keyboard.press('F6')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeVisible()
+  })
+
+  test('VE-07 · F1 identifica o cliente (D13) só pelo teclado; F11 abre o menu e Sangria sem tela avisa', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
+    const srv = criarServidorFalso()
+    vendaCom(srv, [['p-6264', 1]])
+    await ligarServidor(page, srv)
+    await fixarHora(page, SERVIDOR)
+    await page.goto(vitrine('/caixa/venda'))
+    await expect(cupom(page).getByRole('listitem')).toHaveCount(1)
+
+    await page.keyboard.press('F1')
+    const janela = page.getByRole('dialog', { name: 'Identificar cliente' })
+    await expect(janela).toBeVisible()
+    await page.keyboard.type('mariana')
+    await expect(janela.getByRole('option', { name: /Mariana Albuquerque/ })).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(janela).toHaveCount(0)
+    await expect(cupom(page)).toContainText('Mariana Albuquerque')
+    await expect(barra(page).getByRole('tab', { selected: true })).toContainText('Venda 1 · Mariana')
+
+    await page.keyboard.press('F11')
+    const menu = page.getByRole('menu', { name: 'Menu principal' })
+    await expect(menu).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: /Trocar de venda/ })).toHaveAttribute('aria-disabled', 'true')
+    await menu.getByRole('menuitem', { name: /Sangria/ }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Sangria ainda não disponível neste caixa')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('Sangria ainda não disponível neste caixa')).toHaveCount(0)
+  })
+
+  test('VE-07 · toque: ☰ abre o menu no Caixa livre e na venda', async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.use.hasTouch, 'só tablet e celular')
+    const srv = criarServidorFalso()
+    await ligarServidor(page, srv)
+    await fixarHora(page, SERVIDOR)
+    await page.goto(vitrine('/caixa'))
+    await page.getByRole('button', { name: 'Menu principal' }).tap()
+    await expect(page.getByRole('menu', { name: 'Menu principal' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: /Cancelar cupom/ })).toHaveAttribute('aria-disabled', 'true')
   })
 })
