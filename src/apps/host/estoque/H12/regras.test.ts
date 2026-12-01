@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { NOTA_EXEMPLO } from './exemplo'
 import {
-  diasEntre, erroVencimento, formatarCnpj, formatarNumeroNota, isoDeBr, ligacaoDoItem, mascaraData, montarItens, motivoDeNaoEntrar, nomeSugerido,
+  dadosFiscaisDaNota, diasEntre, erroVencimento, errosFiscais, novosDaNota, formatarCnpj, formatarNumeroNota, isoDeBr, ligacaoDoItem, mascaraData, montarItens, motivoDeNaoEntrar, nomeSugerido,
   pendencias, produtoDoItem, somarDias, statusDoItem, unidadeDoCadastro, vencimentoPadrao, type Escolha,
 } from './regras'
 
@@ -88,5 +88,24 @@ describe('H12 · regras', () => {
     expect(nomeSugerido('SEDA ZOMO SLIM KS PRETA')).toBe('Seda zomo slim ks preta')
     expect(unidadeDoCadastro('pct')).toBe('PCT')
     expect(unidadeDoCadastro('KG')).toBe('UN')
+  })
+
+  test('ES-06 · dados fiscais do item (se o banco devolver) e conferência de NCM e CEST', () => {
+    expect(dadosFiscaisDaNota(item(6))).toEqual({ ncm: '', cest: '', origem: null })
+    expect(dadosFiscaisDaNota({ ...item(6), ncm: '2402.20.00', cest: '02.001.00', origem: 1 } as never)).toEqual({ ncm: '24022000', cest: '0200100', origem: 1 })
+    expect(dadosFiscaisDaNota({ ...item(6), origem: 12 } as never).origem).toBeNull()
+    expect(errosFiscais('', '')).toEqual({})
+    expect(errosFiscais('2402', '')).toEqual({ ncm: 'NCM com 8 dígitos' })
+    expect(errosFiscais('24022000', '12')).toEqual({ cest: 'CEST com 7 dígitos' })
+    expect(errosFiscais('24022000', '')).toEqual({ cest: 'Cigarro, charuto e fumo (NCM 2402 e 2403) exigem CEST' })
+    expect(errosFiscais('24022000', '0200100')).toEqual({})
+    expect(errosFiscais('39269090', '')).toEqual({})
+  })
+
+  test('ES-06 · produtos novos da nota: só os que vão entrar ficam com dados fiscais pendentes', () => {
+    const e: Record<number, Escolha> = { 6: { tipo: 'novo', produto_id: 'p-novo', nome: 'Seda nova' }, 7: { tipo: 'fora' } }
+    expect(novosDaNota(NOTA_EXEMPLO.itens, e)).toEqual([{ id: 'p-novo', nome: 'Seda nova' }])
+    expect(novosDaNota(NOTA_EXEMPLO.itens, { ...e, 6: { tipo: 'fora' } })).toEqual([])
+    expect(novosDaNota(NOTA_EXEMPLO.itens, { 7: { tipo: 'novo', produto_id: 'x', nome: 'Fracionado' } })).toEqual([]) // fracionado bloqueia, não entra
   })
 })
