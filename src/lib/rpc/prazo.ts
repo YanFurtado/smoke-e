@@ -18,7 +18,7 @@ export async function contasReceberQuadros(args: Args<'contas_receber_quadros'>)
   return await chamar('contas_receber_quadros', args)
 }
 
-/** Baixa na data de hoje: encargos e depois principal, da mais antiga para a mais nova; parcial deixa o resto com o vencimento original, multa não volta e juros recomeçam hoje. Formas somam exatamente o valor pago e entram na conta de cada forma. Devolve o recibo. Dispensar multa e juros usa p_token_dispensa (ou p_token, como antes); desconto acima do limite usa p_token_desconto (duas ações, duas senhas). Idempotente por p_uuid_local: repetir devolve o recibo já emitido.
+/** Baixa na data de hoje: encargos e depois principal, da mais antiga para a mais nova; parcial deixa o resto com o vencimento original, multa não volta e juros recomeçam hoje. Formas somam exatamente o valor pago e entram na conta de cada forma. Devolve o recibo. Dispensar multa e juros usa p_token_dispensa (ou p_token, como antes); desconto acima do limite usa p_token_desconto (duas ações, duas senhas). Idempotente por p_uuid_local: repetir devolve o recibo já emitido. O mesmo uuid com outras parcelas, valor, desconto ou dispensa é recusado (uuid_local_em_uso).
  * Telas: H15,H16 · situação: pronta */
 export async function darBaixa(args: Args<'dar_baixa'>): Promise<Retorno<'dar_baixa'>> {
   return await chamar('dar_baixa', args)

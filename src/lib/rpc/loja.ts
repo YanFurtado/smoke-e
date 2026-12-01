@@ -146,7 +146,7 @@ export async function lojaColaboradorLink(args: Args<'loja_colaborador_link'>): 
   return await chamar('loja_colaborador_link', args)
 }
 
-/** Público (anon): registra o pedido como venda aberta com reserva da Frente (P6). Valida 18+, WhatsApp, bairro, estoque; calcula 3 por 2, 5% no Pix e taxa no servidor; sem boleto (P7). Dinheiro com troco_para menor que o total é recusado (troco_insuficiente; troco_invalido se não for número). Colaborador por colaborador_id (de eco_colaborador_do_link) ou pelo link (slug ou login), validado de novo aqui. Devolve código, a mensagem do WhatsApp e o que foi gravado: criado_em (hora do servidor), subtotal, descontos (3 por 2 e Pix), taxa de entrega e os itens (produto, quantidade, preço unitário e total).
+/** Público (anon): registra o pedido como venda aberta com reserva da Frente (P6). Valida 18+, WhatsApp, bairro, estoque; calcula 3 por 2, 5% no Pix e taxa no servidor; sem boleto (P7). Dinheiro com troco_para menor que o total é recusado (troco_insuficiente; troco_invalido se não for número). Colaborador por colaborador_id (de eco_colaborador_do_link) ou pelo link (slug ou login), validado de novo aqui. Devolve código, a mensagem do WhatsApp e o que foi gravado: criado_em (hora do servidor), subtotal, descontos (3 por 2 e Pix), taxa de entrega e os itens (produto, quantidade, preço unitário e total). Idempotente por uuid_local, com trava para dois envios simultâneos; o mesmo uuid com outros itens, quantidades, forma de pagamento ou entrega é recusado (uuid_local_em_uso).
  * Telas: E08,E09,E10,E11,E12,E15 · situação: pronta · público (anon) */
 export async function lojaCriarPedido(args: Args<'loja_criar_pedido'>): Promise<PedidoCriado> {
   return primeira(await chamar('loja_criar_pedido', args)) as unknown as PedidoCriado
@@ -158,7 +158,7 @@ export async function lojaLojas(): Promise<Retorno<'loja_lojas'>> {
   return await chamar('loja_lojas', undefined)
 }
 
-/** Público (anon): o pedido já criado com esse uuid_local (código, itens, totais, criado_em e mensagem do WhatsApp) ou nenhum. A E12 consulta antes de criar de novo quando a resposta se perdeu e o carrinho mudou.
+/** Público (anon): o pedido já criado com esse uuid_local (código, itens, totais, criado_em e mensagem do WhatsApp) ou nenhum. A E12 consulta antes de criar de novo quando a resposta se perdeu e o carrinho mudou. Só pedidos das últimas 24 horas.
  * Telas: E12,E11 · situação: pronta · público (anon) */
 export async function lojaPedidoPorUuid(args: Args<'loja_pedido_por_uuid'>): Promise<PedidoCriado | null> {
   return ((await chamar('loja_pedido_por_uuid', args)) as unknown as PedidoCriado[])[0] ?? null
