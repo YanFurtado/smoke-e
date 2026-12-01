@@ -71,4 +71,27 @@ final class ReemissaoDuplicidadeTest extends TestCase
         self::assertNull(ServicoSefaz::chaveDoMotivo('Rejeição: Duplicidade de NF-e, com diferença na Chave de Acesso'));
         self::assertNull(ServicoSefaz::chaveDoMotivo('[chNFe:123]'));
     }
+
+    public function testDhEmiDoXmlAssinado(): void
+    {
+        self::assertSame('2026-11-30T10:00:00-03:00', ServicoSefaz::dhEmiDoXml('<NFe><infNFe><ide><dhEmi>2026-11-30T10:00:00-03:00</dhEmi></ide></infNFe></NFe>'));
+        self::assertNull(ServicoSefaz::dhEmiDoXml('<NFe/>'));
+    }
+
+    public function testProcEventoDoCancelamentoSaiDaProprioConsulta(): void
+    {
+        $ns = 'http://www.portalfiscal.inf.br/nfe';
+        $consulta = '<retConsSitNFe versao="4.00" xmlns="' . $ns . '"><cStat>101</cStat><xMotivo>Cancelamento de NF-e homologado</xMotivo>'
+            . '<procEventoNFe versao="1.00"><evento versao="1.00"><infEvento><tpEvento>110111</tpEvento></infEvento></evento>'
+            . '<retEvento versao="1.00"><infEvento><cStat>135</cStat><nProt>126260000000099</nProt></infEvento></retEvento></procEventoNFe></retConsSitNFe>';
+        $ev = ServicoSefaz::eventoDeCancelamento($consulta);
+        self::assertNotNull($ev);
+        self::assertSame('126260000000099', $ev['protocolo']);
+        self::assertSame('135', $ev['cstat']);
+        self::assertStringContainsString('procEventoNFe', $ev['xml']);
+        self::assertStringContainsString('110111', $ev['xml']);
+        // outro tipo de evento (ex.: carta de correção) não é o cancelamento
+        self::assertNull(ServicoSefaz::eventoDeCancelamento(str_replace('110111', '110110', $consulta)));
+        self::assertNull(ServicoSefaz::eventoDeCancelamento('lixo'));
+    }
 }

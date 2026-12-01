@@ -51,6 +51,7 @@ final class Aplicacao
             return match ($caminho) {
                 '/v1/nfce/montar' => [200, $this->montar($req, false)],
                 '/v1/nfce/emitir' => [200, $this->montar($req, true)],
+                '/v1/nfce/transmitir' => [200, $this->transmitir($req)],
                 '/v1/nfce/consultar' => [200, $this->consultar($req)],
                 '/v1/nfce/cancelar' => [200, $this->cancelar($req)],
                 '/v1/nfce/inutilizar' => [200, $this->inutilizar($req)],
@@ -94,7 +95,9 @@ final class Aplicacao
         if (!$emitir && !$temCertificado) {
             return $out + ['situacao' => 'montada', 'assinada' => false, 'xml_base64' => base64_encode($m['xml'])];
         }
-        if ($emitir) {
+        // `para_transmitir` (montar em duas etapas: assinar, guardar o XML e só então transmitir por /v1/nfce/transmitir): a guarda de
+        // ambiente vale já aqui, para a transmissão desligada recusar antes de assinar, como em /v1/nfce/emitir.
+        if ($emitir || ($req['para_transmitir'] ?? false) === true) {
             // Vale também para a contingência: o cupom tpEmis 9 já é documento fiscal.
             $this->config->exigirTransmissao($p['ambiente']);
         }
@@ -113,12 +116,33 @@ final class Aplicacao
             // Transmitir depois é com /v1/nfce/emitir de novo (mesmo XML) ou rota própria (FS-06).
             return $out + [
                 'situacao' => 'contingencia',
+                'dh_emi' => ServicoSefaz::dhEmiDoXml($assinado),
                 'xml_base64' => base64_encode($assinado),
                 'danfe_pdf_base64' => base64_encode(ServicoSefaz::danfe($assinado)),
             ];
         }
 
         return $this->transmitirAssinado($tools, $assinado, $p['ambiente'], $out);
+    }
+
+    /**
+     * Segunda etapa da emissão: transmite o XML que /v1/nfce/montar (com `para_transmitir`) assinou e a Edge Function já guardou no
+     * Storage. Assim a chave e o XML existem antes de a SEFAZ ser chamada, e uma queda ou tempo esgotado no meio ainda deixa a
+     * nota recuperável (consulta pela chave e procNFe com o XML guardado).
+     *
+     * @param array<string,mixed> $req
+     * @return array<string,mixed>
+     */
+    private function transmitir(array $req): array
+    {
+        [$loja, $amb, $emit] = $this->cabecalho($req);
+        $assinado = base64_decode((string) ($req['xml_assinado_base64'] ?? ''), true);
+        if (!is_string($assinado) || $assinado === '') {
+            throw new ErroValidacao(['xml_assinado_base64 obrigatório']);
+        }
+        $chave = ServicoSefaz::chaveDoXml($assinado);
+        $tools = $this->sefaz->tools($emit, $amb, $this->credenciais->resolver($req, $loja));
+        return $this->transmitirAssinado($tools, $assinado, $amb, ['chave' => $chave]);
     }
 
     /**
@@ -164,9 +188,10 @@ final class Aplicacao
     }
 
     /**
-     * Consulta pela chave. Com `xml_assinado_base64` (o XML que a loja guardou ao assinar) e a nota autorizada, devolve também o
-     * procNFe (`xml_base64`) e o DANFE: é como se recupera uma nota autorizada cuja resposta se perdeu. Se o XML guardado não é o
-     * da nota autorizada (digest diferente), `xml_base64` vem null com um aviso.
+     * Consulta pela chave. Com `xmls_assinados_base64` (todos os XMLs assinados que a loja guardou nas tentativas, um por tentativa)
+     * e a nota autorizada, devolve também o procNFe (`xml_base64`), o DANFE e o dhEmi do XML que casou: é como se recupera uma nota
+     * autorizada cuja resposta se perdeu. Nenhum XML casa (digest diferente): `xml_base64` vem null com um aviso. Nota cancelada:
+     * devolve o procEventoNFe do cancelamento (`xml_evento_base64`) e o protocolo do evento, extraídos da própria consulta.
      *
      * @param array<string,mixed> $req @return array<string,mixed>
      */
@@ -175,21 +200,45 @@ final class Aplicacao
         [$loja, $amb, $emit] = $this->cabecalho($req);
         $tools = $this->sefaz->tools($emit, $amb, $this->credenciais->resolver($req, $loja));
         $r = $this->sefaz->consultar($tools, (string) ($req['chave'] ?? ''), $amb);
-        $resposta = $r['protocolo_xml'] ?? null;
-        unset($r['protocolo_xml']);
-        $guardado = isset($req['xml_assinado_base64']) ? base64_decode((string) $req['xml_assinado_base64'], true) : false;
-        if (($r['situacao'] ?? '') === 'autorizada' && is_string($guardado) && $guardado !== '' && is_string($resposta)) {
-            $proc = ServicoSefaz::procNfe($guardado, $resposta);
+        $resposta = $r['resposta_xml'] ?? null;
+        unset($r['resposta_xml'], $r['protocolo_xml']);
+
+        $guardados = [];
+        foreach (is_array($req['xmls_assinados_base64'] ?? null) ? $req['xmls_assinados_base64'] : [] as $b64) {
+            $x = is_string($b64) ? base64_decode($b64, true) : false;
+            if (is_string($x) && $x !== '') {
+                $guardados[] = $x;
+            }
+        }
+        if (($r['situacao'] ?? '') === 'autorizada' && $guardados !== [] && is_string($resposta)) {
+            $proc = null;
+            $usado = null;
+            foreach ($guardados as $x) {
+                $proc = ServicoSefaz::procNfe($x, $resposta);
+                if ($proc !== null) {
+                    $usado = $x;
+                    break;
+                }
+            }
             $r['xml_base64'] = $proc !== null ? base64_encode($proc) : null;
-            if ($proc === null) {
-                $r['avisos'] = ['o XML guardado não é o da nota autorizada: não foi possível montar o procNFe'];
+            if ($proc === null || $usado === null) {
+                $r['avisos'] = ['nenhum dos XMLs guardados é o da nota autorizada: não foi possível montar o procNFe'];
             } else {
+                $r['dh_emi'] = ServicoSefaz::dhEmiDoXml($usado);
                 try {
                     $r['danfe_pdf_base64'] = base64_encode(ServicoSefaz::danfe($proc));
-                } catch (ErroValidacao $e) {
+                } catch (\Throwable $e) {
                     $r['danfe_pdf_base64'] = null; // DANFE é acessório: a nota já está autorizada
                     $r['avisos'] = [$e->getMessage()];
                 }
+            }
+        }
+        if (($r['situacao'] ?? '') === 'cancelada' && is_string($resposta)) {
+            $ev = ServicoSefaz::eventoDeCancelamento($resposta);
+            if ($ev !== null) {
+                $r['xml_evento_base64'] = base64_encode($ev['xml']);
+                $r['protocolo_evento'] = $ev['protocolo'];
+                $r['cstat_evento'] = $ev['cstat'];
             }
         }
         return $r;

@@ -194,8 +194,9 @@ final class ServicoSefaz
             'motivo' => (string) ($st->xMotivo ?? ''),
             'protocolo' => (string) ($prot->nProt ?? ''),
             'data_autorizacao' => (string) ($prot->dhRecbto ?? ''),
-            // retorno bruto: o Complements usa para juntar o protocolo ao XML assinado
+            // retorno bruto: o Complements usa para juntar o protocolo ao XML assinado; o procEventoNFe do cancelamento sai dele
             'protocolo_xml' => $situacao === 'autorizada' ? $resp : null,
+            'resposta_xml' => $resp,
         ];
     }
 
@@ -215,11 +216,15 @@ final class ServicoSefaz
         }
         if ($chaveSubstituta !== null) {
             self::conferirChave($chaveSubstituta);
-            $resp = $tools->sefazCancelaPorSubstituicao($chave, $just, $protocolo, $chaveSubstituta, $this->config->verProc);
-            $tipo = '110112';
-        } else {
-            $resp = $tools->sefazCancela($chave, $just, $protocolo);
-            $tipo = '110111';
+        }
+        $tipo = $chaveSubstituta !== null ? '110112' : '110111';
+        try {
+            $resp = $chaveSubstituta !== null
+                ? $tools->sefazCancelaPorSubstituicao($chave, $just, $protocolo, $chaveSubstituta, $this->config->verProc)
+                : $tools->sefazCancela($chave, $just, $protocolo);
+        } catch (\Throwable $e) {
+            // O evento pode ter sido registrado e a resposta se perdido: quem chamou manda consultar (200 com sem_resposta, não 500).
+            return ['sem_resposta' => true, 'ja_cancelada' => false, 'tipo_evento' => $tipo, 'cancelada' => false, 'cstat' => '', 'motivo' => 'sem resposta da SEFAZ: ' . mb_substr($e->getMessage(), 0, 300), 'protocolo' => '', 'data_evento' => '', 'xml_evento' => null];
         }
         $st = (new Standardize())->toStd($resp);
         $ev = $st->retEvento->infEvento ?? $st;
@@ -228,15 +233,22 @@ final class ServicoSefaz
         $motivo = (string) ($ev->xMotivo ?? $st->xMotivo ?? '');
         $protocolo = (string) ($ev->nProt ?? '');
         $jaCancelada = false;
+        $xmlEvento = null;
         if ($cstat === '573') {
             // Duplicidade de evento: o cancelamento já foi registrado (a resposta anterior se perdeu). A consulta pela chave confirma.
-            // O protocolo e o XML do evento original não vêm na consulta: protocolo pode ficar vazio e o XML do evento, sem guardar.
             $c = $this->consultar($tools, $chave, $ambiente);
             if (($c['situacao'] ?? '') === 'cancelada') {
                 $ok = true;
                 $jaCancelada = true;
                 $motivo = ($c['motivo'] ?? '') !== '' ? (string) $c['motivo'] : $motivo;
-                $protocolo = ($c['protocolo'] ?? '') !== '' ? (string) $c['protocolo'] : $protocolo;
+                // O procEventoNFe do cancelamento original vem dentro da consulta: protocolo e XML do evento.
+                $evCons = is_string($c['resposta_xml'] ?? null) ? self::eventoDeCancelamento($c['resposta_xml']) : null;
+                if ($evCons !== null) {
+                    $xmlEvento = $evCons['xml'];
+                    $protocolo = $evCons['protocolo'] !== '' ? $evCons['protocolo'] : $protocolo;
+                } elseif (($c['protocolo'] ?? '') !== '') {
+                    $protocolo = (string) $c['protocolo'];
+                }
             }
         }
         return [
@@ -247,7 +259,7 @@ final class ServicoSefaz
             'motivo' => $motivo,
             'protocolo' => $protocolo,
             'data_evento' => (string) ($ev->dhRegEvento ?? ''),
-            'xml_evento' => $ok && !$jaCancelada ? self::xmlDoEvento($tools, $resp) : null,
+            'xml_evento' => $jaCancelada ? $xmlEvento : ($ok ? self::xmlDoEvento($tools, $resp) : null),
         ];
     }
 
@@ -317,6 +329,34 @@ final class ServicoSefaz
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * procEventoNFe do cancelamento (110111 ou 110112, homologado) dentro de uma resposta de consulta (retConsSitNFe).
+     *
+     * @return array{xml:string, protocolo:string, cstat:string}|null
+     */
+    public static function eventoDeCancelamento(string $respostaConsulta): ?array
+    {
+        $dom = new \DOMDocument();
+        if (!@$dom->loadXML($respostaConsulta)) {
+            return null;
+        }
+        $xp = new \DOMXPath($dom);
+        $xp->registerNamespace('n', 'http://www.portalfiscal.inf.br/nfe');
+        foreach ($xp->query('//n:procEventoNFe') ?: [] as $proc) {
+            $tp = $xp->evaluate('string(n:evento/n:infEvento/n:tpEvento)', $proc);
+            $cstat = (string) $xp->evaluate('string(n:retEvento/n:infEvento/n:cStat)', $proc);
+            if (in_array($tp, ['110111', '110112'], true) && in_array($cstat, ['135', '136', '155'], true)) {
+                $xml = $dom->saveXML($proc);
+                return $xml === false ? null : [
+                    'xml' => $xml,
+                    'protocolo' => (string) $xp->evaluate('string(n:retEvento/n:infEvento/n:nProt)', $proc),
+                    'cstat' => $cstat,
+                ];
+            }
+        }
+        return null;
     }
 
     /** dhEmi do XML assinado (a hora que vale na nota; o banco grava a do XML autorizado). */
