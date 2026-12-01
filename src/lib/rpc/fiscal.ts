@@ -6,7 +6,7 @@ import type { PreparoEmissao } from './tipos-retorno'
 void ErroRpc
 void primeira
 
-/** P15: desiste da NFC-e rejeitada (senha do supervisor): a venda é cancelada (estoque e crédito voltam; DAV importado volta a finalizado) e o número fica para inutilizar (fiscal_preparar_inutilizacao).
+/** P15: desiste da NFC-e rejeitada (senha do supervisor): a venda é cancelada (estoque e crédito voltam; DAV importado volta a finalizado) e o número fica para inutilizar (fiscal_preparar_inutilizacao). Só vale com a nota rejeitada: pendente é recusada (nfce_pendente, "Consulte a nota na SEFAZ antes de abandonar"), porque a SEFAZ pode ter autorizado sem a resposta chegar.
  * Telas: N07 · situação: pronta */
 export async function abandonarNfceRejeitada(args: Args<'abandonar_nfce_rejeitada'>): Promise<Retorno<'abandonar_nfce_rejeitada'>> {
   return await chamar('abandonar_nfce_rejeitada', args)

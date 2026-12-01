@@ -1,7 +1,7 @@
 // Gerado por scripts/db/gerar-rpc.mjs a partir dos comentários das funções no banco. Não editar à mão.
 /* eslint-disable */
 import { chamar, primeira, ErroRpc, type Args, type Retorno } from './_base'
-import type { ExtratoCliente, Recibo, SimulacaoBaixa } from './tipos-retorno'
+import type { ExtratoCliente, FichaPrazo, Recibo, SimulacaoBaixa } from './tipos-retorno'
 
 void ErroRpc
 void primeira
@@ -34,6 +34,12 @@ export async function desfazerBaixa(args: Args<'desfazer_baixa'>): Promise<Retor
  * Telas: H14 · situação: pronta */
 export async function extratoCliente(args: Args<'extrato_cliente'>): Promise<ExtratoCliente> {
   return (await chamar('extrato_cliente', args)) as unknown as ExtratoCliente
+}
+
+/** Cabeçalho da ficha a prazo: limite, em aberto e vencido (principal, somando todas as lojas), bloqueio a prazo e de vendas, disponível (limite − em aberto, 0 se bloqueado) e situação (bloqueado, em_atraso, em_dia). Permissão financeiro.receber_ver.
+ * Telas: H14 · situação: pronta */
+export async function fichaPrazo(args: Args<'ficha_prazo'>): Promise<FichaPrazo> {
+  return (await chamar('ficha_prazo', args)) as unknown as FichaPrazo
 }
 
 /** Parcelas com venda, vencimento, dias de atraso, valor, pago, multa, juros e total hoje. Filtros: aberto, vencidas, quitadas, todas.

@@ -30,7 +30,7 @@ export async function estoqueDesfazerTransferencia(args: Args<'estoque_desfazer_
   return await chamar('estoque_desfazer_transferencia', args)
 }
 
-/** Entrada manual (motivos: compra_sem_nota, devolucao_cliente, bonificacao, ajuste_inventario, transferencia_outra_loja, outro). Custo diferente entra no histórico.
+/** Entrada manual (motivos: compra_sem_nota, devolucao_cliente, bonificacao, ajuste_inventario, transferencia_outra_loja, outro). Custo diferente entra no histórico. Idempotente por p_uuid_local: repetir o mesmo uuid devolve o movimento já gravado, sem entrar de novo.
  * Telas: H09,H08 · situação: pronta */
 export async function estoqueEntrada(args: Args<'estoque_entrada'>): Promise<Retorno<'estoque_entrada'>> {
   return await chamar('estoque_entrada', args)
@@ -42,13 +42,13 @@ export async function estoqueLista(args: Args<'estoque_lista'>): Promise<Retorno
   return await chamar('estoque_lista', args)
 }
 
-/** Saída manual (motivos: perda_avaria, vencido, uso_interno, brinde_amostra, ajuste_inventario, furto_extravio, outro). Não passa do estoque do local.
+/** Saída manual (motivos: perda_avaria, vencido, uso_interno, brinde_amostra, ajuste_inventario, furto_extravio, outro). Não passa do estoque do local. Idempotente por p_uuid_local: repetir o mesmo uuid devolve o movimento já gravado, sem sair de novo.
  * Telas: H09,H08 · situação: pronta */
 export async function estoqueSaida(args: Args<'estoque_saida'>): Promise<Retorno<'estoque_saida'>> {
   return await chamar('estoque_saida', args)
 }
 
-/** Transfere a lista entre Fundo e Frente na hora (sem aprovação). Não tira da frente o que está reservado em venda aberta.
+/** Transfere a lista entre Fundo e Frente na hora (sem aprovação). Não tira da frente o que está reservado em venda aberta. Idempotente por p_uuid_local: repetir o mesmo uuid devolve a transferência já feita, sem mover de novo e sem pedir o token outra vez; o uuid com outros dados é recusado (uuid_local_em_uso).
  * Telas: H07 · situação: pronta */
 export async function estoqueTransferir(args: Args<'estoque_transferir'>): Promise<Retorno<'estoque_transferir'>> {
   return await chamar('estoque_transferir', args)

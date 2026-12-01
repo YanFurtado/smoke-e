@@ -723,6 +723,49 @@ export type Database = {
         }
         Relationships: []
       }
+      chamado_eventos: {
+        Row: {
+          chamado_id: string
+          criado_em: string
+          id: string
+          ordem: number
+          texto: string | null
+          tipo: string
+          usuario_id: string
+        }
+        Insert: {
+          chamado_id: string
+          criado_em?: string
+          id?: string
+          ordem?: never
+          texto?: string | null
+          tipo: string
+          usuario_id: string
+        }
+        Update: {
+          chamado_id?: string
+          criado_em?: string
+          id?: string
+          ordem?: never
+          texto?: string | null
+          tipo?: string
+          usuario_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chamado_eventos_chamado_id_fkey"
+            columns: ["chamado_id"]
+            referencedRelation: "chamados"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chamado_eventos_usuario_id_fkey"
+            columns: ["usuario_id"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       chamados: {
         Row: {
           aberto_por: string
@@ -1751,6 +1794,7 @@ export type Database = {
           saldo_depois: number
           tipo: string
           usuario_id: string | null
+          uuid_local: string | null
         }
         Insert: {
           caixa_id?: string | null
@@ -1770,6 +1814,7 @@ export type Database = {
           saldo_depois: number
           tipo: string
           usuario_id?: string | null
+          uuid_local?: string | null
         }
         Update: {
           caixa_id?: string | null
@@ -1789,6 +1834,7 @@ export type Database = {
           saldo_depois?: number
           tipo?: string
           usuario_id?: string | null
+          uuid_local?: string | null
         }
         Relationships: [
           {
@@ -3942,6 +3988,7 @@ export type Database = {
           observacao: string | null
           origem: string
           usuario_id: string
+          uuid_local: string | null
         }
         Insert: {
           criado_em?: string
@@ -3952,6 +3999,7 @@ export type Database = {
           observacao?: string | null
           origem: string
           usuario_id: string
+          uuid_local?: string | null
         }
         Update: {
           criado_em?: string
@@ -3962,6 +4010,7 @@ export type Database = {
           observacao?: string | null
           origem?: string
           usuario_id?: string
+          uuid_local?: string | null
         }
         Relationships: [
           {
@@ -5024,6 +5073,7 @@ export type Database = {
           p_produto_id: string
           p_quantidade: number
           p_token?: string
+          p_uuid_local?: string
         }
         Returns: string
       }
@@ -5061,6 +5111,7 @@ export type Database = {
           p_produto_id: string
           p_quantidade: number
           p_token?: string
+          p_uuid_local?: string
         }
         Returns: string
       }
@@ -5072,6 +5123,7 @@ export type Database = {
           p_observacao?: string
           p_origem: string
           p_token?: string
+          p_uuid_local?: string
         }
         Returns: string
       }
@@ -5093,6 +5145,7 @@ export type Database = {
         Returns: Json
       }
       ficha_cliente: { Args: { p_cliente_id: string }; Returns: Json }
+      ficha_prazo: { Args: { p_cliente_id: string }; Returns: Json }
       finalizar_venda: {
         Args: {
           p_acrescimo?: number
@@ -5314,8 +5367,14 @@ export type Database = {
         Args: { p_loja: string; p_pedido: Json }
         Returns: {
           codigo: string
+          criado_em: string
+          desconto_pix: number
+          desconto_promocao: number
+          itens: Json
           mensagem_whatsapp: string
           pedido_id: string
+          subtotal: number
+          taxa_entrega: number
           total: number
           whatsapp_loja: string
         }[]
@@ -5349,14 +5408,32 @@ export type Database = {
           whatsapp: string
         }[]
       }
+      loja_pedido_por_uuid: {
+        Args: { p_uuid_local: string }
+        Returns: {
+          codigo: string
+          criado_em: string
+          desconto_pix: number
+          desconto_promocao: number
+          itens: Json
+          mensagem_whatsapp: string
+          pedido_id: string
+          subtotal: number
+          taxa_entrega: number
+          total: number
+          whatsapp_loja: string
+        }[]
+      }
       meus_chamados: {
         Args: { p_aba?: string; p_ate?: string; p_de?: string }
         Returns: {
           aberto_por: string
           categoria: string
           concluido_em: string
+          concluido_por: string
           criado_em: string
           descricao: string
+          eventos: Json
           id: string
           para: string
           resposta: string

@@ -335,6 +335,53 @@ export interface Recibo {
   loja: { nome_fantasia: string; cnpj: string | null; cidade: string; uf: string }
 }
 
+/** meus_chamados (H20): um chamado com quem concluiu e o histórico. */
+export interface ChamadoEvento {
+  id: Uuid
+  tipo: 'abertura' | 'resposta' | 'em_andamento' | 'concluido' | 'reaberto'
+  texto: string | null
+  usuario_id: Uuid
+  usuario: string
+  em: DataHoraISO
+}
+
+export interface Chamado {
+  id: Uuid
+  categoria: string
+  titulo: string
+  descricao: string | null
+  situacao: 'aberto' | 'em_andamento' | 'concluido'
+  aberto_por: string
+  para: string
+  criado_em: DataHoraISO
+  concluido_em: DataHoraISO | null
+  /** Última resposta (as anteriores estão em `eventos`). */
+  resposta: string | null
+  /** Nome de quem concluiu; null enquanto não concluído. */
+  concluido_por: string | null
+  /** Histórico em ordem de gravação: abertura, respostas, andamento, conclusão, reabertura. */
+  eventos: ChamadoEvento[]
+}
+
+/** ficha_prazo (H14): cabeçalho da ficha a prazo. Em aberto e vencido somam todas as lojas; `disponivel` vem pronto do servidor (0 se bloqueado). */
+export interface FichaPrazo {
+  cliente_id: Uuid
+  nome: string
+  limite: number
+  em_aberto: number
+  vencido: number
+  /** Bloqueado só para venda a prazo. */
+  bloqueado_prazo: boolean
+  /** "Vendas bloqueadas, fale com o gerente": a venda recusa qualquer forma. */
+  bloqueado_vendas: boolean
+  /** Um dos dois bloqueios. */
+  bloqueado: boolean
+  /** limite − em aberto (nunca negativo); 0 se bloqueado. */
+  disponivel: number
+  situacao: 'bloqueado' | 'em_atraso' | 'em_dia'
+  agora: DataHoraISO
+}
+
 export interface ExtratoCliente {
   cliente: { id: Uuid; nome: string; telefone: string | null; documento: string | null; limite: number; bloqueado: boolean }
   compras: {
@@ -347,12 +394,31 @@ export interface ExtratoCliente {
 }
 
 // ── Loja (e-commerce) ───────────────────────────────────────────────────────
+/** Item como o servidor gravou na venda do pedido (preço do cadastro, não o do navegador). */
+export interface PedidoCriadoItem {
+  produto_id: Uuid
+  codigo: number
+  descricao: string
+  unidade: string
+  quantidade: number
+  preco_unitario: number
+  total: number
+}
+
 export interface PedidoCriado {
   pedido_id: Uuid
   codigo: string
   total: number
   mensagem_whatsapp: string
   whatsapp_loja: string | null
+  /** Hora do servidor em que o pedido foi gravado (igual na repetição por uuid_local). */
+  criado_em: DataHoraISO
+  /** Soma dos itens, antes de promoção, Pix e taxa. total = subtotal − desconto_promocao − desconto_pix + taxa_entrega. */
+  subtotal: number
+  desconto_promocao: number
+  desconto_pix: number
+  taxa_entrega: number
+  itens: PedidoCriadoItem[]
 }
 
 export interface PedidoSite {
