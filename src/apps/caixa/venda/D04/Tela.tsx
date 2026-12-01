@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Aviso, BarraBusca, BarraCelular, BlocoTotal, Botao, CupomTela, numeroItem, reais, Tecla } from '@/ui'
+import { Aviso, BarraBusca, BarraCelular, BlocoTotal, Botao, CupomTela, cx, numeroItem, reais, Tecla } from '@/ui'
 import { focarComTextoSelecionado, useLeitorCodigo } from '@/lib/dispositivos'
 import { definirClienteVenda, ErroRpc } from '@/lib/rpc'
 import { caminhoDaTela, useConfirmar, useModoCaixa, useSessaoCaixa, useTeclasDaTela } from '@/apps/caixa/_moldura'
@@ -442,7 +442,8 @@ export default function VendaEmAndamento() {
 
       <div className="order-3 flex min-h-0 flex-col gap-4 tablet:col-start-2 tablet:row-start-2">
         <UltimoItem item={ultimoItem} className="shrink-0" />
-        <div className="mt-auto flex flex-col gap-4">
+        {/* no celular o total fica na barra de baixo: sem faixa, este bloco não ocupa lugar */}
+        <div className={cx('mt-auto flex-col gap-4', alertaEstoque ? 'flex' : 'hidden tablet:flex')}>
           <FaixaEstoqueBaixo alerta={alertaEstoque} />
           <BlocoTotal total={total} itens={qtdItens} className="hidden tablet:flex" />
         </div>
