@@ -5,7 +5,7 @@ import { definirSessaoTeste } from '@/lib/sessao/testes'
 import { ErroRpc } from '@/lib/rpc'
 import { CADASTROS_EXEMPLO, PRECOS_EXEMPLO, PRODUTO_EXEMPLO } from './exemplo'
 import * as dados from './dados'
-import * as foto from './stub-rpc'
+import * as foto from '@/lib/supabase/fotos'
 import Tela from './Tela'
 
 vi.mock('./dados', () => ({
@@ -17,7 +17,7 @@ vi.mock('./dados', () => ({
   gravarProduto: vi.fn(),
   gravarCategoria: vi.fn(),
 }))
-vi.mock('./stub-rpc', () => ({
+vi.mock('@/lib/supabase/fotos', () => ({
   enviarFotoProduto: vi.fn(),
   urlFotoProduto: (p: string | null) => (p ? `https://fotos.test/${p}` : null),
 }))
@@ -226,8 +226,36 @@ describe('H08 · Cadastro de produto', () => {
     expect(screen.getByText(/Foto nova: entra ao salvar/)).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Salvar/ })[0])
     await waitFor(() => expect(m.gravarProduto).toHaveBeenCalled())
-    expect(mf.enviarFotoProduto).toHaveBeenCalledWith(arquivo)
+    expect(mf.enviarFotoProduto).toHaveBeenCalledWith('prod-2210', arquivo)
     expect(m.gravarProduto.mock.calls[0][1]).toMatchObject({ foto_path: 'abc.jpg' })
+  })
+
+  test('ES-02 · foto no cadastro novo: grava o produto, envia com o id novo e liga a foto', async () => {
+    mf.enviarFotoProduto.mockResolvedValueOnce('prod-novo/foto-1.jpg')
+    abrir('novo')
+    await screen.findByRole('heading', { name: 'Novo produto' })
+    fireEvent.change(campo('Descrição'), { target: { value: 'Seda Zomo Rosa' } })
+    fireEvent.change(campo('Custo'), { target: { value: '2,10' } })
+    fireEvent.change(campo('Preço de venda'), { target: { value: '4,50' } })
+    fireEvent.change(campo('Estoque inicial'), { target: { value: '5' } })
+    const arquivo = new File(['x'], 'foto.jpg', { type: 'image/jpeg' })
+    fireEvent.change(screen.getByTestId('h08-arquivo-foto'), { target: { files: [arquivo] } })
+    fireEvent.click(screen.getAllByRole('button', { name: /Salvar/ })[0])
+    await waitFor(() => expect(m.gravarProduto).toHaveBeenCalledTimes(2))
+    expect(m.gravarProduto.mock.calls[0][0]).toBeNull()
+    expect(m.gravarProduto.mock.calls[0][1]).toMatchObject({ estoque_inicial: 5, foto_path: null })
+    expect(mf.enviarFotoProduto).toHaveBeenCalledWith('prod-novo', arquivo)
+    expect(m.gravarProduto.mock.calls[1][0]).toBe('prod-novo')
+    expect(m.gravarProduto.mock.calls[1][1]).toMatchObject({ foto_path: 'prod-novo/foto-1.jpg' })
+    expect(m.gravarProduto.mock.calls[1][1]).not.toHaveProperty('estoque_inicial')
+  })
+
+  test('ES-02 · foto acima de 5 MB é recusada na escolha', async () => {
+    abrir()
+    await screen.findByRole('heading', { name: 'Isqueiro Clipper Largo Estampado' })
+    const grande = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'g.jpg', { type: 'image/jpeg' })
+    fireEvent.change(screen.getByTestId('h08-arquivo-foto'), { target: { files: [grande] } })
+    expect(screen.getByText('Foto com até 5 MB')).toBeInTheDocument()
   })
 
   test('ES-02 · foto: remover grava foto_path vazio', async () => {
@@ -241,13 +269,13 @@ describe('H08 · Cadastro de produto', () => {
     expect(m.gravarProduto.mock.calls[0][1]).toMatchObject({ foto_path: null })
   })
 
-  test('ES-02 · foto sem bucket no servidor: avisa e não grava', async () => {
-    mf.enviarFotoProduto.mockRejectedValueOnce(new ErroRpc('foto_sem_bucket', 'Envio de foto ainda não liberado no servidor'))
+  test('ES-02 · foto recusada pelo Storage: avisa e não grava', async () => {
+    mf.enviarFotoProduto.mockRejectedValueOnce(new Error('Você não tem permissão para trocar a foto'))
     abrir()
     await screen.findByRole('heading', { name: 'Isqueiro Clipper Largo Estampado' })
     fireEvent.change(screen.getByTestId('h08-arquivo-foto'), { target: { files: [new File(['x'], 'f.png', { type: 'image/png' })] } })
     fireEvent.click(screen.getAllByRole('button', { name: /Salvar/ })[0])
-    expect(await screen.findByText('Envio de foto ainda não liberado no servidor')).toBeInTheDocument()
+    expect(await screen.findByText('Você não tem permissão para trocar a foto')).toBeInTheDocument()
     expect(m.gravarProduto).not.toHaveBeenCalled()
   })
 
