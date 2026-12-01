@@ -22,7 +22,7 @@ definirSessaoTeste({
   nome: busca.get('usuario') ?? 'Arthur',
   login: 'arthur',
   perfil: 'operador_caixa',
-  permissoes: ['caixa.abrir', 'caixa.fechar', 'caixa.vender', 'nfce.vender', 'caixa.sangria', 'caixa.suprimento', 'caixa.divergencia', 'clientes.ver'],
+  permissoes: ['caixa.abrir', 'caixa.fechar', 'caixa.vender', 'nfce.vender', 'caixa.sangria', 'caixa.suprimento', 'caixa.divergencia', 'clientes.ver', 'venda.ver_emitidas', 'venda.importar_nfce', 'venda.troca', 'venda.devolucao'],
   loja: LOJA_PNZ,
   terminal: {
     ...TERMINAL_01,

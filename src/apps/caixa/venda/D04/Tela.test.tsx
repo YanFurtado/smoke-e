@@ -51,6 +51,11 @@ vi.mock('../D06/banco', async () => {
   }
 })
 
+// Troca, Devolução e Crédito do cliente têm janelas com testes próprios; aqui só o encaixe (janelas-falsas.tsx)
+vi.mock('@/apps/caixa/movimentos/D18', async () => (await import('./janelas-falsas')).d18Falso)
+vi.mock('@/apps/caixa/movimentos/D19', async () => (await import('./janelas-falsas')).d19Falso)
+vi.mock('@/apps/caixa/movimentos/D21', async () => (await import('./janelas-falsas')).d21Falso)
+
 // F1 (D13) e F2 (D14) leem clientes do banco: dados de teste do D13; definir_cliente_venda vai ao servidor em memória.
 const rpcCliente = vi.hoisted(() => ({ definirClienteVenda: vi.fn() }))
 vi.mock('@/lib/rpc', async (original) => {
@@ -474,7 +479,7 @@ describe('D04 · Venda em andamento', () => {
     expect(within(screen.getByRole('dialog', { name: 'Identificar cliente' })).getByRole('searchbox', { name: 'Buscar cliente' })).toHaveValue('Joana Prado')
   })
 
-  it('VE-07 · F11 abre o menu (D11): Trocar de venda apagada com uma venda só; Troca sem tela mostra aviso; Identifica cliente abre o F1', async () => {
+  it('VE-07 · F11 abre o menu (D11): Trocar de venda apagada com uma venda só; Troca abre a janela da D18; Identifica cliente abre o F1', async () => {
     vendaCom([['p-6264', 1]])
     montar()
     await esperar()
@@ -485,7 +490,7 @@ describe('D04 · Venda em andamento', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Troca' }))
     await esperar()
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    expect(screen.getByText('Troca ainda não disponível neste caixa')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Troca (teste)' })).toBeInTheDocument()
     await tecla('Escape')
 
     fireEvent.click(screen.getByRole('button', { name: 'Menu principal' })) // o ☰ ao lado da busca

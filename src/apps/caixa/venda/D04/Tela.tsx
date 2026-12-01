@@ -17,6 +17,7 @@ import { BuscaProduto, type ProdutoBusca } from '@/apps/caixa/venda/D03'
 import { MenuPrincipal } from '@/apps/caixa/venda/D11'
 import { FaixaEstoqueBaixo } from '@/apps/caixa/venda/D04b'
 import { ProdutoSemEstoque, type ProdutoParaAviso } from '@/apps/caixa/venda/D05'
+import { JanelaDesfazerTroca } from '@/apps/caixa/movimentos/D18'
 import { AlterarValor, Observacao, type ItemDoCupom } from '@/apps/caixa/venda/D12'
 import { FormasPagamento, imprimirCupom } from '@/apps/caixa/venda/D07'
 import { CancelarD06, type ItemParaCancelar } from './encaixes'
@@ -58,6 +59,9 @@ export default function VendaEmAndamento() {
   const [menuAberto, setMenuAberto] = useState(false)
   const [clienteAberto, setClienteAberto] = useState(false)
   const [alterandoValor, setAlterandoValor] = useState(false) // F10 (D12)
+  // F6 sem item e com Crédito de troca (D18): o Sim/Não é da venda em que abriu; trocou a venda por baixo, fecha
+  const [desfazerTrocaVendaId, setDesfazerTrocaVendaId] = useState<string | null>(null)
+  const desfazendoTroca = desfazerTrocaVendaId !== null
   const [observando, setObservando] = useState(false) // F9 (D12)
   // D05: produto recusado por falta de estoque na frente (o produto não entrou na venda)
   const [semEstoque, setSemEstoque] = useState<{ produto: ProdutoParaAviso; mensagem: string; retorno: 'barra' | 'busca' } | null>(null)
@@ -88,7 +92,8 @@ export default function VendaEmAndamento() {
     finalizandoPagamento ||
     semEstoque !== null ||
     alterandoValor ||
-    observando
+    observando ||
+    desfazendoTroca
   const caixaLivre = modo === 'nfce' ? caminhoDaTela('N01') : caminhoDaTela('D02')
 
   const itensAtivos = useMemo(() => (detalhe?.itens ?? []).filter((i) => !i.cancelado), [detalhe])
@@ -325,8 +330,16 @@ export default function VendaEmAndamento() {
     setAviso(null)
   }
 
+  // Troca sem produto novo: a venda tem Crédito de troca e nenhum item. O F6 oferece desfazer a troca (D18), não cancelar o cupom.
+  const semItensComTroca = !!atual && atual.qtd_itens === 0 && Number(atual.credito_troca) > 0
   const cancelarCupom = async () => {
-    if (!atual || atual.qtd_itens === 0) return
+    if (!atual) return
+    if (semItensComTroca) {
+      setAviso(null)
+      setDesfazerTrocaVendaId(atual.id)
+      return
+    }
+    if (atual.qtd_itens === 0) return
     const sim = await confirmar({
       titulo: 'Cancelar cupom',
       pergunta: 'Todos os itens foram cancelados. Deseja cancelar o cupom?',
@@ -346,7 +359,8 @@ export default function VendaEmAndamento() {
   // A venda atual mudou (tempo real, outro terminal, F8) ou sumiu enquanto o pagamento estava aberto: fecha, sem pagar a outra.
   useEffect(() => {
     if (pagamentoVendaId && atual?.id !== pagamentoVendaId) setPagamentoVendaId(null)
-  }, [atual?.id, pagamentoVendaId])
+    if (desfazerTrocaVendaId && atual?.id !== desfazerTrocaVendaId) setDesfazerTrocaVendaId(null)
+  }, [atual?.id, pagamentoVendaId, desfazerTrocaVendaId])
 
   const semAcaoAinda = () => {}
   const abrirMenu = () => setMenuAberto(true)
@@ -384,7 +398,8 @@ export default function VendaEmAndamento() {
   const vazia = !atual || atual.qtd_itens === 0
   const desativadasNoMenu: AcaoMenu[] = [
     ...desativadasPeloCaixa,
-    ...(vazia ? (['cancelar_cupom', 'nova_venda', 'alterar_valor'] as AcaoMenu[]) : []),
+    ...(vazia ? (['nova_venda', 'alterar_valor'] as AcaoMenu[]) : []),
+    ...(vazia && !semItensComTroca ? (['cancelar_cupom'] as AcaoMenu[]) : []),
     ...(!vendas || vendas.length < 2 ? (['trocar_venda'] as AcaoMenu[]) : []),
   ]
 
@@ -492,8 +507,8 @@ export default function VendaEmAndamento() {
           <Botao variante="principal" tamanho="venda" tecla="F3" sub="Finalizar a venda" onClick={abrirPagamento} disabled={!atual || atual.qtd_itens === 0}>
             Formas de pagamento
           </Botao>
-          <Botao tamanho="venda" tecla="F6" onClick={() => void cancelarCupom()} disabled={!atual || atual.qtd_itens === 0}>
-            Cancelar cupom
+          <Botao tamanho="venda" tecla="F6" onClick={() => void cancelarCupom()} disabled={!atual || (atual.qtd_itens === 0 && !semItensComTroca)}>
+            {semItensComTroca ? 'Desfazer troca' : 'Cancelar cupom'}
           </Botao>
         </div>
       </div>
@@ -641,7 +656,27 @@ export default function VendaEmAndamento() {
 
       <MenuPrincipal aberta={menuAberto} aoFechar={() => setMenuAberto(false)} aoEscolher={escolherNoMenu} desativadas={desativadasNoMenu} />
 
-      <JanelasDeMovimento acao={movimento} aoFechar={() => setMovimento(null)} />
+      <JanelasDeMovimento
+        acao={movimento}
+        aoFechar={() => setMovimento(null)}
+        vendaId={atual?.id ?? null}
+        cliente={detalhe?.cliente ?? null}
+        aoAvisar={(titulo) => mostrarErro(titulo, 'positivo')}
+        aoMudarCupom={() => void recarregar().catch(() => {})}
+      />
+      {desfazerTrocaVendaId && atual?.id === desfazerTrocaVendaId && (
+        <JanelaDesfazerTroca
+          key={desfazerTrocaVendaId}
+          aberta
+          vendaId={desfazerTrocaVendaId}
+          aoFechar={() => setDesfazerTrocaVendaId(null)}
+          aoConcluir={() => {
+            setDesfazerTrocaVendaId(null)
+            mostrarErro('Troca desfeita', 'positivo')
+            void recarregar(null).catch(() => {})
+          }}
+        />
+      )}
       <JanelasDeCliente
         aberta={clienteAberto}
         aoFechar={() => setClienteAberto(false)}

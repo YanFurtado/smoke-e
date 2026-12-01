@@ -141,7 +141,11 @@ export default function CaixaLivre() {
         aoEscolher={escolherNoMenu}
         desativadas={[...desativadasPeloCaixa, ...SEM_VENDA]}
       />
-      <JanelasDeMovimento acao={movimento} aoFechar={() => setMovimento(null)} />
+      <JanelasDeMovimento
+        acao={movimento}
+        aoFechar={() => setMovimento(null)}
+        aoAvisar={(titulo) => setAviso({ titulo, tom: 'positivo' })}
+      />
       <JanelasDeCliente aberta={clienteAberto} aoFechar={() => setClienteAberto(false)} definir={definirCliente} />
 
       {dicasAberta && (

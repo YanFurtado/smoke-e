@@ -181,7 +181,7 @@ test.describe('D04 · Venda em andamento', () => {
     await expect(page.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeVisible()
   })
 
-  test('VE-07 · F1 identifica o cliente (D13) só pelo teclado; F11 abre o menu: Sangria abre o D20, Troca sem tela avisa', async ({ page }, testInfo) => {
+  test('VE-07 · F1 identifica o cliente (D13) só pelo teclado; F11 abre o menu: Sangria (D20), Troca (D18) e Devolução (D19) abrem as janelas', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
     const srv = criarServidorFalso()
     vendaCom(srv, [['p-6264', 1]])
@@ -211,13 +211,20 @@ test.describe('D04 · Venda em andamento', () => {
     await page.keyboard.press('Escape')
     await expect(sangria).toHaveCount(0)
 
-    await page.keyboard.press('F11')
-    await page.getByRole('menu', { name: 'Menu principal' }).getByRole('menuitem', { name: 'Troca', exact: true }).focus()
-    await page.keyboard.press('Enter')
-    await expect(page.getByText('Troca ainda não disponível neste caixa')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.getByText('Troca ainda não disponível neste caixa')).toHaveCount(0)
-    await expect(page.getByRole('textbox', { name: 'Buscar produto' }).first()).toBeFocused()
+    // Troca (D18) e Devolução (D19) abrem as janelas do pdv-caixa por cima da venda; Esc volta à busca
+    for (const [item, janela] of [
+      [{ name: 'Troca', exact: true }, { name: 'Troca', exact: true }],
+      [{ name: /^Devolução/ }, { name: /Devolução/ }],
+    ] as const) {
+      await page.keyboard.press('F11')
+      await page.getByRole('menu', { name: 'Menu principal' }).getByRole('menuitem', item).focus()
+      await page.keyboard.press('Enter')
+      const aberta = page.getByRole('dialog', janela)
+      await expect(aberta).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(aberta).toHaveCount(0)
+      await expect(page.getByRole('textbox', { name: 'Buscar produto' }).first()).toBeFocused()
+    }
   })
 
   test('VE-07 · toque: ☰ abre o menu no Caixa livre e na venda', async ({ page }, testInfo) => {
