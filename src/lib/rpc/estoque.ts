@@ -60,13 +60,13 @@ export async function gerarCodigoBarras(): Promise<Retorno<'gerar_codigo_barras'
   return await chamar('gerar_codigo_barras', undefined)
 }
 
-/** Dá entrada (Fundo por padrão), atualiza custo com histórico, liga código do fornecedor, cria fornecedor se faltar, recusa nota repetida (número + CNPJ) e cria a conta a pagar.
+/** Dá entrada (Fundo por padrão), atualiza custo com histórico, liga código do fornecedor, cria fornecedor se faltar, recusa nota repetida (número + CNPJ) e cria a conta a pagar. Aceita p_token: quem não tem estoque.importar_xml usa a senha de um supervisor (uso único).
  * Telas: H12 · situação: pronta */
 export async function importarXmlCompra(args: Args<'importar_xml_compra'>): Promise<Retorno<'importar_xml_compra'>> {
   return await chamar('importar_xml_compra', args)
 }
 
-/** Lê fornecedor, número, data, valor e itens da NF-e e liga cada item pelo código de barras ou pelo código do fornecedor.
+/** Lê fornecedor, número, data, valor e itens da NF-e e liga cada item pelo código de barras ou pelo código do fornecedor (ligacao: gtin, fornecedor ou nulo) com o custo atual do produto ligado. Recusa XML com DOCTYPE/ENTITY, acima de 3 MB, com mais de 25 níveis ou mais de 990 itens.
  * Telas: H12 · situação: pronta */
 export async function lerXmlCompra(args: Args<'ler_xml_compra'>): Promise<XmlCompraLido> {
   return (await chamar('ler_xml_compra', args)) as unknown as XmlCompraLido

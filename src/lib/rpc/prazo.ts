@@ -18,7 +18,7 @@ export async function contasReceberQuadros(args: Args<'contas_receber_quadros'>)
   return await chamar('contas_receber_quadros', args)
 }
 
-/** Baixa na data de hoje: encargos e depois principal, da mais antiga para a mais nova; parcial deixa o resto com o vencimento original, multa não volta e juros recomeçam hoje. Formas somam exatamente o valor pago e entram na conta de cada forma. Devolve o recibo.
+/** Baixa na data de hoje: encargos e depois principal, da mais antiga para a mais nova; parcial deixa o resto com o vencimento original, multa não volta e juros recomeçam hoje. Formas somam exatamente o valor pago e entram na conta de cada forma. Devolve o recibo. Dispensar multa e juros usa p_token_dispensa (ou p_token, como antes); desconto acima do limite usa p_token_desconto (duas ações, duas senhas). Idempotente por p_uuid_local: repetir devolve o recibo já emitido.
  * Telas: H15,H16 · situação: pronta */
 export async function darBaixa(args: Args<'dar_baixa'>): Promise<Retorno<'dar_baixa'>> {
   return await chamar('dar_baixa', args)
@@ -30,7 +30,7 @@ export async function desfazerBaixa(args: Args<'desfazer_baixa'>): Promise<Retor
   return await chamar('desfazer_baixa', args)
 }
 
-/** Compras a prazo com produtos e parcelas (vencida com multa e juros) e o total em aberto hoje. Também serve a aba Compras a prazo e a mensagem de cobrança.
+/** Compras a prazo com produtos e parcelas (vencida com multa e juros) e o total em aberto hoje. Cada compra e cada parcela trazem loja_id. Também serve a aba Compras a prazo e a mensagem de cobrança.
  * Telas: H14 · situação: pronta */
 export async function extratoCliente(args: Args<'extrato_cliente'>): Promise<ExtratoCliente> {
   return (await chamar('extrato_cliente', args)) as unknown as ExtratoCliente
@@ -42,7 +42,7 @@ export async function fichaPrazo(args: Args<'ficha_prazo'>): Promise<FichaPrazo>
   return (await chamar('ficha_prazo', args)) as unknown as FichaPrazo
 }
 
-/** Parcelas com venda, vencimento, dias de atraso, valor, pago, multa, juros e total hoje. Filtros: aberto, vencidas, quitadas, todas.
+/** Parcelas com venda, vencimento, dias de atraso, valor, pago, multa, juros, total hoje e loja_id. Filtros: aberto, vencidas, quitadas, todas.
  * Telas: H14,H15,D08 · situação: pronta */
 export async function parcelasCliente(args: Args<'parcelas_cliente'>): Promise<Retorno<'parcelas_cliente'>> {
   return await chamar('parcelas_cliente', args)

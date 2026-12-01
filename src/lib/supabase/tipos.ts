@@ -463,6 +463,7 @@ export type Database = {
           multa: number
           recibo_id: string | null
           usuario_id: string
+          uuid_local: string | null
           valor_pago: number
         }
         Insert: {
@@ -480,6 +481,7 @@ export type Database = {
           multa?: number
           recibo_id?: string | null
           usuario_id: string
+          uuid_local?: string | null
           valor_pago: number
         }
         Update: {
@@ -497,6 +499,7 @@ export type Database = {
           multa?: number
           recibo_id?: string | null
           usuario_id?: string
+          uuid_local?: string | null
           valor_pago?: number
         }
         Relationships: [
@@ -4979,6 +4982,9 @@ export type Database = {
           p_substitui_recibo_id?: string
           p_titulo_ids: string[]
           p_token?: string
+          p_token_desconto?: string
+          p_token_dispensa?: string
+          p_uuid_local?: string
           p_valor_pago: number
         }
         Returns: string
@@ -5139,7 +5145,7 @@ export type Database = {
       excluir_evento_agenda: { Args: { p_id: string }; Returns: undefined }
       excluir_fornecedor: { Args: { p_id: string }; Returns: undefined }
       extrato_cliente: { Args: { p_cliente_id: string }; Returns: Json }
-      fazer_backup: { Args: never; Returns: string }
+      fazer_backup: { Args: { p_token?: string }; Returns: string }
       fechar_caixa: {
         Args: { p_caixa_id: string; p_valores_informados?: Json }
         Returns: Json
@@ -5220,6 +5226,8 @@ export type Database = {
         Args: { p_cliente_id?: string; p_loja_id: string }
         Returns: {
           aceita_troco: boolean
+          conta_nome: string
+          conta_tipo: string
           id: string
           max_parcelas: number
           nome: string
@@ -5244,6 +5252,7 @@ export type Database = {
           p_destino?: string
           p_itens: Json
           p_loja_id: string
+          p_token?: string
           p_vencimento?: string
           p_xml: string
         }
@@ -5504,6 +5513,7 @@ export type Database = {
           compra_em: string
           dias_atraso: number
           juros: number
+          loja_id: string
           multa: number
           pago: number
           parcela: number

@@ -24,7 +24,7 @@ exception when others then
 end $$;
 
 do $$
-declare n_antes integer := (select count(*) from public.chamados);
+declare n_antes integer := (select count(*) from public.chamados); h text;
 begin
   -- vendedor (operador de caixa): só para o supervisor
   assert pg_temp.tenta('arthur', pg_temp.uid('bruno')) = 'ok', 'vendedor → supervisor (usuário)';
@@ -68,12 +68,48 @@ begin
   update public.usuarios set ativo = true where login = 'ana';
   assert pg_temp.tenta('gerente', null, null) = 'destino_obrigatorio', 'sem destino';
   raise notice 'ok destino inexistente, inativo ou ausente recusado (destino_invalido, destino_obrigatorio)';
+
+  -- destino diferente do autor; perfil precisa ter outro usuário ativo
+  assert pg_temp.tenta('gerente', pg_temp.uid('gerente')) = 'destino_proprio', 'chamado para si mesmo';
+  assert pg_temp.tenta('admin.teste', pg_temp.uid('admin.teste')) = 'destino_proprio', 'administrador para si mesmo';
+  assert pg_temp.tenta('gerente', null, pg_temp.perfil('gerente')) = 'destino_invalido', 'perfil em que só o autor está ativo';
+  assert pg_temp.tenta('bruno', null, pg_temp.perfil('gerente')) = 'ok', 'o mesmo perfil vale para outro autor';
+  update public.usuarios set ativo = false where perfil_id = pg_temp.perfil('faturista');
+  assert pg_temp.tenta('gerente', null, pg_temp.perfil('faturista')) = 'destino_invalido', 'perfil sem ninguém ativo';
+  update public.usuarios set ativo = true where perfil_id = pg_temp.perfil('faturista');
+  raise notice 'ok destino ativo e diferente do autor (destino_proprio, perfil sem ninguém ativo)';
+
+  -- loja: quem é da PNZ não abre chamado em nome da LEM
+  perform pg_temp.como('arthur');
+  begin
+    perform public.abrir_chamado('Outros', 'Loja alheia', null, pg_temp.uid('bruno'), null, (select id from public.lojas where codigo = 'LEM'));
+    raise exception 'devia recusar a loja alheia';
+  exception when others then
+    get stacked diagnostics h = pg_exception_hint;
+    assert h = 'sem_acesso_loja', coalesce(h, sqlerrm);
+  end;
+  perform public.abrir_chamado('Outros', 'Loja própria', null, pg_temp.uid('bruno'), null, (select id from public.lojas where codigo = 'PNZ'));
+  raise notice 'ok loja conferida (sem_acesso_loja); a própria loja passa';
+
+  -- chamados.usar: sem a permissão, nem abre nem atualiza
+  insert into public.usuario_permissoes (usuario_id, chave, permitido) values (pg_temp.uid('arthur'), 'chamados.usar', false);
+  assert pg_temp.tenta('arthur', pg_temp.uid('bruno')) = 'sem_permissao', 'sem chamados.usar não abre';
+  perform pg_temp.como('arthur');
+  begin
+    perform public.atualizar_chamado((select id from public.chamados where aberto_por = pg_temp.uid('arthur') limit 1), 'em_andamento');
+    raise exception 'sem chamados.usar devia recusar';
+  exception when others then
+    get stacked diagnostics h = pg_exception_hint;
+    assert h = 'sem_permissao', coalesce(h, sqlerrm);
+  end;
+  delete from public.usuario_permissoes where usuario_id = pg_temp.uid('arthur') and chave = 'chamados.usar';
+  raise notice 'ok sem chamados.usar: abrir e atualizar recusados';
 end $$;
 
 -- Histórico: abertura, resposta, andamento, conclusão e reabertura; quem concluiu em meus_chamados
 do $$
 declare
-  cid uuid; c record; eventos jsonb; n integer;
+  cid uuid; c record; eventos jsonb; n integer; h text;
 begin
   perform pg_temp.como('arthur');
   cid := public.abrir_chamado('Estoque', 'Repor sedas', 'Acabou no balcão', pg_temp.uid('bruno'));
@@ -112,13 +148,32 @@ begin
     assert sqlerrm = 'Chamado não encontrado', sqlerrm;
   end;
 
-  -- reabrir: limpa quem concluiu e grava o evento
+  -- concluído não volta: nem a aberto, nem a em andamento; concluir de novo não troca quem concluiu
   perform pg_temp.como('arthur');
-  perform public.atualizar_chamado(cid, 'aberto', 'Acabou de novo');
-  select * into c from public.meus_chamados('abertos') m where m.id = cid;
-  assert c.id is not null and c.concluido_por is null and c.concluido_em is null, 'reaberto: sem concluído por';
-  assert jsonb_array_length(c.eventos) = 5 and (c.eventos -> 4 ->> 'tipo') = 'reaberto' and (c.eventos -> 4 ->> 'texto') = 'Acabou de novo', 'evento de reabertura';
-  raise notice 'ok histórico (abertura, em_andamento, resposta, concluido, reaberto), quem concluiu e visibilidade só de quem participa';
+  begin
+    perform public.atualizar_chamado(cid, 'aberto', 'Acabou de novo');
+    raise exception 'concluído devia ficar concluído';
+  exception when others then
+    get stacked diagnostics h = pg_exception_hint;
+    assert h = 'chamado_concluido', coalesce(h, sqlerrm);
+  end;
+  begin
+    perform public.atualizar_chamado(cid, 'em_andamento');
+    raise exception 'concluído devia ficar concluído (andamento)';
+  exception when others then
+    get stacked diagnostics h = pg_exception_hint;
+    assert h = 'chamado_concluido', coalesce(h, sqlerrm);
+  end;
+  perform public.atualizar_chamado(cid, 'concluido', 'Obrigado!');
+  select * into c from public.meus_chamados('concluidos') m where m.id = cid;
+  assert c.concluido_por = (select nome from public.usuarios where login = 'bruno'), 'quem concluiu não mudou: ' || c.concluido_por;
+  assert c.concluido_em = '2026-11-30 10:00:00-03'::timestamptz and c.resposta = 'Obrigado!', 'última resposta';
+  assert jsonb_array_length(c.eventos) = 5 and (c.eventos -> 4 ->> 'tipo') = 'resposta' and (c.eventos -> 4 ->> 'usuario') = (select nome from public.usuarios where login = 'arthur'), 'resposta acrescentada';
+
+  -- a resposta não sobrescreve: as anteriores continuam no histórico e a coluna antiga não é mais regravada
+  assert (select resposta from public.chamados where id = cid) is null, 'chamados.resposta não é mais regravada';
+  assert (select count(*) from jsonb_array_elements(c.eventos) e where e ->> 'texto' in ('Vou separar agora', 'Faltam 2 caixas', 'Reposto', 'Obrigado!')) = 4, 'as quatro respostas estão no histórico';
+  raise notice 'ok histórico (abertura, em_andamento, resposta, concluido), resposta sem sobrescrever, concluído não volta, quem concluiu e visibilidade só de quem participa';
 end $$;
 
 -- RLS: a leitura direta de chamado_eventos segue a visibilidade do chamado

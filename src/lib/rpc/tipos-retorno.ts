@@ -97,6 +97,10 @@ export interface XmlCompraLido {
     fracionada: boolean
     produto_id: Uuid | null
     produto: string | null
+    /** Como o produto foi achado: pelo código de barras, pelo código do fornecedor em nota anterior, ou não achado. */
+    ligacao: 'gtin' | 'fornecedor' | null
+    /** Custo atual do produto ligado (null sem ligação). */
+    custo_atual: number | null
   }[]
 }
 
@@ -387,7 +391,8 @@ export interface ExtratoCliente {
   compras: {
     venda_id: Uuid; tipo: string; numero: number; data: DataHoraISO; total: number; cancelada: boolean
     produtos: { descricao: string; quantidade: number; preco_unitario: number; total: number }[]
-    parcelas: { titulo_id: Uuid; parcela: number; total_parcelas: number; vencimento: DataISO; valor: number; principal_aberto: number; situacao: string; dias_atraso: number; multa: number; juros: number; total_hoje: number }[]
+    loja_id: Uuid
+    parcelas: { titulo_id: Uuid; loja_id: Uuid; parcela: number; total_parcelas: number; vencimento: DataISO; valor: number; principal_aberto: number; situacao: string; dias_atraso: number; multa: number; juros: number; total_hoje: number }[]
   }[]
   total_hoje: number
   agora: DataHoraISO
