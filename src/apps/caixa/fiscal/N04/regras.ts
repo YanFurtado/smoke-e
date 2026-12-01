@@ -130,12 +130,12 @@ export function dataHoraLocal(iso: string | null): string {
     .replace(',', '')
 }
 
-/** O que cada nota deixa fazer agora (N06 traz cancelar na Onda 2). */
+/** O que cada nota deixa fazer agora. Cancelar: só nota autorizada; o prazo, a justificativa e a senha quem confere é o banco (N06). */
 export function acoes(n: NotaLista) {
   return {
     danfe: n.temDanfe,
     xml: n.temXml,
     consultar: !!n.chave,
-    cancelar: false,
+    cancelar: n.situacao === 'autorizada' && !!n.chave,
   }
 }

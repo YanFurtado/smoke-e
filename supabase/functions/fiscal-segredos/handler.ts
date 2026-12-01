@@ -62,6 +62,10 @@ export async function segredos(deps: Deps, corpo: unknown): Promise<{ status: nu
 
   // 1) Só a permissão. Com token (quem não tem fiscal.configurar autorizou com a senha) não há como conferir sem
   // gastá-lo: ele é conferido e gasto no passo 3, depois do segredo validado.
+  // TODO(pdv-banco, revisão do N07/H25): quando existir a RPC `fiscal_conferir_segredos(p_loja_id, p_acao, p_token)` (confere a
+  // permissão ou o token, sem gastar e sem gravar), chamá-la AQUI nos dois casos, com e sem token, e só então falar com o
+  // nfe-service. Hoje, com token, um token inválido só é recusado no passo 3, depois de o serviço cifrar e validar o segredo
+  // (nada é gravado até lá). Até a RPC existir, segue assim.
   if (!e.token_autorizacao) {
     const pode = await deps.rpcUsuario('config_fiscal', { p_loja_id: e.loja_id })
     if (pode.error) {
