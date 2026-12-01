@@ -3,24 +3,25 @@
 // acima do cupom; à direita a busca com ☰, Último item com foto, Qtde itens e o TOTAL grande; Formas de
 // pagamento (F3) e Cancelar cupom (F6). A venda vive no servidor: cada item é gravado (lancar_item reserva
 // a frente) e a tela relê pelo tempo real do canal da loja.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Aviso, BarraBusca, BarraCelular, BlocoTotal, Botao, CupomTela, numeroItem, reais, Tecla } from '@/ui'
 import { focarComTextoSelecionado, useLeitorCodigo } from '@/lib/dispositivos'
-import { ErroRpc } from '@/lib/rpc'
+import { definirClienteVenda, ErroRpc } from '@/lib/rpc'
 import { caminhoDaTela, useConfirmar, useModoCaixa, useSessaoCaixa, useTeclasDaTela } from '@/apps/caixa/_moldura'
 import * as banco from './banco'
 import type { ProdutoBuscado } from './banco'
 import { BarraVendas, textoItens } from './BarraVendas'
 import { BuscaProduto, type ProdutoBusca } from '@/apps/caixa/venda/D03'
-import { CancelarD06, carregarMenuD11, type ItemParaCancelar, type PropsMenuD11 } from './encaixes'
+import { MenuPrincipal } from '@/apps/caixa/venda/D11'
+import { CancelarD06, type ItemParaCancelar } from './encaixes'
+import { avisoSemTela, JanelasDeCliente, useDesativadasPeloCaixa, type AcaoMenu } from './janelas'
 import { interpretarEntrada, produtoExato } from './entrada'
 import { UltimoItem, type DadosUltimoItem } from './UltimoItem'
 import { useVendasDoTerminal } from './vendas'
 
 export const MAXIMO_VENDAS = 4
 
-const MenuD11: ComponentType<PropsMenuD11> | null = carregarMenuD11 ? lazy(carregarMenuD11) : null
 
 type EstadoAviso = { titulo: string; texto?: string; tom: 'erro' | 'aviso' } | null
 
@@ -50,6 +51,8 @@ export default function VendaEmAndamento() {
   const [busca, setBusca] = useState<{ termo: string; selecionar?: boolean } | null>(null)
   const [cancelando, setCancelando] = useState<ItemParaCancelar | null>(null)
   const [menuAberto, setMenuAberto] = useState(false)
+  const [clienteAberto, setClienteAberto] = useState(false)
+  const desativadasPeloCaixa = useDesativadasPeloCaixa()
   const [ocupado, setOcupado] = useState(0)
   // P14 (D04b, Onda 2): a faixa "<produto> ficou com N na frente · mínimo M" acima do total usa este texto.
   const [, setAlertaEstoque] = useState<string | null>(null)
@@ -58,7 +61,7 @@ export default function VendaEmAndamento() {
   const campo = useRef<HTMLInputElement>(null)
   const fila = useRef<Promise<unknown>>(Promise.resolve())
 
-  const janelaAberta = busca !== null || cancelando !== null || menuAberto
+  const janelaAberta = busca !== null || cancelando !== null || menuAberto || clienteAberto
   const caixaLivre = modo === 'nfce' ? caminhoDaTela('N01') : caminhoDaTela('D02')
 
   const itensAtivos = useMemo(() => (detalhe?.itens ?? []).filter((i) => !i.cancelado), [detalhe])
@@ -212,7 +215,9 @@ export default function VendaEmAndamento() {
   // Sem nenhuma venda com itens (cancelou, finalizou noutra janela): volta para o Caixa livre.
   useEffect(() => {
     if (!vendas || ocupado > 0 || pendente.current || janelaAberta) return
-    if (vendas.every((v) => v.qtd_itens === 0 && Number(v.credito_troca) === 0) && vendas.length <= 1) navegar(caixaLivre, { replace: true })
+    // venda vazia com cliente (F1 antes do 1º produto, no Caixa livre) continua aqui
+    const vazia = (v: (typeof vendas)[number]) => v.qtd_itens === 0 && Number(v.credito_troca) === 0 && !v.cliente_id
+    if (vendas.every(vazia) && vendas.length <= 1) navegar(caixaLivre, { replace: true })
   }, [vendas, ocupado, navegar, caixaLivre, janelaAberta])
 
   useLeitorCodigo(({ codigo, restoNoCampo }) => void processar(`${restoNoCampo}${codigo}`), {
@@ -276,10 +281,33 @@ export default function VendaEmAndamento() {
   }
 
   const semAcaoAinda = () => {}
-  const abrirMenu = () => (MenuD11 ? setMenuAberto(true) : undefined)
+  const abrirMenu = () => setMenuAberto(true)
+  const abrirCliente = () => setClienteAberto(true)
+
+  const definirCliente = async (clienteId: string | null) => {
+    const vendaId = await garantirVenda()
+    await definirClienteVenda({ p_venda_id: vendaId, p_cliente_id: clienteId as string })
+    await recarregar(vendaId).catch(() => {})
+  }
+
+  const vazia = !atual || atual.qtd_itens === 0
+  const desativadasNoMenu: AcaoMenu[] = [
+    ...desativadasPeloCaixa,
+    ...(vazia ? (['cancelar_cupom', 'nova_venda', 'alterar_valor'] as AcaoMenu[]) : []),
+    ...(!vendas || vendas.length < 2 ? (['trocar_venda'] as AcaoMenu[]) : []),
+  ]
+
+  const escolherNoMenu = (acao: AcaoMenu) => {
+    setMenuAberto(false)
+    if (acao === 'identificar_cliente') abrirCliente()
+    else if (acao === 'nova_venda') novaVenda()
+    else if (acao === 'trocar_venda') trocarVenda()
+    else if (acao === 'cancelar_cupom') void cancelarCupom()
+    else mostrarErro(avisoSemTela(acao), 'aviso')
+  }
 
   useTeclasDaTela([
-    { tecla: 'F1', rotulo: 'Cliente', acao: () => mostrarErro('Identificar cliente ainda não disponível', 'aviso') }, // D13 (pdv-clientes)
+    { tecla: 'F1', rotulo: 'Cliente', acao: abrirCliente }, // D13 (F2 dentro dele: D14)
     { tecla: 'F3', rotulo: 'Pagamento', acao: semAcaoAinda }, // D07 (Onda 2)
     { tecla: 'F6', rotulo: 'Cancelar cupom', acao: () => void cancelarCupom() },
     { tecla: 'F7', rotulo: 'Nova venda', acao: novaVenda },
@@ -428,11 +456,14 @@ export default function VendaEmAndamento() {
         />
       )}
 
-      {menuAberto && MenuD11 && (
-        <Suspense fallback={null}>
-          <MenuD11 aoFechar={() => setMenuAberto(false)} />
-        </Suspense>
-      )}
+      <MenuPrincipal aberta={menuAberto} aoFechar={() => setMenuAberto(false)} aoEscolher={escolherNoMenu} desativadas={desativadasNoMenu} />
+
+      <JanelasDeCliente
+        aberta={clienteAberto}
+        aoFechar={() => setClienteAberto(false)}
+        clienteAtual={detalhe?.cliente ? { id: detalhe.cliente.id, nome: detalhe.cliente.nome } : null}
+        definir={definirCliente}
+      />
     </div>
   )
 }

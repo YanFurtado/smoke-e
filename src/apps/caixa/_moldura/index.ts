@@ -38,4 +38,4 @@ export { useHoraServidor, useAgoraServidor, useSituacaoServidor, type SituacaoSe
 export { formatarHora, formatarData, FUSO_DA_LOJA } from './relogio'
 export { useSessaoCaixa, nomeDoTerminal, type SessaoCaixa } from './sessao'
 export { useModoCaixa, caminhoDaTela, telaExiste, ehCaminhoDaVenda, APLICATIVOS, type ModoCaixa } from './navegacao'
-export type { SituacaoCaixa } from './portao'
+export { useSituacaoNoPortao, type SituacaoCaixa, type SituacaoNoPortao } from './portao'
