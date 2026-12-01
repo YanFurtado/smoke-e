@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/cliente', async () => {
 
 import { definirSessaoTeste, reiniciarSessaoTeste } from '@/lib/sessao/testes'
 import { usuariosLembrados, ultimaLoja } from '@/lib/sessao/aparelho'
-import TelaEntrar, { destinoDepoisDeEntrar } from './Tela'
+import TelaEntrar, { destinoDepoisDeEntrar, podeEntrarEm } from './Tela'
 import rota from './rota'
 
 const fake = () => f.atual!
@@ -23,6 +23,8 @@ function montar(inicio = '/host/entrar') {
       { path: '/host/entrar', element: <TelaEntrar /> },
       { path: '/host', element: <p>início do host</p> },
       { path: '/host/caixas', element: <p>caixas do host</p> },
+      { path: '/caixa', element: <p>caixa livre</p> },
+      { path: '/caixa/venda', element: <p>venda no caixa</p> },
     ],
     { initialEntries: [inicio] },
   )
@@ -179,12 +181,64 @@ describe('RT-01 · H01 · login por usuário', () => {
     expect(botaoEntrar()).toBeEnabled()
   })
 
-  it('volta só aceita caminhos do HOST', () => {
+  it('volta só aceita caminhos internos do caixa e do HOST', () => {
     expect(destinoDepoisDeEntrar('/host/caixas?dia=1')).toBe('/host/caixas?dia=1')
+    expect(destinoDepoisDeEntrar('/caixa')).toBe('/caixa')
+    expect(destinoDepoisDeEntrar('/caixa/venda?x=1')).toBe('/caixa/venda?x=1')
+    expect(destinoDepoisDeEntrar('/caixa?modo=nfce')).toBe('/caixa?modo=nfce')
     expect(destinoDepoisDeEntrar(null)).toBe('/host')
     expect(destinoDepoisDeEntrar('https://exemplo.test')).toBe('/host')
     expect(destinoDepoisDeEntrar('//exemplo.test')).toBe('/host')
-    expect(destinoDepoisDeEntrar('/caixa')).toBe('/host')
+    expect(destinoDepoisDeEntrar('/\\exemplo.test')).toBe('/host')
+    expect(destinoDepoisDeEntrar('/caixaruim')).toBe('/host')
+    expect(destinoDepoisDeEntrar('/loja')).toBe('/host')
+    expect(destinoDepoisDeEntrar('/caixa/../loja')).toBe('/host')
+    expect(destinoDepoisDeEntrar('/caixa/%2e%2e/loja')).toBe('/host')
+    expect(destinoDepoisDeEntrar('javascript:alert(1)')).toBe('/host')
     expect(destinoDepoisDeEntrar('/host/entrar?volta=x')).toBe('/host')
+    expect(destinoDepoisDeEntrar('/caixa/entrar')).toBe('/host')
+  })
+
+  it('destino no caixa pede caixa.vender ou nfce.vender; no HOST, host.acessar', () => {
+    const com = (...k: string[]) => (c: string) => k.includes(c)
+    expect(podeEntrarEm('/caixa', com('caixa.vender'))).toBe(true)
+    expect(podeEntrarEm('/caixa?modo=nfce', com('nfce.vender'))).toBe(true)
+    expect(podeEntrarEm('/caixa', com('host.acessar'))).toBe(false)
+    expect(podeEntrarEm('/host', com('caixa.vender'))).toBe(false)
+    expect(podeEntrarEm('/host/caixas', com('host.acessar'))).toBe(true)
+  })
+
+  it('operador de caixa vindo do caixa entra e volta para o caixa (sem host.acessar, sem log do HOST)', async () => {
+    prepararBanco(['caixa.vender', 'caixa.abrir'])
+    const router = montar('/host/entrar?volta=%2Fcaixa%2Fvenda')
+    fireEvent.change(usuario(), { target: { value: 'lucas' } })
+    fireEvent.change(senha(), { target: { value: '123456' } })
+    await act(async () => {
+      fireEvent.submit(senha().closest('form')!)
+    })
+    expect(await screen.findByText('venda no caixa')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/caixa/venda')
+    expect(fake().supabase.auth.signOut).not.toHaveBeenCalled()
+    expect(fake().supabase.rpc).not.toHaveBeenCalledWith('registrar_acesso', expect.anything())
+  })
+
+  it('quem não vende no caixa nem no NFC-e não entra para o caixa', async () => {
+    prepararBanco(['host.acessar', 'host.inicio'])
+    const router = montar('/host/entrar?volta=%2Fcaixa')
+    fireEvent.change(usuario(), { target: { value: 'lucas' } })
+    fireEvent.change(senha(), { target: { value: '123456' } })
+    await act(async () => {
+      fireEvent.submit(senha().closest('form')!)
+    })
+    expect(await screen.findByText('Lucas não tem acesso ao caixa. Entre com outro usuário.')).toBeInTheDocument()
+    expect(fake().supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(router.state.location.pathname).toBe('/host/entrar')
+  })
+
+  it('já logado com caixa.vender e volta para o caixa: segue direto', async () => {
+    definirSessaoTeste({ perfil: 'operador_caixa', permissoes: ['caixa.vender'] })
+    const router = montar('/host/entrar?volta=%2Fcaixa')
+    expect(await screen.findByText('caixa livre')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/caixa')
   })
 })
