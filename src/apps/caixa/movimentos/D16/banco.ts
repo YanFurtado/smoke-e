@@ -97,6 +97,9 @@ export interface FormaDoCaixa {
   tipo: string
   ordem: number
   aceitaTroco: boolean
+  /** Cartão de crédito e afins: a forma nova pergunta em quantas parcelas. */
+  permiteParcelar: boolean
+  maxParcelas: number
 }
 
 /** Formas em que o caixa recebe (as que podem entrar numa troca de forma: sem PRAZO e sem Crédito do cliente). */
@@ -105,7 +108,7 @@ export async function lerFormas(lojaId: string): Promise<FormaDoCaixa[]> {
   return formas
     .filter((f) => f.tipo !== 'prazo' && f.tipo !== 'credito_cliente')
     .sort((a, b) => a.ordem - b.ordem)
-    .map((f) => ({ id: f.id, nome: f.nome, tipo: f.tipo, ordem: f.ordem, aceitaTroco: f.aceita_troco }))
+    .map((f) => ({ id: f.id, nome: f.nome, tipo: f.tipo, ordem: f.ordem, aceitaTroco: f.aceita_troco, permiteParcelar: f.permite_parcelar, maxParcelas: f.max_parcelas }))
 }
 
 export function alterarPagamento(vendaId: string, pagamentos: { forma_id: string; valor: number; parcelas: number }[], token?: string | null): Promise<void> {
