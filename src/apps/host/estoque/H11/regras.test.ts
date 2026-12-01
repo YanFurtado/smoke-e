@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { MOVIMENTOS_EXEMPLO } from './exemplo'
-import { agruparEventos, conferirSaldos, detalheDoEvento, contarPorLocal, diaDaLoja, documentoDoEvento, iniciaisDe, periodoDaUrl, quantidadeDoEvento, rotuloDoTipo, saldosDoEvento, textoLocal, tocaLocal, type Movimento } from './regras'
+import { agruparEventos, conferirSaldos, instanteEmMicros, detalheDoEvento, contarPorLocal, diaDaLoja, documentoDoEvento, iniciaisDe, periodoDaUrl, quantidadeDoEvento, rotuloDoTipo, saldosDoEvento, textoLocal, tocaLocal, type Movimento } from './regras'
 
 const eventos = agruparEventos(MOVIMENTOS_EXEMPLO)
 const porDoc = (doc: string, tipo?: string) => eventos.find((e) => documentoDoEvento(e) === doc && (!tipo || e.tipo === tipo))!
@@ -49,8 +49,14 @@ describe('H11 · regras', () => {
     expect(documentoDoEvento(porDoc('TR-000171'))).toBe('TR-000171')
   })
 
+  const TUDO = { ateHoje: true, desdeCadastro: true }
+  const mov = (id: string, ant: number, q: number, em: string, local: 'frente' | 'fundo' = 'frente'): Movimento => ({
+    id, criado_em: em, tipo: 'venda', local, quantidade: q, saldo_antes: ant, saldo_depois: ant + q,
+    motivo: null, observacao: null, documento: null, origem_tabela: null, origem_id: null, usuario: null,
+  })
+
   test('ES-05 · a soma dos movimentos bate com o saldo dos dois locais', () => {
-    const c = conferirSaldos(MOVIMENTOS_EXEMPLO, { frente: 15, fundo: 44 }, true)
+    const c = conferirSaldos(MOVIMENTOS_EXEMPLO, { frente: 15, fundo: 44 }, TUDO)
     expect(c.map((x) => [x.local, x.inicio, x.fim, x.soma, x.ok])).toEqual([
       ['frente', 0, 15, 15, true],
       ['fundo', 0, 44, 44, true],
@@ -58,36 +64,72 @@ describe('H11 · regras', () => {
   })
 
   test('ES-05 · saldo atual diferente do último movimento não bate', () => {
-    const c = conferirSaldos(MOVIMENTOS_EXEMPLO, { frente: 16, fundo: 44 }, true)
+    const c = conferirSaldos(MOVIMENTOS_EXEMPLO, { frente: 16, fundo: 44 }, TUDO)
     expect(c[0]).toMatchObject({ ok: false, erro: 'O último movimento deixa 15, mas o saldo atual é 16' })
     expect(c[1].ok).toBe(true)
     // período que não vai até hoje: só confere os movimentos entre si
-    expect(conferirSaldos(MOVIMENTOS_EXEMPLO, { frente: 99, fundo: 99 }, false).every((x) => x.ok)).toBe(true)
+    expect(conferirSaldos(MOVIMENTOS_EXEMPLO, { frente: 99, fundo: 99 }, { ateHoje: false, desdeCadastro: true }).every((x) => x.ok)).toBe(true)
   })
 
   test('ES-05 · movimento faltando quebra a corrente e linha com conta errada é apontada', () => {
     const semUm = MOVIMENTOS_EXEMPLO.filter((m) => m.documento !== 'DAV 004833') // Frente 18 → 16 some
-    expect(conferirSaldos(semUm, { frente: 15, fundo: 44 }, false)[0]).toMatchObject({ ok: false, erro: 'Falta movimento na linha do tempo: os saldos não se encadeiam' })
+    const c = conferirSaldos(semUm, { frente: 15, fundo: 44 }, { ateHoje: false, desdeCadastro: true })[0]
+    expect(c.ok).toBe(false)
+    expect(c.erro).toMatch(/^Falta movimento na linha do tempo: depois de 18 vem um movimento que parte de 16/)
     const torta: Movimento[] = MOVIMENTOS_EXEMPLO.map((m) => (m.documento === 'DAV 004871' ? { ...m, saldo_depois: 14 } : m))
-    expect(conferirSaldos(torta, { frente: 15, fundo: 44 }, true)[0].erro).toMatch(/não fecha: 16 − 1 não dá 14/)
+    expect(conferirSaldos(torta, { frente: 15, fundo: 44 }, TUDO)[0].erro).toMatch(/não fecha: 16 − 1 não dá 14/)
   })
 
   test('ES-05 · período no meio da vida: inicia no saldo da hora e termina no atual', () => {
     const desde15 = MOVIMENTOS_EXEMPLO.filter((m) => m.criado_em >= '2026-11-15T00:00:00-03:00')
-    const c = conferirSaldos(desde15, { frente: 15, fundo: 44 }, true)
+    const c = conferirSaldos(desde15, { frente: 15, fundo: 44 }, { ateHoje: true, desdeCadastro: false })
     expect(c.map((x) => [x.local, x.inicio, x.fim, x.soma, x.ok])).toEqual([
       ['frente', 19, 15, -4, true], // 19 −2 +2 −1 +8 −8 −2 −1
       ['fundo', 42, 44, 2, true],
     ])
   })
 
+  test('ES-05 · a partir do cadastro o saldo inicial é zero: histórico que começa em outro número não bate', () => {
+    const semOsPrimeiros = MOVIMENTOS_EXEMPLO.filter((m) => m.criado_em >= '2026-11-15T00:00:00-03:00')
+    const c = conferirSaldos(semOsPrimeiros, { frente: 15, fundo: 44 }, TUDO)
+    expect(c[0]).toMatchObject({ ok: false, inicio: 19, erro: 'O primeiro movimento parte de 19, não de zero: falta movimento antes dele' })
+    expect(c[1]).toMatchObject({ ok: false, inicio: 42 })
+  })
+
+  test('ES-05 · sem movimento do cadastro até hoje, o saldo atual tem de ser zero', () => {
+    expect(conferirSaldos([], { frente: 3, fundo: 0 }, TUDO)[0]).toMatchObject({ ok: false, erro: 'Não há nenhum movimento na Frente de loja, mas o saldo atual é 3' })
+    expect(conferirSaldos([], { frente: 3, fundo: 0 }, TUDO)[1]).toMatchObject({ ok: true })
+    // período que não cobre a vida toda ou não vai até hoje: sem movimento não há o que conferir
+    expect(conferirSaldos([], { frente: 3, fundo: 3 }, { ateHoje: true, desdeCadastro: false }).every((x) => x.ok)).toBe(true)
+    expect(conferirSaldos([], { frente: 3, fundo: 3 }, { ateHoje: false, desdeCadastro: true }).every((x) => x.ok)).toBe(true)
+  })
+
+  test('ES-05 · a corrente segue o horário: movimentos fora de ordem não se consertam trocando de lugar', () => {
+    // 5→6 às 11h e 6→7 às 10h: pela ordem do horário o saldo pula de 7 para 5
+    const l = [mov('a', 5, 1, '2026-11-02T11:00:00-03:00'), mov('b', 6, 1, '2026-11-02T10:00:00-03:00')]
+    expect(conferirSaldos(l, { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0].ok).toBe(false)
+    // microssegundos diferentes também contam como horários diferentes
+    const micro = [mov('a', 5, 1, '2026-11-02T10:00:00.000002+00:00'), mov('b', 6, 1, '2026-11-02T10:00:00.000001+00:00')]
+    expect(conferirSaldos(micro, { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0].ok).toBe(false)
+  })
+
+  test('ES-05 · só movimentos do mesmo horário podem trocar de lugar (mesma transação)', () => {
+    const l = [mov('a', 6, 1, '2026-11-02T10:00:00.123456+00:00'), mov('b', 5, 1, '2026-11-02T10:00:00.123456+00:00')]
+    expect(conferirSaldos(l, { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0]).toMatchObject({ ok: true, inicio: 5, fim: 7, soma: 2 })
+    // mesmo horário mas sem ordem que feche: continua não batendo
+    const ruim = [mov('a', 6, 1, '2026-11-02T10:00:00+00:00'), mov('b', 9, 1, '2026-11-02T10:00:00+00:00')]
+    expect(conferirSaldos(ruim, { frente: 10, fundo: 0 }, { ateHoje: false, desdeCadastro: false })[0].ok).toBe(false)
+  })
+
   test('ES-05 · saldos que voltam ao mesmo valor (soma zero) ainda fecham', () => {
-    const m = (id: string, ant: number, q: number, em: string): Movimento => ({
-      id, criado_em: em, tipo: 'venda', local: 'frente', quantidade: q, saldo_antes: ant, saldo_depois: ant + q,
-      motivo: null, observacao: null, documento: null, origem_tabela: null, origem_id: null, usuario: null,
-    })
-    const l = [m('a', 5, -1, '2026-11-02T10:00:00-03:00'), m('b', 4, 1, '2026-11-03T10:00:00-03:00')]
-    expect(conferirSaldos(l, { frente: 5, fundo: 0 }, true)[0]).toMatchObject({ ok: true, inicio: 5, fim: 5, soma: 0 })
+    const l = [mov('b', 4, 1, '2026-11-03T10:00:00-03:00'), mov('a', 5, -1, '2026-11-02T10:00:00-03:00')]
+    expect(conferirSaldos(l, { frente: 5, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0]).toMatchObject({ ok: true, inicio: 5, fim: 5, soma: 0 })
+  })
+
+  test('ES-05 · instante em microssegundos', () => {
+    expect(instanteEmMicros('2026-11-02T10:00:00.123456+00:00') - instanteEmMicros('2026-11-02T10:00:00+00:00')).toBe(123456)
+    expect(instanteEmMicros('2026-11-02T10:00:00.5+00:00') - instanteEmMicros('2026-11-02T10:00:00+00:00')).toBe(500000)
+    expect(instanteEmMicros('2026-11-02T07:00:00-03:00')).toBe(instanteEmMicros('2026-11-02T10:00:00+00:00'))
   })
 
   test('ES-05 · período: fim nunca depois de hoje, início nunca depois do fim, padrão é o cadastro', () => {

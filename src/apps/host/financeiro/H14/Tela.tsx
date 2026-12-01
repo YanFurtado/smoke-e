@@ -24,6 +24,7 @@ import {
   resumoPrazo,
   telefoneFormatado,
   telefoneWhatsapp,
+  TOTAL_DE_LOJAS,
   type AbaFicha,
   type FiltroParcelas,
   type Parcela,
@@ -193,6 +194,8 @@ export default function TelaFichaPrazo() {
   const linhaCliente = [documentoFormatado(c?.documento), telefoneFormatado(c?.telefone)].filter(Boolean).join(' · ')
   const compraProdutos = extrato?.compras.find((x) => x.venda_id === produtosDe) ?? null
   const nomeLoja = sessao?.loja.nome ?? 'Smoke House'
+  // Sem ficha_prazo, o em aberto soma só o que o usuário enxerga: com uma loja só, o disponível pode estar maior que o real.
+  const veTodasAsLojas = (sessao?.lojas.length ?? 0) >= TOTAL_DE_LOJAS
   const temMarcadas = aba === 'parcelas' && marcadas.size > 0
   const siglaDa = (id: string) => sessao?.lojas.find((l) => l.id === id)?.sigla ?? 'outra loja'
   const avisoDeLoja: Mensagem | null =
@@ -255,7 +258,11 @@ export default function TelaFichaPrazo() {
         />
         <Quadro rotulo="Em aberto" valor={resumo ? reais(resumo.em_aberto) : '—'} />
         <Quadro rotulo="Vencido" tom={resumo && resumo.vencido > 0 ? 'erro' : 'normal'} valor={resumo ? reais(resumo.vencido) : '—'} />
-        <Quadro rotulo="Disponível" valor={resumo ? reais(resumo.disponivel) : '—'} />
+        <Quadro
+          rotulo="Disponível"
+          valor={resumo ? reais(resumo.disponivel) : '—'}
+          nota={resumo && !veTodasAsLojas ? 'Nas lojas que você vê' : undefined}
+        />
       </section>
 
       {avisoDeLoja && (
