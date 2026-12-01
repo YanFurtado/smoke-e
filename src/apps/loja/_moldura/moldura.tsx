@@ -137,7 +137,7 @@ function BotaoWhatsApp({ acimaDaBarra }: { acimaDaBarra: boolean }) {
       aria-label={`Falar no WhatsApp da loja ${loja.codigo}`}
       title={`Dúvidas? Fale com a loja ${loja.codigo}`}
       className={`fixed right-4 z-30 grid size-13 place-items-center rounded-full bg-loja-verde-botao text-white shadow-[0_6px_16px_rgb(0_0_0/0.18)] transition-transform hover:scale-105 ${
-        acimaDaBarra ? 'bottom-[calc(80px+env(safe-area-inset-bottom))]' : 'bottom-6'
+        acimaDaBarra ? 'bottom-[calc(var(--loja-base,0px)+16px)]' : 'bottom-6'
       }`}
     >
       <IconeWhatsApp tamanho={26} />
@@ -152,7 +152,7 @@ function AvisoRapido({ acimaDaBarra }: { acimaDaBarra: boolean }) {
       role="status"
       aria-live="polite"
       className={`pointer-events-none fixed inset-x-4 z-50 flex justify-center ${
-        acimaDaBarra ? 'bottom-[calc(80px+env(safe-area-inset-bottom))]' : 'bottom-6'
+        acimaDaBarra ? 'bottom-[calc(var(--loja-base,0px)+16px)]' : 'bottom-6'
       }`}
     >
       {aviso && (
@@ -172,7 +172,7 @@ function AvisoCookies({ acimaDaBarra }: { acimaDaBarra: boolean }) {
       role="region"
       aria-label="Aviso de cookies"
       className={`loja-escuro fixed inset-x-3 z-40 mx-auto max-w-[720px] rounded-cartao bg-loja-preto-2 p-4 text-[13px] leading-relaxed text-white/85 shadow-[0_12px_32px_rgb(0_0_0/0.35)] tablet:flex tablet:items-center tablet:gap-4 ${
-        acimaDaBarra ? 'bottom-[calc(76px+env(safe-area-inset-bottom))]' : 'bottom-4'
+        acimaDaBarra ? 'bottom-[calc(var(--loja-base,0px)+12px)]' : 'bottom-4'
       }`}
     >
       <p className="tablet:flex-1">
@@ -201,23 +201,29 @@ function Vitrine({ children, checkout = null }: { children: ReactNode; checkout?
   const raiz = useRef<HTMLDivElement>(null)
   const topo = useRef<HTMLElement>(null)
 
-  // --loja-topo: onde o topo fixo termina na janela (os painéis abrem logo abaixo)
+  // --loja-topo: onde o topo fixo termina na janela (os painéis abrem logo abaixo).
+  // --loja-base: altura da barra de baixo do celular, com a área segura (0 sem ela: tablet, computador e modo checkout).
+  // Painéis, avisos e o botão do WhatsApp se apoiam nela em vez de supor 64 px.
   useLayoutEffect(() => {
+    const barra = () => raiz.current?.querySelector<HTMLElement>('[data-loja-barra]') ?? null
     const medir = () => {
       const fim = topo.current?.getBoundingClientRect().bottom ?? 0
       raiz.current?.style.setProperty('--loja-topo', `${Math.max(0, Math.round(fim))}px`)
+      raiz.current?.style.setProperty('--loja-base', `${Math.round(barra()?.getBoundingClientRect().height ?? 0)}px`)
     }
     medir()
     window.addEventListener('scroll', medir, { passive: true })
     window.addEventListener('resize', medir)
-    const obs = typeof ResizeObserver !== 'undefined' && topo.current ? new ResizeObserver(medir) : null
+    const obs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(medir) : null
     if (obs && topo.current) obs.observe(topo.current)
+    const b = barra()
+    if (obs && b) obs.observe(b)
     return () => {
       window.removeEventListener('scroll', medir)
       window.removeEventListener('resize', medir)
       obs?.disconnect()
     }
-  }, [modoCheckout])
+  }, [modoCheckout, celular])
 
   const Painel = painel ? PAINEIS[painel]?.Componente : undefined
 
@@ -249,8 +255,9 @@ function Vitrine({ children, checkout = null }: { children: ReactNode; checkout?
           <Painel fechar={fecharPainel} />
         </Suspense>
       )}
-      <AvisoCookies acimaDaBarra={celular} />
-      <AvisoRapido acimaDaBarra={celular} />
+      {/* no modo checkout não há barra de baixo: os avisos descem até o pé da tela */}
+      <AvisoCookies acimaDaBarra={celular && !modoCheckout} />
+      <AvisoRapido acimaDaBarra={celular && !modoCheckout} />
     </div>
   )
 }

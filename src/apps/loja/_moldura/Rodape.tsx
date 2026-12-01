@@ -32,7 +32,7 @@ export function Rodape({ espacoBarra = false }: { espacoBarra?: boolean }) {
   const ajuda = (slug: string) => caminhoLoja.ajuda(sigla, slug)
 
   return (
-    <footer className={`loja-escuro relative overflow-hidden bg-loja-preto text-white/75 ${espacoBarra ? 'pb-[calc(64px+env(safe-area-inset-bottom))]' : ''}`}>
+    <footer className={`loja-escuro relative overflow-hidden bg-loja-preto text-white/75 ${espacoBarra ? 'pb-[var(--loja-base,64px)]' : ''}`}>
       <p
         aria-hidden
         className="pointer-events-none absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap font-pincel text-[120px] leading-none text-white/[0.04] tablet:text-[200px] computador:text-[240px]"

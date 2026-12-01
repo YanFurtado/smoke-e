@@ -70,7 +70,10 @@ export default function Tela() {
   const filtro: FiltroLocal = filtroUrl && FILTROS.includes(filtroUrl) ? filtroUrl : 'todos'
 
   const { hoje, erro: erroHoje, tentarDeNovo } = useDataDoServidor(dataDeHoje)
-  const [produto, setProduto] = useState<ProdutoRastreio | null>(null)
+  const [produtoLido, setProdutoLido] = useState<ProdutoRastreio | null>(null)
+  // Só vale o produto da URL: ao trocar de produto, o anterior some na mesma hora (nada de pedir os movimentos do novo
+  // com as datas do antigo, nem mostrar um produto no cabeçalho com os movimentos de outro).
+  const produto = produtoLido?.id === produtoId ? produtoLido : null
   const [movs, setMovs] = useState<Movimento[] | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [calendario, setCalendario] = useState(false)
@@ -78,14 +81,21 @@ export default function Tela() {
   const pedido = useRef(0)
 
   useEffect(() => {
+    ++pedido.current // descarta a carga de movimentos que ainda esteja a caminho (era do produto anterior)
+    setProdutoLido(null)
+    setMovs(null)
     if (!lojaId || !produtoId) return
-    setProduto(null)
+    let vivo = true
     carregarProduto(lojaId, produtoId)
       .then((p) => {
-        setProduto(p)
+        if (!vivo || p.id !== produtoId) return
+        setProdutoLido(p)
         setErro(null)
       })
-      .catch((e) => setErro(e instanceof ErroRpc ? e.message : 'Não foi possível abrir o produto'))
+      .catch((e) => vivo && setErro(e instanceof ErroRpc ? e.message : 'Não foi possível abrir o produto'))
+    return () => {
+      vivo = false
+    }
   }, [lojaId, produtoId])
 
   // Sem datas na URL, o período é a vida do produto: do cadastro até hoje (assim a soma parte do zero).
@@ -104,9 +114,9 @@ export default function Tela() {
     // antes (ou de outro momento) faria uma venda recente aparecer como diferença.
     Promise.all([rastrear(lojaId, produtoId, de, ate), carregarProduto(lojaId, produtoId)])
       .then(([l, p]) => {
-        if (n !== pedido.current) return
+        if (n !== pedido.current || p.id !== produtoId) return
         setMovs(l)
-        setProduto(p)
+        setProdutoLido(p)
         setErro(null)
       })
       .catch((e) => {

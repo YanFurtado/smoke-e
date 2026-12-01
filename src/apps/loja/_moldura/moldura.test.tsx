@@ -53,7 +53,7 @@ describe('moldura da loja: portaria', () => {
     renderApp('/loja/pnz/nao-existe')
     const topo = await screen.findByRole('banner')
     expect(within(topo).getByRole('link', { name: /Comprando em Petrolina/ })).toHaveAttribute('href', '/loja?trocar=1')
-    expect(within(topo).getByRole('searchbox', { name: 'Buscar produtos' })).toBeInTheDocument()
+    expect(within(topo).getByRole('combobox', { name: 'Buscar produtos' })).toBeInTheDocument()
     expect(within(topo).getByRole('link', { name: 'Sedas' })).toHaveAttribute('href', '/loja/pnz/categoria/sedas')
     expect(within(topo).getByRole('link', { name: 'Ofertas' })).toHaveAttribute('href', '/loja/pnz/categoria/ofertas')
     expect(within(topo).getByRole('link', { name: /Sou colaborador/ })).toHaveAttribute('href', '/loja/colaborador')
@@ -76,7 +76,7 @@ describe('moldura da loja: portaria', () => {
   test('moldura-loja · busca do topo leva para /loja/<sigla>/busca?q=', async () => {
     preparar({ sigla: 'pnz' })
     const { rotaAtual } = renderApp('/loja/pnz/x')
-    const campo = await screen.findByRole('searchbox', { name: 'Buscar produtos' })
+    const campo = await screen.findByRole('combobox', { name: 'Buscar produtos' })
     fireEvent.change(campo, { target: { value: 'seda zomo' } })
     fireEvent.submit(campo.closest('form')!)
     await waitFor(() => expect(rotaAtual()).toBe('/loja/pnz/busca?q=seda%20zomo'))
@@ -85,7 +85,7 @@ describe('moldura da loja: portaria', () => {
   test('moldura-loja · busca vazia não sai da página', async () => {
     preparar({ sigla: 'pnz' })
     const { rotaAtual } = renderApp('/loja/pnz/x')
-    const campo = await screen.findByRole('searchbox', { name: 'Buscar produtos' })
+    const campo = await screen.findByRole('combobox', { name: 'Buscar produtos' })
     fireEvent.submit(campo.closest('form')!)
     expect(rotaAtual()).toBe('/loja/pnz/x')
   })
@@ -321,11 +321,15 @@ describe('moldura da loja: modo checkout (E09 a E12)', () => {
     expect(modoCheckoutDaTela(undefined)).toBeNull()
   })
 
-  test('moldura-loja · o voltar do topo do checkout leva à etapa anterior (ou ao início da loja)', () => {
-    expect(voltarDoCheckout('/loja/pnz/checkout', 'pnz')).toBe('/loja/pnz')
+  test('moldura-loja · o voltar do topo do checkout: etapa anterior; da E09, o carrinho; sem barra final', () => {
+    expect(voltarDoCheckout('/loja/pnz/checkout', 'pnz')).toBe('/loja/pnz/carrinho')
     expect(voltarDoCheckout('/loja/pnz/checkout/entrega', 'pnz')).toBe('/loja/pnz/checkout')
     expect(voltarDoCheckout('/loja/pnz/checkout/pagamento', 'pnz')).toBe('/loja/pnz/checkout/entrega')
     expect(voltarDoCheckout('/loja/pnz/pedido/PNZ-1043', 'pnz')).toBe('/loja/pnz')
+    // a barra final da URL não muda o destino
+    expect(voltarDoCheckout('/loja/pnz/checkout/', 'pnz')).toBe('/loja/pnz/carrinho')
+    expect(voltarDoCheckout('/loja/pnz/checkout/entrega/', 'pnz')).toBe('/loja/pnz/checkout')
+    expect(voltarDoCheckout('/loja/pnz/checkout/pagamento//', 'pnz')).toBe('/loja/pnz/checkout/entrega')
   })
 
   test('moldura-loja · caminhos do checkout e do pedido', () => {
@@ -342,7 +346,8 @@ describe('moldura da loja: modo checkout (E09 a E12)', () => {
     const topo = await screen.findByRole('banner')
     expect(within(topo).getByText('Finalizar pedido')).toBeInTheDocument()
     expect(within(topo).getByText('PNZ')).toBeInTheDocument()
-    expect(within(topo).queryByRole('searchbox')).toBeNull()
+    expect(within(topo).queryByRole('combobox')).toBeNull()
+    expect(within(topo).getByRole('button', { name: 'Voltar ao carrinho' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Navegação da loja' })).toBeNull()
     expect(screen.queryByRole('contentinfo')).toBeNull()
     expect(screen.queryByRole('link', { name: /Falar no WhatsApp/ })).toBeNull()
@@ -352,7 +357,7 @@ describe('moldura da loja: modo checkout (E09 a E12)', () => {
     preparar({ sigla: 'pnz' })
     renderApp('/loja/pnz/checkout')
     const topo = await screen.findByRole('banner')
-    expect(within(topo).getByRole('searchbox', { name: 'Buscar produtos' })).toBeInTheDocument()
+    expect(within(topo).getByRole('combobox', { name: 'Buscar produtos' })).toBeInTheDocument()
     expect(screen.getByRole('contentinfo')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Falar no WhatsApp/ })).toBeInTheDocument()
   })

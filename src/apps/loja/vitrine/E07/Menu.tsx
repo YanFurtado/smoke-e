@@ -92,7 +92,7 @@ export default function MenuDeCategorias({ fechar }: PropsPainel) {
   // O foco de antes é lido no primeiro render (o efeito roda duas vezes no modo de desenvolvimento).
   const [anterior] = useState<HTMLElement | null>(() => (typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null))
   useEffect(() => {
-    raiz.current?.querySelector<HTMLElement>('a[href]')?.focus({ preventScroll: true })
+    raiz.current?.querySelector<HTMLElement>('nav a[href]')?.focus({ preventScroll: true }) // a lista de categorias, não o cartão de ofertas
     return () => {
       const atual = document.activeElement
       if ((!atual || atual === document.body) && anterior && anterior.isConnected) anterior.focus({ preventScroll: true })
@@ -112,7 +112,7 @@ export default function MenuDeCategorias({ fechar }: PropsPainel) {
         id={ID_PAINEL_CATEGORIAS}
         aria-labelledby="loja-categorias-titulo"
         className="fixed inset-x-0 z-20 overflow-y-auto overscroll-contain bg-loja-fundo px-4 pb-6 pt-5"
-        style={{ top: 'var(--loja-topo)', bottom: 'calc(64px + env(safe-area-inset-bottom))' }}
+        style={{ top: 'var(--loja-topo)', bottom: 'var(--loja-base, 0px)' }}
       >
         <TituloPincel como="h2" tamanho="categoria">
           <span id="loja-categorias-titulo">Categorias</span>
