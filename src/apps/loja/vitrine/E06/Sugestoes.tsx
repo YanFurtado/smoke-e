@@ -1,17 +1,21 @@
 /*
   E06 · Busca com sugestões. Painel da moldura (painel.tsx) que abre ao focar ou digitar no campo do topo
   (e no "Buscar" da barra de baixo, no celular).
-  - Campo vazio: "Buscas recentes" (as 5 últimas, neste navegador) e "Mais procurados".
+  - Campo vazio: "Buscas recentes" (as 5 últimas digitadas, neste navegador) e "Mais procurados".
   - Com texto: categorias com resultado, até 6 produtos (5 no celular) com o trecho digitado em destaque,
     preço e "Esgotado", e "Ver todos os N resultados". Erro de digitação: "Mostrando resultados para ...".
     Sem resultado: "Nenhum produto encontrado" e buscas para tentar.
   - Teclado: setas andam pelas opções, Enter abre a marcada (sem marca, Enter busca o texto, como o campo
     do topo faz), Esc fecha. O foco fica no campo.
   - Tablet e computador: caixa embaixo do campo, com véu na página. Celular: a tela toda abaixo do topo
-    (que vira só a busca) e acima da barra de baixo.
-  A busca roda no navegador sobre o catálogo da loja (busca.ts): sinônimos e tolerância a erro de digitação.
+    (que vira só a busca) e acima da barra de baixo (--loja-base).
+  Acessibilidade: o campo do topo é um combobox (role, aria-autocomplete, aria-controls); as opções ficam num
+  listbox (#loja-painel-busca) com grupos (Categorias, Produtos...), e a opção marcada vai em aria-activedescendant
+  e aria-selected. Mensagens, carregando e erro ficam fora do listbox.
+  A busca roda no navegador sobre o catálogo da loja (busca.ts, catalogo.ts): sinônimos e tolerância a erro de
+  digitação, com cache de um minuto e complemento do servidor se o catálogo passar de 1000 produtos.
 */
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Icone } from '@/ui/Icone'
 import { reais } from '@/ui/formato'
@@ -21,37 +25,54 @@ import { useTeclas } from '@/ui/useTeclas'
 import { caminhoLoja } from '../../_moldura/caminhos'
 import { useLojaAtual } from '../../_moldura/contexto'
 import type { PropsPainel } from '../../_moldura/paineis'
-import { useCatalogo, type ProdutoVitrine } from '../../_moldura/produtos'
-import { BUSCAS_POPULARES, buscar, categoriasDosResultados, destacar, indexar, normalizar, rotuloDaMarca } from './busca'
-import { limparBuscasRecentes, lerBuscasRecentes } from './recentes'
+import type { ProdutoVitrine } from '../../_moldura/produtos'
+import { BUSCAS_POPULARES, categoriasDosResultados, destacar, normalizar, rotuloDaMarca } from './busca'
+import { useBuscaNoCatalogo } from './catalogo'
+import { limparBuscasRecentes, lerBuscasRecentes, registrarBusca } from './recentes'
 
+/** O listbox das sugestões: é o que o campo do topo aponta em aria-controls. */
 export const ID_PAINEL_BUSCA = 'loja-painel-busca'
 const SELETOR_CAMPO = `input[aria-controls="${ID_PAINEL_BUSCA}"]`
 /** Quantos produtos aparecem nas sugestões. */
 const MAX_PRODUTOS = 6
 const MAX_PRODUTOS_CELULAR = 5
 
-/** Propriedades que cada opção navegável recebe (id para o aria-activedescendant e a marca da opção ativa). */
-interface PropsNav {
+/** O que cada opção navegável recebe: papel, id (aria-activedescendant) e a marca da opção ativa. */
+interface PropsOpcao {
   id: string
+  role: 'option'
+  'aria-selected': boolean
   'data-ativo'?: true
 }
 
-function Rotulo({ children, acao }: { children: ReactNode; acao?: ReactNode }) {
+/** Grupo de opções com o nome lido pelo leitor de tela; o título à vista não é lido duas vezes. */
+function Grupo({ nome, titulo, acao, children, className }: { nome: string; titulo?: ReactNode; acao?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-1 pb-2 pt-1">
-      <h3 className="text-[13px] font-semibold text-loja-apagado">{children}</h3>
-      {acao}
+    <div role="group" aria-label={nome} className={className}>
+      {(titulo || acao) && (
+        <div className="flex items-center justify-between gap-3 px-1 pb-2 pt-1">
+          <span aria-hidden className="text-[13px] font-semibold text-loja-apagado">
+            {titulo}
+          </span>
+          {acao}
+        </div>
+      )}
+      {children}
     </div>
   )
+}
+
+/** Título solto (fora do listbox): carregando, mensagens. */
+function Titulo({ children }: { children: ReactNode }) {
+  return <h3 className="px-1 pb-2 pt-1 text-[13px] font-semibold text-loja-apagado">{children}</h3>
 }
 
 const classeChip =
   'inline-flex h-9 items-center gap-2 rounded-full border border-loja-linha-forte bg-loja-cartao px-4 text-sm text-loja-texto transition-colors hover:border-loja-texto data-[ativo]:border-loja-texto data-[ativo]:bg-loja-campo'
 
-function Chip({ para, aoClicar, children, ...nav }: PropsNav & { para: string; aoClicar: () => void; children: ReactNode }) {
+function Chip({ para, aoClicar, children, ...opcao }: PropsOpcao & { para: string; aoClicar: () => void; children: ReactNode }) {
   return (
-    <Link to={para} onClick={aoClicar} className={classeChip} {...nav}>
+    <Link to={para} onClick={aoClicar} className={classeChip} {...opcao}>
       {children}
     </Link>
   )
@@ -67,40 +88,38 @@ function LinhaProduto({
   consulta,
   para,
   aoClicar,
-  ...nav
-}: PropsNav & { produto: ProdutoVitrine; consulta: string; para: string; aoClicar: () => void }) {
+  ...opcao
+}: PropsOpcao & { produto: ProdutoVitrine; consulta: string; para: string; aoClicar: () => void }) {
   const esgotado = produto.disponivel <= 0
   const sub = [produto.categoria, produto.marca].filter(Boolean).join(' · ')
   return (
-    <li>
-      <Link
-        to={para}
-        onClick={aoClicar}
-        className="flex items-center gap-3 rounded-controle px-2 py-2 transition-colors hover:bg-loja-campo data-[ativo]:bg-loja-campo"
-        {...nav}
-      >
-        <Miniatura produto={produto} />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] leading-snug text-loja-texto">
-            {destacar(produto.nome, consulta).map((t, i) =>
-              t.destaque ? (
-                <mark key={i} className="rounded-[3px] bg-loja-amarelo/50 px-px text-inherit">
-                  {t.texto}
-                </mark>
-              ) : (
-                <Fragment key={i}>{t.texto}</Fragment>
-              ),
-            )}
-          </span>
-          {sub && <small className="block text-[13px] leading-snug text-loja-apagado">{sub}</small>}
+    <Link
+      to={para}
+      onClick={aoClicar}
+      className="flex items-center gap-3 rounded-controle px-2 py-2 transition-colors hover:bg-loja-campo data-[ativo]:bg-loja-campo"
+      {...opcao}
+    >
+      <Miniatura produto={produto} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] leading-snug text-loja-texto">
+          {destacar(produto.nome, consulta).map((t, i) =>
+            t.destaque ? (
+              <mark key={i} className="rounded-[3px] bg-loja-amarelo/50 px-px text-inherit">
+                {t.texto}
+              </mark>
+            ) : (
+              <Fragment key={i}>{t.texto}</Fragment>
+            ),
+          )}
         </span>
-        {esgotado ? (
-          <span className="shrink-0 self-start pt-0.5 text-xs font-medium text-loja-apagado">Esgotado</span>
-        ) : (
-          <span className="shrink-0 self-start text-[15px] font-bold tabular-nums">{reais(produto.preco)}</span>
-        )}
-      </Link>
-    </li>
+        {sub && <small className="block text-[13px] leading-snug text-loja-apagado">{sub}</small>}
+      </span>
+      {esgotado ? (
+        <span className="shrink-0 self-start pt-0.5 text-xs font-medium text-loja-apagado">Esgotado</span>
+      ) : (
+        <span className="shrink-0 self-start text-[15px] font-bold tabular-nums">{reais(produto.preco)}</span>
+      )}
+    </Link>
   )
 }
 
@@ -148,13 +167,11 @@ export default function Sugestoes({ fechar }: PropsPainel) {
   const texto = busca.trim()
   const consultando = normalizar(texto).length > 0
 
-  // todo o catálogo da loja de uma vez (até 1000 produtos): a busca roda no navegador, a cada tecla
-  const catalogo = useCatalogo(loja, { p_limite: 1000 })
-  const indice = useMemo(() => indexar(catalogo.produtos), [catalogo.produtos])
-  const resultado = useMemo(() => (consultando ? buscar(indice, texto) : null), [consultando, indice, texto])
+  const catalogo = useBuscaNoCatalogo(loja, texto)
+  const resultado = consultando ? catalogo.resultado : null
   const [recentes, setRecentes] = useState(() => lerBuscasRecentes())
 
-  // opção marcada pelas setas (-1 = nenhuma). Cada opção pede o número dela em `nav()`, na ordem da tela.
+  // opção marcada pelas setas (-1 = nenhuma). Cada opção pede o número dela em `opcao()`, na ordem da tela.
   const [ativo, setAtivo] = useState(-1)
   const base = 'loja-sugestao'
   const total = useRef(0)
@@ -198,12 +215,17 @@ export default function Sugestoes({ fechar }: PropsPainel) {
   useTeclas({ Esc: fechar })
 
   let n = 0
-  const nav = (): PropsNav => {
+  const opcao = (): PropsOpcao => {
     const i = n++
-    return { id: `${base}-${i}`, ...(ativo === i ? { 'data-ativo': true as const } : {}) }
+    return { id: `${base}-${i}`, role: 'option', 'aria-selected': ativo === i, ...(ativo === i ? { 'data-ativo': true as const } : {}) }
   }
 
   const irParaBusca = (termo: string) => caminhoLoja.busca(sigla, termo)
+  /** Buscas que a pessoa digitou (e só elas) entram nas recentes. */
+  const buscaDigitada = () => {
+    registrarBusca(texto)
+    fechar()
+  }
   const produtos = resultado ? resultado.produtos.slice(0, celular ? MAX_PRODUTOS_CELULAR : MAX_PRODUTOS) : []
   const totalResultados = resultado?.produtos.length ?? 0
   const categoriasComResultado = resultado ? categoriasDosResultados(resultado.produtos, categorias) : []
@@ -211,52 +233,58 @@ export default function Sugestoes({ fechar }: PropsPainel) {
     totalResultados === 1 ? 'Ver o resultado' : celular ? `Ver os ${totalResultados} resultados` : `Ver todos os ${totalResultados} resultados para “${texto}”`
 
   const chipsDeBusca = (termos: string[]) => (
-    <ul className="flex flex-wrap gap-2 px-1 pb-1">
+    <div className="flex flex-wrap gap-2 px-1 pb-1">
       {termos.map((t) => (
-        <li key={t}>
-          <Chip para={irParaBusca(t)} aoClicar={fechar} {...nav()}>
-            {t}
-          </Chip>
-        </li>
+        <Chip key={t} para={irParaBusca(t)} aoClicar={fechar} {...opcao()}>
+          {t}
+        </Chip>
       ))}
-    </ul>
+    </div>
+  )
+  const listbox = (children: ReactNode, rotulo = 'Sugestões de busca') => (
+    <div id={ID_PAINEL_BUSCA} role="listbox" aria-label={rotulo}>
+      {children}
+    </div>
   )
 
   let corpo: ReactNode
+  let comBordas = false // o resultado tem faixas com divisórias; os outros estados têm só um respiro
   if (!consultando) {
-    corpo = (
+    corpo = listbox(
       <>
         {recentes.length > 0 && (
-          <section aria-label="Buscas recentes" className="pb-3">
-            <Rotulo
-              acao={
-                <button
-                  type="button"
-                  onClick={() => {
-                    limparBuscasRecentes()
-                    setRecentes([])
-                  }}
-                  className="text-[13px] font-semibold text-loja-verde-escuro hover:underline"
-                >
-                  Limpar
-                </button>
-              }
-            >
-              Buscas recentes
-            </Rotulo>
+          <Grupo
+            nome="Buscas recentes"
+            titulo="Buscas recentes"
+            className="pb-3"
+            acao={
+              <button
+                type="button"
+                aria-label="Limpar buscas recentes"
+                {...opcao()}
+                onClick={() => {
+                  limparBuscasRecentes()
+                  setRecentes([])
+                  setAtivo(-1)
+                }}
+                className="text-[13px] font-semibold text-loja-verde-escuro hover:underline data-[ativo]:underline"
+              >
+                Limpar
+              </button>
+            }
+          >
             {chipsDeBusca(recentes)}
-          </section>
+          </Grupo>
         )}
-        <section aria-label="Mais procurados">
-          <Rotulo>Mais procurados</Rotulo>
+        <Grupo nome="Mais procurados" titulo="Mais procurados">
           {chipsDeBusca(BUSCAS_POPULARES)}
-        </section>
-      </>
+        </Grupo>
+      </>,
     )
   } else if (catalogo.carregando) {
     corpo = (
       <div aria-busy>
-        <Rotulo>Produtos</Rotulo>
+        <Titulo>Produtos</Titulo>
         <Esqueleto />
       </div>
     )
@@ -268,9 +296,9 @@ export default function Sugestoes({ fechar }: PropsPainel) {
           <button type="button" onClick={catalogo.recarregar} className={classeChip}>
             Tentar de novo
           </button>
-          <Chip para={irParaBusca(texto)} aoClicar={fechar} {...nav()}>
+          <Link to={irParaBusca(texto)} onClick={buscaDigitada} className={classeChip}>
             Buscar “{texto}”
-          </Chip>
+          </Link>
         </div>
       </div>
     )
@@ -280,78 +308,86 @@ export default function Sugestoes({ fechar }: PropsPainel) {
         <p className="px-1 pb-3 pt-1 text-sm">
           Nenhum produto encontrado para <b>“{texto}”</b>.
         </p>
-        <Rotulo>Experimente</Rotulo>
-        {chipsDeBusca(BUSCAS_POPULARES.slice(0, 6))}
+        {listbox(
+          <Grupo nome="Experimente" titulo="Experimente">
+            {chipsDeBusca(BUSCAS_POPULARES.slice(0, 6))}
+          </Grupo>,
+        )}
       </>
     )
   } else {
+    comBordas = true
+    // as opções são numeradas na ordem em que opcao() é chamado: aviso, categorias, produtos e por último "ver todos"
     const aviso = resultado.corrigido && (
       <p className="px-1 pb-3 text-[13px] text-loja-secundario">
         Mostrando resultados para{' '}
-        <Link to={irParaBusca(resultado.corrigido)} onClick={fechar} className="font-bold text-loja-verde-escuro underline data-[ativo]:bg-loja-campo" {...nav()}>
+        <Link
+          to={irParaBusca(resultado.corrigido)}
+          onClick={fechar}
+          aria-label={`Mostrando resultados para ${resultado.corrigido}`}
+          className="font-bold text-loja-verde-escuro underline data-[ativo]:bg-loja-campo"
+          {...opcao()}
+        >
           {resultado.corrigido}
         </Link>
       </p>
     )
     const blocoCategorias = categoriasComResultado.length > 0 && (
-      <section aria-label="Categorias">
-        <Rotulo>Categorias</Rotulo>
-        <ul className="flex flex-wrap gap-2 px-1 pb-1">
+      <Grupo nome="Categorias" titulo="Categorias">
+        <div className="flex flex-wrap gap-2 px-1 pb-1">
           {categoriasComResultado.map((c) => (
-            <li key={c.id}>
-              <Chip para={caminhoLoja.categoria(sigla, c.slug)} aoClicar={fechar} {...nav()}>
-                {c.nome}
-                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-loja-campo px-1.5 text-xs tabular-nums text-loja-secundario">{c.quantidade}</span>
-              </Chip>
-            </li>
+            <Chip key={c.id} para={caminhoLoja.categoria(sigla, c.slug)} aoClicar={fechar} {...opcao()}>
+              {c.nome}
+              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-loja-campo px-1.5 text-xs tabular-nums text-loja-secundario">{c.quantidade}</span>
+            </Chip>
           ))}
-        </ul>
-      </section>
+        </div>
+      </Grupo>
     )
     const blocoProdutos = (
-      <section aria-label="Produtos">
-        <Rotulo>Produtos</Rotulo>
-        <ul className={celular ? 'overflow-hidden rounded-cartao border border-loja-linha bg-loja-cartao p-1' : 'grid'}>
+      <Grupo nome="Produtos" titulo="Produtos">
+        <div className={celular ? 'grid overflow-hidden rounded-cartao border border-loja-linha bg-loja-cartao p-1' : 'grid'}>
           {produtos.map((p) => (
-            <LinhaProduto key={p.id} produto={p} consulta={resultado.corrigido ?? texto} para={irParaBusca(p.nome)} aoClicar={fechar} {...nav()} />
+            <LinhaProduto key={p.id} produto={p} consulta={resultado.corrigido ?? texto} para={irParaBusca(p.nome)} aoClicar={fechar} {...opcao()} />
           ))}
-        </ul>
-      </section>
+        </div>
+      </Grupo>
     )
-    // as opções são numeradas na ordem em que nav() é chamado: aviso, categorias, produtos e por último "ver todos"
     const verTodos = (
       <Link
         to={irParaBusca(texto)}
-        onClick={fechar}
+        onClick={buscaDigitada}
         className={
           celular
             ? 'mt-4 flex h-12 w-full items-center justify-center rounded-controle bg-loja-verde-botao px-4 text-[15px] font-medium text-white transition-colors hover:bg-loja-verde-escuro data-[ativo]:bg-loja-verde-escuro'
             : 'flex items-center justify-between gap-3 border-t border-loja-linha px-5 py-4 text-sm font-semibold text-loja-verde-escuro transition-colors hover:bg-loja-campo data-[ativo]:bg-loja-campo'
         }
-        {...nav()}
+        {...opcao()}
       >
         {rotuloVerTodos}
         {!celular && <Icone nome="seta-direita" tamanho={18} />}
       </Link>
     )
-    corpo = celular ? (
-      <>
-        {aviso}
-        {blocoCategorias && <div className="pb-4">{blocoCategorias}</div>}
-        {blocoProdutos}
-        {verTodos}
-      </>
-    ) : (
-      <>
-        <div className="px-4 pt-4">
+    corpo = listbox(
+      celular ? (
+        <>
           {aviso}
-          {blocoCategorias && <div className="pb-3">{blocoCategorias}</div>}
-        </div>
-        <div className="border-t border-loja-linha px-2 pb-2 pt-3 first:border-t-0">
-          <div className="px-2">{blocoProdutos}</div>
-        </div>
-        {verTodos}
-      </>
+          {blocoCategorias && <div className="pb-4">{blocoCategorias}</div>}
+          {blocoProdutos}
+          {verTodos}
+        </>
+      ) : (
+        <>
+          <div className="px-4 pt-4">
+            {aviso}
+            {blocoCategorias && <div className="pb-3">{blocoCategorias}</div>}
+          </div>
+          <div className="border-t border-loja-linha px-2 pb-2 pt-3 first:border-t-0">
+            <div className="px-2">{blocoProdutos}</div>
+          </div>
+          {verTodos}
+        </>
+      ),
     )
   }
   total.current = n
@@ -360,17 +396,19 @@ export default function Sugestoes({ fechar }: PropsPainel) {
     ? ''
     : catalogo.carregando
       ? 'Buscando'
-      : totalResultados
-        ? `${totalResultados} ${totalResultados === 1 ? 'resultado' : 'resultados'} para ${texto}`
-        : `Nenhum produto encontrado para ${texto}`
+      : catalogo.erro
+        ? 'Não foi possível carregar as sugestões'
+        : totalResultados
+          ? `${totalResultados} ${totalResultados === 1 ? 'resultado' : 'resultados'} para ${texto}`
+          : `Nenhum produto encontrado para ${texto}`
 
   if (celular)
     return (
       <section
-        id={ID_PAINEL_BUSCA}
+        id="loja-caixa-busca"
         aria-label="Sugestões de busca"
         className="fixed inset-x-0 z-30 overflow-y-auto overscroll-contain bg-loja-fundo px-4 pb-6 pt-4"
-        style={{ top: 'var(--loja-topo)', bottom: 'calc(64px + env(safe-area-inset-bottom))' }}
+        style={{ top: 'var(--loja-topo)', bottom: 'var(--loja-base, 0px)' }}
       >
         <p role="status" className="sr-only">
           {anuncio}
@@ -384,7 +422,7 @@ export default function Sugestoes({ fechar }: PropsPainel) {
       <div aria-hidden onClick={fechar} className="fixed inset-x-0 bottom-0 z-30 bg-loja-veu" style={{ top: 'var(--loja-topo)' }} />
       {posicao && (
         <section
-          id={ID_PAINEL_BUSCA}
+          id="loja-caixa-busca"
           aria-label="Sugestões de busca"
           className="fixed z-[45] overflow-y-auto overscroll-contain rounded-cartao bg-loja-cartao pb-0 shadow-[0_16px_40px_rgb(0_0_0/0.28)]"
           style={{
@@ -398,7 +436,7 @@ export default function Sugestoes({ fechar }: PropsPainel) {
           <p role="status" className="sr-only">
             {anuncio}
           </p>
-          <div className={consultando && resultado && resultado.produtos.length > 0 && !catalogo.carregando ? '' : 'p-4'}>{corpo}</div>
+          <div className={comBordas ? '' : 'p-4'}>{corpo}</div>
         </section>
       )}
     </>
