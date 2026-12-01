@@ -5114,6 +5114,10 @@ export type Database = {
           venda_id: string
         }[]
       }
+      fiscal_autorizar_segredos: {
+        Args: { p_acao: string; p_loja_id: string; p_token?: string }
+        Returns: undefined
+      }
       fiscal_gravar_segredos: {
         Args: { p_dados: Json; p_loja_id: string }
         Returns: undefined

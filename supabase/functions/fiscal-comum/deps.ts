@@ -20,6 +20,8 @@ export interface Deps {
   lerComoUsuario<T>(tabela: string, colunas: string, filtro: Record<string, string>): Promise<T | null>
   baixar(bucket: string, caminho: string): Promise<Uint8Array | null>
   gravar(bucket: string, caminho: string, bytes: Uint8Array, tipo: string): Promise<boolean>
+  /** URL assinada curta de um arquivo do bucket privado (service_role). */
+  urlAssinada(bucket: string, caminho: string, segundos: number): Promise<string | null>
   servico(rota: string, corpo: Record<string, unknown>): Promise<RespostaServico>
   /** Só para nomear pastas; prazos e datas fiscais vêm do banco (agora()). */
   agora(): Date
