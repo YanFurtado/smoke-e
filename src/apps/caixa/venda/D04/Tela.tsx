@@ -53,7 +53,11 @@ export default function VendaEmAndamento() {
   const [cancelando, setCancelando] = useState<ItemParaCancelar | null>(null)
   const [menuAberto, setMenuAberto] = useState(false)
   const [clienteAberto, setClienteAberto] = useState(false)
-  const [pagamentoAberto, setPagamentoAberto] = useState(false)
+  // F3 (D07): a janela é de uma venda só (o id em que abriu). Trocou a venda por baixo, fecha.
+  const [pagamentoVendaId, setPagamentoVendaId] = useState<string | null>(null)
+  const pagamentoAberto = pagamentoVendaId !== null
+  // finalizar_venda no ar: mesmo que a janela feche, a tela espera a resposta (aviso, cupom) antes de voltar ao Caixa livre
+  const [finalizandoPagamento, setFinalizandoPagamento] = useState(false)
   // mensagem da venda finalizada que acompanha a volta ao Caixa livre
   const avisoFinal = useRef<{ aviso: string; tom: 'positivo' | 'aviso'; texto?: string } | null>(null)
   const [movimento, setMovimento] = useState<AcaoMovimento | null>(null)
@@ -66,7 +70,7 @@ export default function VendaEmAndamento() {
   const campo = useRef<HTMLInputElement>(null)
   const fila = useRef<Promise<unknown>>(Promise.resolve())
 
-  const janelaAberta = busca !== null || cancelando !== null || menuAberto || clienteAberto || movimento !== null || pagamentoAberto
+  const janelaAberta = busca !== null || cancelando !== null || menuAberto || clienteAberto || movimento !== null || pagamentoAberto || finalizandoPagamento
   const caixaLivre = modo === 'nfce' ? caminhoDaTela('N01') : caminhoDaTela('D02')
 
   const itensAtivos = useMemo(() => (detalhe?.itens ?? []).filter((i) => !i.cancelado), [detalhe])
@@ -289,13 +293,18 @@ export default function VendaEmAndamento() {
     })
   }
 
+  // A venda atual mudou (tempo real, outro terminal, F8) ou sumiu enquanto o pagamento estava aberto: fecha, sem pagar a outra.
+  useEffect(() => {
+    if (pagamentoVendaId && atual?.id !== pagamentoVendaId) setPagamentoVendaId(null)
+  }, [atual?.id, pagamentoVendaId])
+
   const semAcaoAinda = () => {}
   const abrirMenu = () => setMenuAberto(true)
   // F3: só com item na venda (caixa fechado o portão já tirou da venda; o banco recusa de novo)
   const abrirPagamento = () => {
     if (!atual || atual.qtd_itens === 0 || !detalhe) return
     setAviso(null)
-    setPagamentoAberto(true)
+    setPagamentoVendaId(detalhe.id)
   }
   const abrirCliente = () => setClienteAberto(true)
 
@@ -474,9 +483,10 @@ export default function VendaEmAndamento() {
         />
       )}
 
-      {detalhe && (
+      {detalhe && pagamentoVendaId === detalhe.id && (
         <FormasPagamento
-          aberta={pagamentoAberto}
+          key={detalhe.id}
+          aberta
           venda={{
             id: detalhe.id,
             total: Number(detalhe.total),
@@ -485,15 +495,23 @@ export default function VendaEmAndamento() {
             descontoItens: Number(detalhe.desconto_itens ?? 0),
             cliente: detalhe.cliente ? { id: detalhe.cliente.id, nome: detalhe.cliente.nome } : null,
           }}
-          aoFechar={() => setPagamentoAberto(false)}
+          aoFechar={() => setPagamentoVendaId(null)}
           aoIdentificarCliente={() => setClienteAberto(true)}
+          aoFinalizando={setFinalizandoPagamento}
           aoFinalizar={(r) => {
-            setPagamentoAberto(false)
+            setPagamentoVendaId(null)
             const doc = r.tipo === 'nfce' ? `NFC-e ${r.serie}/${r.numero}` : `DAV ${r.numero}`
             const troco = Number(r.troco) > 0 ? ` · troco ${reais(Number(r.troco))}` : ''
             const msg = r.tipo === 'nfce' ? `${doc} finalizada${troco} · aguardando autorização` : `${doc} finalizado${troco}`
-            avisoFinal.current = { aviso: msg, tom: 'positivo' }
-            mostrarErro(msg, 'positivo')
+            // o que deu errado depois de a venda fechar (gaveta, impressora) vai junto do aviso, em tom de aviso
+            const mostrar = (titulo: string, problemas: string[]) => {
+              const tom = problemas.length > 0 ? 'aviso' : 'positivo'
+              const texto = problemas.length > 0 ? problemas.join(' · ') : undefined
+              avisoFinal.current = { aviso: titulo, tom, texto }
+              mostrarErro(titulo, tom, texto)
+            }
+            const problemas = r.avisoGaveta ? [r.avisoGaveta] : []
+            mostrar(msg, problemas)
             // O cupom DAV sai direto na impressora (a pré-visualização D10 chega na Onda 3). A NFC-e imprime o DANFE pelo fiscal.
             // Na fila: a volta ao Caixa livre espera o cupom, para o aviso de falha da impressora ir junto.
             if (r.tipo === 'dav') {
@@ -501,9 +519,7 @@ export default function VendaEmAndamento() {
                 try {
                   await imprimirCupom(r.venda_id)
                 } catch (e) {
-                  const titulo = `${msg} · cupom não impresso`
-                  avisoFinal.current = { aviso: titulo, tom: 'aviso', texto: mensagemDe(e) }
-                  mostrarErro(titulo, 'aviso', mensagemDe(e))
+                  mostrar(`${msg} · cupom não impresso`, [...problemas, mensagemDe(e)])
                 }
               })
             }
