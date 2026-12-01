@@ -53,11 +53,11 @@ export function importar(vendaId: string, terminalId: string): Promise<string> {
   return importarDavNfce({ p_venda_id: vendaId, p_terminal_id: terminalId })
 }
 
-/** A NFC-e (public.nfce) da venda importada, para emitir. */
-export async function nfceDaVenda(vendaIdDaNfce: string): Promise<{ id: string; serie: number; numero: number }> {
+/** A NFC-e (public.nfce) da venda importada, com a situação dela, para emitir ou abrir a N07. */
+export async function nfceDaVenda(vendaIdDaNfce: string): Promise<{ id: string; serie: number; numero: number; situacao: string }> {
   const v = await vendaDetalhe({ p_venda_id: vendaIdDaNfce })
   if (!v.nfce) throw new ErroRpc('nfce_inexistente', 'A NFC-e do DAV importado não foi encontrada')
-  return { id: v.nfce.id, serie: v.nfce.serie, numero: v.nfce.numero }
+  return { id: v.nfce.id, serie: v.nfce.serie, numero: v.nfce.numero, situacao: v.nfce.situacao }
 }
 
 export function emitir(nfceId: string): Promise<RespostaEmissao> {

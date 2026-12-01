@@ -2,8 +2,9 @@
 // mostra o escolhido (cliente, CPF na nota, itens, pagamentos, total) e a série e o número que a NFC-e vai
 // receber. "Emitir NFC-e": importa o DAV (importar_dav_nfce: mesma venda, itens e pagamentos, o DAV passa a
 // "Importado", sem mexer de novo no estoque, crédito ou títulos) e emite pela função fiscal-emitir.
-// Autorizada (ou em contingência): segue e abre o DANFE. Rejeitada, denegada, sem resposta ou recusada por
-// cadastro: a N07 assume por cima (emitir de novo, consultar a SEFAZ ou abandonar com a senha do supervisor).
+// Autorizada (ou em contingência): segue e abre o DANFE. Qualquer outra resposta (rejeitada, denegada, sem resposta, recusa de
+// cadastro, sem certificado, transmissão desligada, 403…): a N07 assume por cima (emitir de novo, consultar a SEFAZ ou abandonar
+// com a senha do supervisor), para a NFC-e criada nunca ficar sem caminho. Erro de rede no meio: relê o DAV e segue pela NFC-e dele.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ErroRpc } from '@/lib/rpc'
@@ -64,7 +65,7 @@ function JanelaAberta({ vendaId: fixo, aoFechar, aoImportada, aoConcluir }: Jane
   const [fase, setFase] = useState<Fase>('escolher')
   const [aviso, setAviso] = useState<string | null>(null)
   const [pronta, setPronta] = useState<ResultadoImportacao | null>(null)
-  const [rejeicao, setRejeicao] = useState<{ nfceId: string; erros?: string[] } | null>(null)
+  const [rejeicao, setRejeicao] = useState<{ nfceId: string; erros?: string[]; mensagem?: string } | null>(null)
   // Depois de importar, o DAV já é NFC-e: "Tentar de novo" só emite, não importa de novo.
   const importada = useRef<{ vendaId: string; nfceId?: string; serie?: number; numero?: number } | null>(null)
   const concluida = useRef(false)
@@ -123,26 +124,50 @@ function JanelaAberta({ vendaId: fixo, aoFechar, aoImportada, aoConcluir }: Jane
 
   const concluir = () => aoConcluir?.()
 
+  const concluirComEmitida = (res: ResultadoImportacao) => {
+    concluida.current = true
+    setPronta(res)
+    setFase('pronta')
+    aoImportada?.(res)
+    concluir()
+  }
+
   const emitir = async (vendaDaNfce: string, nfce?: { id: string; serie: number; numero: number }) => {
     const n = nfce ?? (await dados.nfceDaVenda(vendaDaNfce))
     importada.current = { vendaId: vendaDaNfce, nfceId: n.id, serie: n.serie, numero: n.numero }
     const r = await dados.emitir(n.id)
     const d = desfechoDaEmissao(r)
     if (d.tipo === 'emitida') {
-      const res: ResultadoImportacao = { vendaId: vendaDaNfce, nfceId: n.id, serie: n.serie, numero: n.numero, situacao: d.situacao, chave: r.chave ?? null, danfePath: r.danfe_path ?? null }
-      concluida.current = true
-      setPronta(res)
-      setFase('pronta')
-      aoImportada?.(res)
-      concluir()
-    } else if (d.tipo === 'rejeicao') {
-      setRejeicao({ nfceId: n.id, erros: d.erros })
+      concluirComEmitida({ vendaId: vendaDaNfce, nfceId: n.id, serie: n.serie, numero: n.numero, situacao: d.situacao, chave: r.chave ?? null, danfePath: r.danfe_path ?? null })
+    } else {
+      // Rejeitada, denegada, sem resposta, recusa de cadastro, sem certificado, transmissão desligada, 403…: a N07 assume.
+      setRejeicao({ nfceId: n.id, erros: d.erros, mensagem: d.mensagem })
       setFase('rejeicao')
       concluir() // o DAV já está "Importado": a lista de trás precisa reler
-    } else {
-      setAviso(`A NFC-e ${numeroNota(n.numero)} da série ${n.serie} foi criada, mas não foi enviada: ${d.mensagem}`)
-      setFase('falhou')
-      concluir()
+    }
+  }
+
+  /**
+   * Qualquer erro depois de pedir a importação: o banco pode ter importado mesmo assim (a resposta se perdeu). Relê o DAV: se ele
+   * virou "Importado", segue pela NFC-e dele (nfce_importada_id): autorizada vira "NFC-e emitida"; qualquer outra situação abre a N07,
+   * que decide entre consultar, emitir de novo e abandonar. Assim a NFC-e criada nunca fica sem caminho.
+   */
+  const seguirPeloDetalhe = async (davId: string): Promise<boolean> => {
+    try {
+      const v = await dados.lerDav(davId)
+      if (v.situacao !== 'importada' || !v.nfce_importada_id) return false
+      const n = await dados.nfceDaVenda(v.nfce_importada_id)
+      importada.current = { vendaId: v.nfce_importada_id, nfceId: n.id, serie: n.serie, numero: n.numero }
+      if (n.situacao === 'autorizada' || n.situacao === 'contingencia') {
+        concluirComEmitida({ vendaId: v.nfce_importada_id, nfceId: n.id, serie: n.serie, numero: n.numero, situacao: n.situacao })
+      } else {
+        setRejeicao({ nfceId: n.id })
+        setFase('rejeicao')
+        concluir()
+      }
+      return true
+    } catch {
+      return false
     }
   }
 
@@ -160,6 +185,7 @@ function JanelaAberta({ vendaId: fixo, aoFechar, aoImportada, aoConcluir }: Jane
         await emitir(nova)
       }
     } catch (e) {
+      if (await seguirPeloDetalhe(detalhe.id)) return
       setAviso(mensagem(e))
       setFase(importada.current ? 'falhou' : 'escolher')
     }
@@ -195,6 +221,7 @@ function JanelaAberta({ vendaId: fixo, aoFechar, aoImportada, aoConcluir }: Jane
         aberta
         nfceId={rejeicao.nfceId}
         recusaLocal={rejeicao.erros}
+        motivoInicial={rejeicao.mensagem}
         aoFechar={() => {
           // A N07 fecha logo depois de avisar que autorizou: aqui isso vira o "NFC-e emitida", não o fim da janela.
           if (emitidaNaN07.current) return

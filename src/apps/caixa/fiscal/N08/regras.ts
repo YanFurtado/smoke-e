@@ -19,10 +19,12 @@ export function juntarPagamentos(pagamentos: { forma: string; ativo: boolean }[]
 export type Desfecho =
   /** Autorizada ou em contingência: a venda segue, DANFE disponível. */
   | { tipo: 'emitida'; situacao: 'autorizada' | 'contingencia' }
-  /** SEFAZ rejeitou, denegou, não respondeu, ou o serviço fiscal recusou por cadastro: a N07 assume (emitir de novo ou abandonar). */
-  | { tipo: 'rejeicao'; erros?: string[] }
-  /** Recusa que não é de cadastro (sem certificado, transmissão desligada, permissão): mensagem e tentar de novo. */
-  | { tipo: 'erro'; mensagem: string }
+  /**
+   * Qualquer outra resposta: a N07 assume por cima (emitir de novo, consultar a SEFAZ ou abandonar com a senha do supervisor), para a NFC-e
+   * já criada nunca ficar sem caminho. `erros` = lista de cadastro do serviço fiscal; `mensagem` = por que não saiu (sem certificado,
+   * transmissão desligada, sem permissão, serviço fiscal fora), mostrada no alto da N07.
+   */
+  | { tipo: 'rejeicao'; erros?: string[]; mensagem?: string }
 
 /** O que fazer com a resposta da função fiscal-emitir depois de importar o DAV. */
 export function desfechoDaEmissao(r: RespostaEmissao): Desfecho {
@@ -31,5 +33,5 @@ export function desfechoDaEmissao(r: RespostaEmissao): Desfecho {
   if (r.status === 422 && r.codigo === 'cadastro') return { tipo: 'rejeicao', erros: r.erros }
   if (r.status === 0 || r.status === 504 || r.situacao === 'sem_resposta') return { tipo: 'rejeicao' }
   const detalhe = [r.erro, ...(r.erros ?? [])].filter(Boolean).join(': ')
-  return { tipo: 'erro', mensagem: detalhe || 'Serviço fiscal indisponível. Tente de novo' }
+  return { tipo: 'rejeicao', mensagem: detalhe || 'Serviço fiscal indisponível. Tente de novo' }
 }

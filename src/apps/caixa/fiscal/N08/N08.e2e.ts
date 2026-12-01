@@ -95,6 +95,14 @@ test.describe('N08 · Importar DAV no NFC-e', () => {
     await semRolagemLateral(page)
   })
 
+  test('P1 · sem certificado: a NFC-e importada não fica solta, a N07 abre com o motivo no alto', async ({ page }, testInfo) => {
+    await abrir(page, { status: 422, corpo: { erro: 'emissão bloqueada', erros: ['certificado A1 não cadastrado: HOST › Fiscal'], codigo: 'sem_certificado' } })
+    await tocarOuClicar(page, testInfo, /Emitir NFC-e/)
+    await expect(page.getByRole('dialog', { name: /SEFAZ/ })).toBeVisible()
+    await expect(page.getByText('emissão bloqueada: certificado A1 não cadastrado: HOST › Fiscal')).toBeVisible()
+    await semRolagemLateral(page)
+  })
+
   test('P1 · busca por cliente troca o DAV escolhido', async ({ page }, testInfo) => {
     await abrir(page)
     await page.getByLabel('Número do DAV ou cliente').fill('Rafael')

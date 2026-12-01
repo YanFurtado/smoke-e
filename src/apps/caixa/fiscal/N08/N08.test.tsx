@@ -39,7 +39,7 @@ beforeEach(() => {
   m.lerDav.mockImplementation(async (id) => detalheDav(DAVS.find((d) => d.id === id)))
   m.proximaDoTerminal.mockResolvedValue({ serie: 1, numero: 4824 })
   m.importar.mockResolvedValue(VENDA_NFCE_ID)
-  m.nfceDaVenda.mockResolvedValue({ id: NFCE_ID, serie: 1, numero: 4824 })
+  m.nfceDaVenda.mockResolvedValue({ id: NFCE_ID, serie: 1, numero: 4824, situacao: 'pendente' })
   m.emitir.mockResolvedValue(AUTORIZADA)
   m07.carregarNota.mockResolvedValue(structuredClone(NOTA_REJEITADA))
 })
@@ -52,6 +52,16 @@ function abrir(props: Partial<Parameters<typeof JanelaImportarDav>[0]> = {}) {
   render(<JanelaImportarDav aberta aoFechar={aoFechar} aoImportada={aoImportada} aoConcluir={aoConcluir} {...props} />)
   return { aoFechar, aoImportada, aoConcluir }
 }
+let desmontarAtual: (() => void) | null = null
+function abrirComoUnmount(props: Partial<Parameters<typeof JanelaImportarDav>[0]> = {}) {
+  const aoFechar = vi.fn()
+  const aoImportada = vi.fn()
+  const aoConcluir = vi.fn()
+  const { unmount } = render(<JanelaImportarDav aberta aoFechar={aoFechar} aoImportada={aoImportada} aoConcluir={aoConcluir} {...props} />)
+  desmontarAtual = unmount
+  return { aoFechar, aoImportada, aoConcluir }
+}
+const desmontar = () => desmontarAtual?.()
 const emitirNfce = () => screen.getByRole('button', { name: /Emitir NFC-e/ })
 
 describe('N08 · regras', () => {
@@ -70,8 +80,11 @@ describe('N08 · regras', () => {
     expect(desfechoDaEmissao({ status: 422, codigo: 'cadastro', erros: ['item 5: NCM'] })).toEqual({ tipo: 'rejeicao', erros: ['item 5: NCM'] })
     expect(desfechoDaEmissao({ status: 504, situacao: 'sem_resposta' })).toEqual({ tipo: 'rejeicao' })
     expect(desfechoDaEmissao({ status: 0 })).toEqual({ tipo: 'rejeicao' })
-    expect(desfechoDaEmissao({ status: 422, codigo: 'sem_certificado', erro: 'emissão bloqueada', erros: ['certificado A1 não cadastrado'] })).toEqual({ tipo: 'erro', mensagem: 'emissão bloqueada: certificado A1 não cadastrado' })
-    expect(desfechoDaEmissao({ status: 502 }).tipo).toBe('erro')
+    // sem certificado, transmissão desligada, 403 e falha do serviço: a N07 abre com o motivo, a NFC-e criada nunca fica sem caminho
+    expect(desfechoDaEmissao({ status: 422, codigo: 'sem_certificado', erro: 'emissão bloqueada', erros: ['certificado A1 não cadastrado'] })).toEqual({ tipo: 'rejeicao', mensagem: 'emissão bloqueada: certificado A1 não cadastrado' })
+    expect(desfechoDaEmissao({ status: 422, codigo: 'transmissao_desligada', erro: 'NFC-e recusada antes da SEFAZ', erros: ['transmissão à SEFAZ desligada neste serviço'] })).toEqual({ tipo: 'rejeicao', mensagem: 'NFC-e recusada antes da SEFAZ: transmissão à SEFAZ desligada neste serviço' })
+    expect(desfechoDaEmissao({ status: 403, erro: 'Você não tem permissão para esta função' })).toEqual({ tipo: 'rejeicao', mensagem: 'Você não tem permissão para esta função' })
+    expect(desfechoDaEmissao({ status: 502 })).toEqual({ tipo: 'rejeicao', mensagem: 'Serviço fiscal indisponível. Tente de novo' })
   })
 })
 
@@ -208,19 +221,96 @@ describe('N08 · Importar DAV no NFC-e', () => {
     expect(aoConcluir).toHaveBeenCalled()
   })
 
-  test('P1 · sem certificado ou transmissão desligada: avisa que a NFC-e foi criada e não enviada; tentar de novo só emite, não importa de novo', async () => {
-    m.emitir.mockResolvedValueOnce({ status: 422, codigo: 'sem_certificado', erro: 'emissão bloqueada', erros: ['certificado A1 não cadastrado'] }).mockResolvedValueOnce(AUTORIZADA)
+  test('P1 · sem certificado, transmissão desligada ou 403: a N07 abre com o motivo no alto (a NFC-e criada nunca fica sem caminho)', async () => {
+    for (const resposta of [
+      { status: 422, codigo: 'sem_certificado', erro: 'emissão bloqueada', erros: ['certificado A1 não cadastrado: HOST › Fiscal'] },
+      { status: 422, codigo: 'transmissao_desligada', erro: 'NFC-e recusada antes da SEFAZ', erros: ['transmissão à SEFAZ desligada neste serviço'] },
+      { status: 403, erro: 'Você não tem permissão para esta função' },
+    ]) {
+      m07.carregarNota.mockClear()
+      m.emitir.mockResolvedValueOnce(resposta)
+      const { aoConcluir } = abrirComoUnmount()
+      await waitFor(() => expect(emitirNfce()).toBeEnabled())
+      fireEvent.click(emitirNfce())
+      await waitFor(() => expect(m07.carregarNota).toHaveBeenCalledWith(NFCE_ID))
+      const texto = [resposta.erro, ...(resposta.erros ?? [])].join(': ')
+      expect(await screen.findByText(texto)).toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: 'Importar DAV no NFC-e' })).toBeNull()
+      expect(aoConcluir).toHaveBeenCalled()
+      desmontar()
+    }
+  })
+
+  test('P1 · erro de rede na importação, mas o banco importou: relê o DAV e segue pela NFC-e dele (abre a N07 para a nota pendente)', async () => {
+    let importou = false
+    m.importar.mockImplementation(async () => {
+      importou = true
+      throw new Error('Failed to fetch')
+    })
+    m.lerDav.mockImplementation(async (id) =>
+      importou ? detalheDav(DAVS[0], { situacao: 'importada', nfce_importada_id: VENDA_NFCE_ID }) : detalheDav(DAVS.find((d) => d.id === id)),
+    )
+    const { aoConcluir } = abrir()
+    await waitFor(() => expect(emitirNfce()).toBeEnabled())
+    fireEvent.click(emitirNfce())
+    await waitFor(() => expect(m.nfceDaVenda).toHaveBeenCalledWith(VENDA_NFCE_ID))
+    await waitFor(() => expect(m07.carregarNota).toHaveBeenCalledWith(NFCE_ID))
+    expect(m.emitir).not.toHaveBeenCalled() // não reemite às cegas: a N07 decide (consultar, emitir de novo ou abandonar)
+    expect(aoConcluir).toHaveBeenCalled()
+  })
+
+  test('P1 · erro depois da importação com a NFC-e já autorizada: relê e mostra "NFC-e emitida", sem emitir de novo', async () => {
+    let importou = false
+    m.importar.mockImplementation(async () => {
+      importou = true
+      throw new Error('Failed to fetch')
+    })
+    m.lerDav.mockImplementation(async (id) =>
+      importou ? detalheDav(DAVS[0], { situacao: 'importada', nfce_importada_id: VENDA_NFCE_ID }) : detalheDav(DAVS.find((d) => d.id === id)),
+    )
+    m.nfceDaVenda.mockResolvedValue({ id: NFCE_ID, serie: 1, numero: 4824, situacao: 'autorizada' })
+    const { aoImportada } = abrir()
+    await waitFor(() => expect(emitirNfce()).toBeEnabled())
+    fireEvent.click(emitirNfce())
+    expect(await screen.findByTestId('n08-pronta')).toHaveTextContent('nº 4.824 autorizada')
+    expect(aoImportada).toHaveBeenCalledWith(expect.objectContaining({ vendaId: VENDA_NFCE_ID, nfceId: NFCE_ID, situacao: 'autorizada' }))
+    expect(m.emitir).not.toHaveBeenCalled()
+  })
+
+  test('P1 · erro e o DAV continua finalizado (nada foi importado): mensagem e dá para tentar de novo', async () => {
+    m.importar.mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValueOnce(VENDA_NFCE_ID)
     abrir()
     await waitFor(() => expect(emitirNfce()).toBeEnabled())
     fireEvent.click(emitirNfce())
-    expect(await screen.findByText(/A NFC-e 4.824 da série 1 foi criada, mas não foi enviada: emissão bloqueada: certificado A1 não cadastrado/)).toBeInTheDocument()
-    const outraVez = screen.getByRole('button', { name: /Emitir de novo/ })
-    expect(outraVez).toBeEnabled()
+    expect(await screen.findByText('Failed to fetch')).toBeInTheDocument()
+    expect(m.emitir).not.toHaveBeenCalled()
+    await waitFor(() => expect(emitirNfce()).toBeEnabled())
+    fireEvent.click(emitirNfce())
+    expect(await screen.findByTestId('n08-pronta')).toBeInTheDocument()
+    expect(m.importar).toHaveBeenCalledTimes(2)
+  })
+
+  test('P1 · importou, mas não deu para ler a NFC-e nem o DAV: "Emitir de novo" só emite, não importa de novo', async () => {
+    let importou = false
+    m.importar.mockImplementation(async () => {
+      importou = true
+      return VENDA_NFCE_ID
+    })
+    m.lerDav.mockImplementation(async (id) => {
+      if (importou) throw new Error('rede')
+      return detalheDav(DAVS.find((d) => d.id === id))
+    })
+    m.nfceDaVenda.mockRejectedValueOnce(new Error('rede')).mockResolvedValue({ id: NFCE_ID, serie: 1, numero: 4824, situacao: 'pendente' })
+    abrir()
+    await waitFor(() => expect(emitirNfce()).toBeEnabled())
+    fireEvent.click(emitirNfce())
+    expect(await screen.findByText('rede')).toBeInTheDocument()
+    const outraVez = await screen.findByRole('button', { name: /Emitir de novo/ })
+    await waitFor(() => expect(outraVez).toBeEnabled())
     fireEvent.click(outraVez)
     expect(await screen.findByTestId('n08-pronta')).toBeInTheDocument()
     expect(m.importar).toHaveBeenCalledTimes(1)
-    expect(m.emitir).toHaveBeenCalledTimes(2)
-    expect(m.emitir).toHaveBeenLastCalledWith(NFCE_ID)
+    expect(m.emitir).toHaveBeenCalledWith(NFCE_ID)
   })
 
   test('P1 · o banco recusa a importação (DAV de outro caixa, caixa fechado): mostra o texto e não emite', async () => {
