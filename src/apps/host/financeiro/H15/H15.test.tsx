@@ -13,19 +13,6 @@ const rpc = vi.hoisted(() => ({
   autorizar: vi.fn(),
 }))
 vi.mock('@/lib/rpc', async (original) => ({ ...(await original<typeof import('@/lib/rpc')>()), ...rpc }))
-// A chave de idempotência só vai ao banco quando o dar_baixa aceitar (stub-rpc.ts): os testes ligam e desligam aqui.
-const flags = vi.hoisted(() => ({ aceitaChave: false }))
-vi.mock('./stub-rpc', () => ({
-  get RPC_ACEITA_CHAVE() {
-    return flags.aceitaChave
-  },
-  NOME_DA_CHAVE: 'p_uuid_local',
-}))
-
-// O limite de desconto sem senha vem da tabela configuracoes (leitura direta): o teste fixa o valor.
-const limiteDesconto = vi.hoisted(() => ({ valor: 5 as number | null }))
-vi.mock('./dados', async (original) => ({ ...(await original<typeof import('./dados')>()), lerLimiteDesconto: async () => limiteDesconto.valor }))
-
 import { ErroRpc } from '@/lib/rpc'
 import { definirSessaoTeste, LOJA_LEM, LOJA_PNZ } from '@/lib/sessao/testes'
 import { renderTela } from '@testes/unit/utilitarios/render'
@@ -47,7 +34,7 @@ import {
 } from './exemplo'
 import { montarArgsBaixa } from './dados'
 import { esquecerMarcasDaMemoria, gravarMarca, lerMarca, limparMarca } from './marca'
-import { baixaApareceu, caminhoBaixa, comoFica, conferirFormas, contarRecibos, descontoPct, entraEm, esperas, formasDaBaixa, fotografar, idsDaUrl, pagoNaParcela, resultadoIncerto, totalDaParcela, totalDispensado, type LinhaForma } from './regras'
+import { baixaApareceu, caminhoBaixa, comoFica, conferirFormas, contarRecibos, entraEm, esperas, formasDaBaixa, fotografar, idsDaUrl, pagoNaParcela, resultadoIncerto, totalDaParcela, totalDispensado, type LinhaForma } from './regras'
 import { reais } from '@/ui'
 import rota from './rota'
 
@@ -57,8 +44,8 @@ const abrir = (urls: string[] = [`/host/financeiro/receber/${CLIENTE_ID}`, URL_B
   renderTela(rota, { url: urls, caminho: '/host/financeiro/receber/:clienteId/baixa', rotas: [ficha] })
 
 beforeEach(() => {
-  flags.aceitaChave = false
-  limiteDesconto.valor = 5
+  // sem sobra de respostas "uma vez" de um teste para o outro
+  Object.values(rpc).forEach((f) => f.mockReset())
   esperas.releitura = 0
   localStorage.clear()
   esquecerMarcasDaMemoria()
@@ -130,6 +117,7 @@ describe('FI-02 · H15 Dar baixa', () => {
       p_pagamentos: [{ forma_id: FORMA_DINHEIRO, valor: 318.76 }],
       p_desconto: 0,
       p_dispensar_multa_juros: false,
+      p_uuid_local: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })
     // a ficha mostra o recado (a H15 voltou por navigate(-1), que não leva estado)
     const recado = pegarRecado(CLIENTE_ID)
@@ -221,8 +209,8 @@ describe('FI-02 · H15 Dar baixa', () => {
     await screen.findByRole('heading', { name: 'Ficha aberta' })
     expect(rpc.autorizar).toHaveBeenCalledWith(expect.objectContaining({ p_acao: 'financeiro.desconto_baixa', p_autorizador_id: AUTORIZADORES_EXEMPLO[0].id, p_senha: '1234' }))
     expect(rpc.darBaixa).toHaveBeenCalledTimes(2)
-    expect(rpc.darBaixa.mock.calls[0][0]).not.toHaveProperty('p_token')
-    expect(rpc.darBaixa.mock.calls[1][0]).toMatchObject({ p_desconto: 20, p_valor_pago: 298.76, p_token: 'token-1' })
+    expect(rpc.darBaixa.mock.calls[0][0]).not.toHaveProperty('p_token_desconto')
+    expect(rpc.darBaixa.mock.calls[1][0]).toMatchObject({ p_desconto: 20, p_valor_pago: 298.76, p_token_desconto: 'token-1' })
   })
 
   test('FI-02 · Dispensar multa e juros: total devido só o principal e a baixa repete com o token do supervisor', async () => {
@@ -244,7 +232,7 @@ describe('FI-02 · H15 Dar baixa', () => {
     fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
     await screen.findByRole('heading', { name: 'Ficha aberta' })
     expect(rpc.autorizar).toHaveBeenCalledWith(expect.objectContaining({ p_acao: 'financeiro.dispensar_juros' }))
-    expect(rpc.darBaixa.mock.calls.at(-1)?.[0]).toMatchObject({ p_dispensar_multa_juros: true, p_valor_pago: 310, p_token: 'token-1' })
+    expect(rpc.darBaixa.mock.calls.at(-1)?.[0]).toMatchObject({ p_dispensar_multa_juros: true, p_valor_pago: 310, p_token_dispensa: 'token-1' })
   })
 
   test('FI-02 · quem fecha a janela da senha (Esc) não leva erro e continua na baixa', async () => {
@@ -394,7 +382,6 @@ function adiada<T>() {
 
 describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
   test('FI-02 · a mesma chave vai em toda nova tentativa depois de resposta perdida; recusa de regra troca a chave', async () => {
-    flags.aceitaChave = true
     rpc.darBaixa
       .mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
       .mockRejectedValueOnce(new ErroRpc('valor_acima_devido', 'O valor passa do total devido (R$ 318,76)'))
@@ -422,7 +409,6 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
   })
 
   test('FI-02 · a chave é a mesma na primeira tentativa e na que repete com o token do supervisor', async () => {
-    flags.aceitaChave = true
     rpc.darBaixa
       .mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Precisa da senha do supervisor', 'financeiro.dispensar_juros'))
       .mockResolvedValueOnce(RECIBO_ID_EXEMPLO)
@@ -438,14 +424,6 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
     const [a, b] = rpc.darBaixa.mock.calls.map((c) => (c[0] as { p_uuid_local: string }).p_uuid_local)
     expect(a).toBeTruthy()
     expect(b).toBe(a)
-  })
-
-  test('FI-02 · sem a chave no banco ainda (flag desligada), o dar_baixa não leva p_uuid_local', async () => {
-    abrir()
-    await esperarBaixa()
-    fireEvent.click(confirmar())
-    await screen.findByRole('heading', { name: 'Ficha aberta' })
-    expect(rpc.darBaixa.mock.calls[0][0]).not.toHaveProperty('p_uuid_local')
   })
 
   test('FI-02 · depois de erro sem resposta, Confirmar baixa só volta depois de recarregar as parcelas, duas vezes, e sem prometer que a baixa não existe', async () => {
@@ -481,7 +459,6 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
   })
 
   test('FI-02 · a baixa aparece só na segunda leitura (504 de outro terminal): vai para a ficha, não deixa outra baixa pronta', async () => {
-    flags.aceitaChave = true
     rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo'))
     abrir()
     await esperarBaixa()
@@ -496,7 +473,6 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
   })
 
   test('FI-02 · a baixa foi gravada e a resposta se perdeu: volta para a ficha com o recado e não deixa outra baixa para o Enter', async () => {
-    flags.aceitaChave = true
     rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
     abrir()
     await esperarBaixa()
@@ -594,58 +570,113 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
     expect(rpc.darBaixa).toHaveBeenCalledTimes(1)
   })
 
-  test('FI-02 · Dispensar multa e juros com desconto acima do limite sem senha: avisa e trava (o banco aceita uma senha só)', async () => {
-    // Carla não tem a função "desconto na baixa acima do limite": ficaria presa entre duas senhas
+  test('FI-02 · dispensar multa e juros com desconto acima do limite: duas senhas, cada token no seu parâmetro, mesma chave', async () => {
+    // Carla não tem as funções "dispensar multa e juros" nem "desconto acima do limite": o banco pede uma senha por função
     definirSessaoTeste({ nome: 'Carla', perfil: 'operador_caixa', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa'], loja: LOJA_PNZ })
-    abrir()
-    await esperarBaixa()
-    fireEvent.click(screen.getByRole('switch', { name: /Dispensar multa e juros/ }))
-    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '20,00' } }) // 20 de 310 = 6,5%, o limite é 5%
-    expect(await screen.findByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeInTheDocument()
-    expect(screen.getByText(/passa de 5% do total, o limite sem senha/)).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 290,00'))
-    expect(confirmar()).toBeDisabled()
-    fireEvent.keyDown(campoPago(), { key: 'Enter' })
-    expect(rpc.darBaixa).not.toHaveBeenCalled()
-    // baixando o desconto até o limite (10 de 310 = 3,2%), volta
-    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '10,00' } })
-    await waitFor(() => expect(screen.queryByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeNull())
-    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 300,00'))
-    await waitFor(() => expect(confirmar()).toBeEnabled())
-  })
-
-  test('FI-02 · dispensa com desconto dentro do limite não trava', async () => {
-    definirSessaoTeste({ nome: 'Carla', perfil: 'operador_caixa', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa'], loja: LOJA_PNZ })
-    abrir()
-    await esperarBaixa()
-    fireEvent.click(screen.getByRole('switch', { name: /Dispensar multa e juros/ }))
-    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '10,00' } })
-    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 300,00'))
-    expect(screen.queryByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeNull()
-    await waitFor(() => expect(confirmar()).toBeEnabled())
-  })
-
-  test('FI-02 · quem tem a função de desconto na baixa não trava mesmo acima do limite', async () => {
-    definirSessaoTeste({ nome: 'Marta', perfil: 'gerente', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa', 'financeiro.desconto_baixa'], loja: LOJA_PNZ })
+    rpc.darBaixa
+      .mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Precisa da senha do supervisor', 'financeiro.dispensar_juros'))
+      .mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Precisa da senha do supervisor', 'financeiro.desconto_baixa'))
+      .mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Precisa da senha do supervisor', 'financeiro.desconto_baixa'))
+      .mockResolvedValueOnce(RECIBO_ID_EXEMPLO)
+    rpc.autorizar.mockResolvedValueOnce('tok-dispensa').mockResolvedValueOnce('tok-desconto')
     abrir()
     await esperarBaixa()
     fireEvent.click(screen.getByRole('switch', { name: /Dispensar multa e juros/ }))
     fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '20,00' } })
     await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 290,00'))
-    expect(screen.queryByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeNull()
-    await waitFor(() => expect(confirmar()).toBeEnabled())
+    await waitFor(() => expect(confirmar()).toBeEnabled()) // sem trava: dispensa e desconto juntos
+
+    fireEvent.click(confirmar())
+    const primeira = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.change(within(primeira).getAllByLabelText(/Senha/)[0], { target: { value: '1111' } })
+    fireEvent.click(within(primeira).getByRole('button', { name: /Autorizar/ }))
+    // com o token da dispensa o banco ainda pede a senha do desconto; a tela repete já com o token que valeu e a janela volta
+    await waitFor(() => expect(rpc.darBaixa).toHaveBeenCalledTimes(3))
+    const segunda = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.change(within(segunda).getAllByLabelText(/Senha/)[0], { target: { value: '2222' } })
+    fireEvent.click(within(segunda).getByRole('button', { name: /Autorizar/ }))
+    await screen.findByRole('heading', { name: 'Ficha aberta' })
+
+    expect(rpc.autorizar.mock.calls.map((c) => (c[0] as { p_acao: string }).p_acao)).toEqual(['financeiro.dispensar_juros', 'financeiro.desconto_baixa'])
+    expect(rpc.darBaixa).toHaveBeenCalledTimes(4)
+    const [a, b, c, d] = rpc.darBaixa.mock.calls.map((x) => x[0] as Record<string, unknown>)
+    expect(a).not.toHaveProperty('p_token_dispensa')
+    expect(a).not.toHaveProperty('p_token_desconto')
+    for (const meio of [b, c]) {
+      expect(meio).toMatchObject({ p_dispensar_multa_juros: true, p_desconto: 20, p_token_dispensa: 'tok-dispensa' })
+      expect(meio).not.toHaveProperty('p_token_desconto')
+    }
+    expect(d).toMatchObject({ p_dispensar_multa_juros: true, p_desconto: 20, p_valor_pago: 290, p_token_dispensa: 'tok-dispensa', p_token_desconto: 'tok-desconto' })
+    expect(d).not.toHaveProperty('p_token') // o p_token antigo não vai mais
+    for (const x of [b, c, d]) expect(x.p_uuid_local).toBe(a.p_uuid_local)
   })
 
-  test('FI-02 · limite de desconto que não deu para ler: por segurança trava dispensa com desconto', async () => {
-    limiteDesconto.valor = null
+  test('FI-02 · só desconto acima do limite: um token, no p_token_desconto', async () => {
+    definirSessaoTeste({ nome: 'Carla', perfil: 'operador_caixa', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa'], loja: LOJA_PNZ })
+    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Precisa da senha do supervisor', 'financeiro.desconto_baixa')).mockResolvedValueOnce(RECIBO_ID_EXEMPLO)
+    abrir()
+    await esperarBaixa()
+    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '30,00' } })
+    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 288,76'))
+    fireEvent.click(confirmar())
+    const senha = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.change(within(senha).getAllByLabelText(/Senha/)[0], { target: { value: '1234' } })
+    fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
+    await screen.findByRole('heading', { name: 'Ficha aberta' })
+    expect(rpc.darBaixa).toHaveBeenCalledTimes(2)
+    expect(rpc.darBaixa.mock.calls[1][0]).toMatchObject({ p_desconto: 30, p_token_desconto: 'token-1' })
+    expect(rpc.darBaixa.mock.calls[1][0]).not.toHaveProperty('p_token_dispensa')
+  })
+
+  test('FI-02 · cancelar a segunda senha: nada é gravado, sem erro na tela, e dá para tentar de novo', async () => {
+    definirSessaoTeste({ nome: 'Carla', perfil: 'operador_caixa', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa'], loja: LOJA_PNZ })
+    rpc.darBaixa
+      .mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Precisa da senha do supervisor', 'financeiro.dispensar_juros'))
+      .mockRejectedValue(new ErroRpc('senha_supervisor', 'Precisa da senha do supervisor', 'financeiro.desconto_baixa'))
+    abrir()
+    await esperarBaixa()
+    fireEvent.click(screen.getByRole('switch', { name: /Dispensar multa e juros/ }))
+    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '20,00' } })
+    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 290,00'))
+    fireEvent.click(confirmar())
+    const primeira = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.change(within(primeira).getAllByLabelText(/Senha/)[0], { target: { value: '1111' } })
+    fireEvent.click(within(primeira).getByRole('button', { name: /Autorizar/ }))
+    await waitFor(() => expect(rpc.darBaixa).toHaveBeenCalledTimes(3))
+    await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Senha do supervisor' })).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Dar baixa', level: 1 })).toBeInTheDocument()
+    expect(lerMarca(CLIENTE_ID, IDS_VENCIDAS)).toBeNull()
+    expect(confirmar()).toBeEnabled()
+  })
+
+  test('FI-02 · o banco volta a pedir a senha de uma função que já tem token: o erro sobe e a tela mostra', async () => {
+    rpc.darBaixa.mockRejectedValue(new ErroRpc('senha_supervisor', 'Precisa da senha do supervisor', 'financeiro.dispensar_juros'))
     definirSessaoTeste({ nome: 'Carla', perfil: 'operador_caixa', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa'], loja: LOJA_PNZ })
     abrir()
     await esperarBaixa()
     fireEvent.click(screen.getByRole('switch', { name: /Dispensar multa e juros/ }))
-    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '1,00' } })
-    expect(await screen.findByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeInTheDocument()
-    expect(screen.getByText(/Não consegui ler o limite de desconto da loja/)).toBeInTheDocument()
-    expect(confirmar()).toBeDisabled()
+    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 310,00'))
+    fireEvent.click(confirmar())
+    const senha = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.change(within(senha).getAllByLabelText(/Senha/)[0], { target: { value: '1234' } })
+    fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
+    expect(await screen.findByText('Não foi possível dar a baixa')).toBeInTheDocument()
+    expect(screen.getByText('Precisa da senha do supervisor')).toBeInTheDocument()
+    expect(rpc.darBaixa).toHaveBeenCalledTimes(2) // sem laço: uma tentativa sem token, uma com
+    expect(rpc.autorizar).toHaveBeenCalledTimes(1)
+  })
+
+  test('FI-02 · "Entra em" mostra o nome da conta que o banco manda (conta_nome)', async () => {
+    rpc.formasPagamentoCaixa.mockResolvedValue(FORMAS_EXEMPLO.map((f) => (f.tipo === 'pix' ? { ...f, conta_nome: 'Sicredi PIX Petrolina' } : f)))
+    abrir()
+    await esperarBaixa()
+    fireEvent.change(screen.getByLabelText('Forma 1'), { target: { value: FORMA_PIX } })
+    expect(screen.getByText('Entra em Sicredi PIX Petrolina')).toBeInTheDocument()
   })
 
   test('FI-02 · enquanto a simulação do que está na tela não chega, a grade mostra "…" e não o valor velho', async () => {
@@ -702,17 +733,6 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
     expect(rpc.darBaixa.mock.calls[0][0]).toMatchObject({ p_titulo_ids: [PARCELA_VENCIDA_2.titulo_id] })
   })
 
-  test('FI-02 · loja da parcela pelo extrato quando parcelas_cliente ainda não traz loja_id', async () => {
-    definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
-    rpc.extratoCliente.mockResolvedValue({
-      ...EXTRATO_EXEMPLO,
-      compras: EXTRATO_EXEMPLO.compras.map((c) => ({ ...c, loja_id: c.numero === 4517 ? LOJA_LEM.id : LOJA_PNZ.id })),
-    })
-    abrir()
-    expect(await screen.findByText('Uma parcela marcada é da loja LEM')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 205,20'))
-  })
-
   test('FI-02 · todas as parcelas marcadas são de outra loja: nada de baixa, só o aviso e Voltar à ficha', async () => {
     definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
     rpc.parcelasCliente.mockImplementation(async (a: unknown) => respostaParcelas(a).map((p) => ({ ...p, loja_id: LOJA_LEM.id })))
@@ -723,18 +743,12 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
     expect(rpc.simularBaixa).not.toHaveBeenCalled()
   })
 
-  test('FI-02 · quem vê as duas lojas e a parcela vem sem loja: aviso de que o banco recusa lojas misturadas', async () => {
+  test('FI-02 · parcelas todas da loja da sessão: nenhum aviso de loja', async () => {
     definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
     abrir()
-    expect(await screen.findByText('Pode haver parcelas das duas lojas')).toBeInTheDocument()
     await esperarBaixa()
+    expect(screen.queryByText(/parcelas? marcadas? (é|são) da loja/)).toBeNull()
     expect(confirmar()).toBeEnabled()
-  })
-
-  test('FI-02 · quem vê uma loja só não leva aviso de loja (todas as parcelas dele são da loja dele)', async () => {
-    abrir()
-    await esperarBaixa()
-    expect(screen.queryByText('Pode haver parcelas das duas lojas')).toBeNull()
   })
 })
 
@@ -756,11 +770,20 @@ describe('FI-02 · regras da baixa em dobro', () => {
     expect(baixaApareceu(antes, antes.map((p, i) => (i === 0 ? { ...p, situacao: 'quitado' } : p)))).toBe(true)
   })
 
-  test('FI-02 · montarArgsBaixa leva a chave só com a flag ligada', () => {
-    const pedido = { tituloIds: IDS_VENCIDAS, valorPago: 300, desconto: 0, dispensar: false, pagamentos: [{ forma_id: FORMA_DINHEIRO, valor: 300 }], token: null, chave: 'chave-1' }
-    expect(montarArgsBaixa(pedido, false)).not.toHaveProperty('p_uuid_local')
-    expect(montarArgsBaixa(pedido, true)).toMatchObject({ p_uuid_local: 'chave-1', p_valor_pago: 300 })
-    expect(montarArgsBaixa({ ...pedido, token: 'tok' }, true)).toMatchObject({ p_token: 'tok' })
+  test('FI-02 · montarArgsBaixa: chave em p_uuid_local e cada token no parâmetro da sua ação (nunca p_token)', () => {
+    const pedido = { tituloIds: IDS_VENCIDAS, valorPago: 300, desconto: 0, dispensar: false, pagamentos: [{ forma_id: FORMA_DINHEIRO, valor: 300 }], chave: 'chave-1' }
+    expect(montarArgsBaixa(pedido)).toEqual({
+      p_titulo_ids: IDS_VENCIDAS,
+      p_valor_pago: 300,
+      p_pagamentos: [{ forma_id: FORMA_DINHEIRO, valor: 300 }],
+      p_desconto: 0,
+      p_dispensar_multa_juros: false,
+      p_uuid_local: 'chave-1',
+    })
+    const comTokens = montarArgsBaixa({ ...pedido, dispensar: true, desconto: 20, tokenDispensa: 'td', tokenDesconto: 'tc' })
+    expect(comTokens).toMatchObject({ p_dispensar_multa_juros: true, p_desconto: 20, p_token_dispensa: 'td', p_token_desconto: 'tc', p_uuid_local: 'chave-1' })
+    expect(comTokens).not.toHaveProperty('p_token')
+    expect(montarArgsBaixa({ ...pedido, tokenDesconto: null })).not.toHaveProperty('p_token_desconto')
   })
 })
 
@@ -786,7 +809,6 @@ describe('FI-02 · H15 marca de baixa incerta (F5, voltar à ficha, outra aba) e
   })
 
   test('FI-02 · F5 e nada achado: abre travado, confere duas vezes, libera com a mesma chave e apaga a marca', async () => {
-    flags.aceitaChave = true
     rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor')).mockResolvedValueOnce(RECIBO_ID_EXEMPLO)
     abrir()
     await esperarBaixa()
@@ -923,12 +945,5 @@ describe('FI-02 · marca de baixa incerta e comparação das parcelas', () => {
     expect(contarRecibos(RECIBOS_EXEMPLO, 'Lucas')).toBe(3)
     expect(contarRecibos(RECIBOS_EXEMPLO, 'Carla')).toBe(2)
     expect(contarRecibos(RECIBOS_EXEMPLO, 'Ninguém')).toBe(0)
-  })
-
-  test('FI-02 · descontoPct é desconto ÷ total sem desconto (como o banco confere)', () => {
-    const s = simularExemplo({ p_titulo_ids: IDS_VENCIDAS, p_desconto: 20, p_dispensar: true })
-    expect(s.total_devido).toBe(290)
-    expect(Math.round(descontoPct(s) * 100) / 100).toBe(6.45)
-    expect(descontoPct(simularExemplo({ p_titulo_ids: IDS_VENCIDAS }))).toBe(0)
   })
 })

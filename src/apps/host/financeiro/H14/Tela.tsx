@@ -11,7 +11,7 @@ import { Abas, Aviso, BarraCelular, Botao, Quadro, cx, reais, useTamanho, useTec
 import { AbaCompras } from './AbaCompras'
 import { AbaParcelas } from './AbaParcelas'
 import { AbaRecibos } from './AbaRecibos'
-import { carregarExtrato, carregarParcelas, carregarRecibos, salvarLimite, totalHoje } from './dados'
+import { carregarExtrato, carregarFicha, carregarParcelas, carregarRecibos, salvarLimite, totalHoje } from './dados'
 import { caminhoBaixa } from '../H15/regras'
 import { JanelaCobrar, JanelaLimite, JanelaProdutos, LinkVoltar } from './Janelas'
 import { pegarRecado } from './recado'
@@ -21,10 +21,8 @@ import {
   lojasDasParcelas,
   mensagemCobranca,
   numeroRecibo,
-  resumoPrazo,
   telefoneFormatado,
   telefoneWhatsapp,
-  TOTAL_DE_LOJAS,
   type AbaFicha,
   type FiltroParcelas,
   type Parcela,
@@ -81,13 +79,13 @@ export default function TelaFichaPrazo() {
     if (!lojaId || !clienteId) return
     setErro(null)
     try {
-      const [e, p, r] = await Promise.all([carregarExtrato(clienteId), carregarParcelas(clienteId), carregarRecibos(clienteId)])
+      const [e, p, r, f] = await Promise.all([carregarExtrato(clienteId), carregarParcelas(clienteId), carregarRecibos(clienteId), carregarFicha(clienteId)])
       if (!e.cliente) throw new ErroRpc('cliente_inexistente', 'Cliente não encontrado')
       setExtrato(e)
       setParcelas(p)
       setRecibos(r)
-      setResumo(resumoPrazo(e))
-      const fora = lojasDasParcelas(p.aberto, e, lojaId).deOutraLoja
+      setResumo(f)
+      const fora = lojasDasParcelas(p.aberto, lojaId).deOutraLoja
       setMarcadas((m) => new Set([...m].filter((id) => p.aberto.some((x) => x.titulo_id === id) && !fora.has(id))))
       setCursor((c) => c ?? p.aberto[0]?.titulo_id ?? null)
       setReciboSel((s) => s ?? r[0]?.recibo_id ?? null)
@@ -100,10 +98,9 @@ export default function TelaFichaPrazo() {
     void carregarTudo()
   }, [carregarTudo, tentativa])
 
+  // Parcelas de outra loja não marcam: dar_baixa é de uma loja só e a baixa vale para a loja da sessão (loja_id vem do banco).
+  const lojasParcelas = useMemo(() => lojasDasParcelas(parcelas?.aberto ?? [], lojaId), [parcelas, lojaId])
   // Total de hoje das parcelas marcadas: simular_baixa (multa e juros pelo banco).
-  // Parcelas de outra loja não marcam: a baixa vale para a loja da sessão. Hoje nem parcelas_cliente nem o extrato trazem
-  // loja_id (pedido ao pdv-banco), então quase sempre a loja é desconhecida e só vale o aviso "pode haver parcelas das duas lojas".
-  const lojasParcelas = useMemo(() => lojasDasParcelas(parcelas?.aberto ?? [], extrato, lojaId), [parcelas, extrato, lojaId])
   const idsMarcadas = useMemo(() => [...marcadas].sort(), [marcadas])
   const chaveMarcadas = idsMarcadas.join(',')
   useEffect(() => {
@@ -195,8 +192,6 @@ export default function TelaFichaPrazo() {
   const linhaCliente = [documentoFormatado(c?.documento), telefoneFormatado(c?.telefone)].filter(Boolean).join(' · ')
   const compraProdutos = extrato?.compras.find((x) => x.venda_id === produtosDe) ?? null
   const nomeLoja = sessao?.loja.nome ?? 'Smoke House'
-  // Sem ficha_prazo, o em aberto soma só o que o usuário enxerga: com uma loja só, o disponível pode estar maior que o real.
-  const veTodasAsLojas = (sessao?.lojas.length ?? 0) >= TOTAL_DE_LOJAS
   const temMarcadas = aba === 'parcelas' && marcadas.size > 0
   const siglaDa = (id: string) => sessao?.lojas.find((l) => l.id === id)?.sigla ?? 'outra loja'
   const avisoDeLoja: Mensagem | null =
@@ -206,13 +201,7 @@ export default function TelaFichaPrazo() {
           titulo: `${lojasParcelas.deOutraLoja.size === 1 ? 'Uma parcela é' : `${lojasParcelas.deOutraLoja.size} parcelas são`} da loja ${lojasParcelas.outrasLojas.map(siglaDa).join(', ')}`,
           texto: `Dar baixa vale só para as parcelas da loja atual (${sessao?.loja.sigla ?? ''}). Troque de loja para dar baixa nas outras`,
         }
-      : lojasParcelas.desconhecida && (sessao?.lojas.length ?? 0) > 1
-        ? {
-            tom: 'info',
-            titulo: 'Pode haver parcelas das duas lojas',
-            texto: 'A tela ainda não sabe de que loja é cada parcela. Marque parcelas de uma loja só: o banco recusa a baixa com lojas misturadas',
-          }
-        : null
+      : null
 
   return (
     <div className={cx('flex flex-col gap-5', celular && temMarcadas && 'pb-[88px]')}>
@@ -255,15 +244,19 @@ export default function TelaFichaPrazo() {
         <Quadro
           rotulo="Limite"
           valor={resumo ? reais(resumo.limite) : '—'}
-          nota={resumo?.bloqueado ? 'Bloqueado para o prazo' : resumo && resumo.limite <= 0 ? 'Não compra a prazo' : undefined}
+          nota={
+            resumo?.bloqueadoVendas
+              ? 'Vendas bloqueadas'
+              : resumo?.bloqueadoPrazo
+                ? 'Bloqueado para o prazo'
+                : resumo && resumo.limite <= 0
+                  ? 'Não compra a prazo'
+                  : undefined
+          }
         />
         <Quadro rotulo="Em aberto" valor={resumo ? reais(resumo.em_aberto) : '—'} />
         <Quadro rotulo="Vencido" tom={resumo && resumo.vencido > 0 ? 'erro' : 'normal'} valor={resumo ? reais(resumo.vencido) : '—'} />
-        <Quadro
-          rotulo="Disponível"
-          valor={resumo ? reais(resumo.disponivel) : '—'}
-          nota={resumo && !veTodasAsLojas ? 'Nas lojas que você vê' : undefined}
-        />
+        <Quadro rotulo="Disponível" valor={resumo ? reais(resumo.disponivel) : '—'} />
       </section>
 
       {avisoDeLoja && (
@@ -343,7 +336,7 @@ export default function TelaFichaPrazo() {
           aberta={janela === 'limite'}
           nome={extrato.cliente.nome}
           limite={resumo.limite}
-          bloqueado={resumo.bloqueado}
+          bloqueado={resumo.bloqueadoPrazo}
           emAberto={resumo.em_aberto}
           aoFechar={() => setJanela(null)}
           aoSalvar={gravarLimite}

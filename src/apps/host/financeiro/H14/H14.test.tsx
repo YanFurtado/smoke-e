@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const rpc = vi.hoisted(() => ({
   extratoCliente: vi.fn(),
+  fichaPrazo: vi.fn(),
   parcelasCliente: vi.fn(),
   recibosCliente: vi.fn(),
   simularBaixa: vi.fn(),
@@ -15,9 +16,8 @@ vi.mock('@/lib/rpc', async (original) => ({ ...(await original<typeof import('@/
 import { ErroRpc } from '@/lib/rpc'
 import { definirSessaoTeste, LOJA_LEM, LOJA_PNZ } from '@/lib/sessao/testes'
 import { renderTela } from '@testes/unit/utilitarios/render'
-import { AUTORIZADORES_EXEMPLO, CLIENTE_ID, EXTRATO_EXEMPLO, RECIBOS_EXEMPLO, respostaParcelas, respostaSimulacao } from './exemplo'
-import { comprasPorMes, dataHora, documentoFormatado, lerValor, lojaDaParcela, lojasDasParcelas, mensagemCobranca, resumoPrazo, situacaoParcela, situacaoRecibo, telefoneWhatsapp } from './regras'
-import type { ExtratoCliente } from '@/lib/rpc'
+import { AUTORIZADORES_EXEMPLO, CLIENTE_ID, EXTRATO_EXEMPLO, FICHA_PRAZO_EXEMPLO, RECIBOS_EXEMPLO, respostaParcelas, respostaSimulacao } from './exemplo'
+import { comprasPorMes, dataHora, documentoFormatado, lerFichaPrazo, lerValor, lojasDasParcelas, mensagemCobranca, situacaoParcela, situacaoRecibo, telefoneWhatsapp } from './regras'
 import { reais } from '@/ui'
 import { deixarRecado, limparRecado, pegarRecado } from './recado'
 import rota from './rota'
@@ -31,6 +31,7 @@ beforeEach(() => {
   limparRecado()
   definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ })
   rpc.extratoCliente.mockResolvedValue(EXTRATO_EXEMPLO)
+  rpc.fichaPrazo.mockResolvedValue(FICHA_PRAZO_EXEMPLO)
   rpc.parcelasCliente.mockImplementation(async (a: unknown) => respostaParcelas(a))
   rpc.recibosCliente.mockResolvedValue(RECIBOS_EXEMPLO)
   rpc.simularBaixa.mockImplementation(async (a: unknown) => respostaSimulacao(a))
@@ -47,62 +48,31 @@ async function esperarFicha() {
 const valorDo = (rotulo: string) =>
   (within(screen.getByRole('region', { name: 'Resumo a prazo' })).getByText(rotulo).nextElementSibling?.textContent ?? '').replace(/\u00a0/g, ' ')
 
-/** O extrato do exemplo mais uma compra de outra loja (o extrato traz todas as lojas que o operador enxerga). */
-function extratoComOutraLoja(): ExtratoCliente {
-  return {
-    ...EXTRATO_EXEMPLO,
-    compras: [
-      ...EXTRATO_EXEMPLO.compras,
-      {
-        loja_id: 'loja-pnz', venda_id: 'v-outra', tipo: 'dav', numero: 120, data: '2026-10-01T10:00:00-03:00', total: 400, cancelada: false, produtos: [],
-        parcelas: [
-          { titulo_id: 't-outra-1', loja_id: 'loja-pnz', parcela: 1, total_parcelas: 2, vencimento: '2026-11-19', valor: 100, principal_aberto: 100, situacao: 'aberto', dias_atraso: 5, multa: 2, juros: 0.17, total_hoje: 102.17 },
-          { titulo_id: 't-outra-2', loja_id: 'loja-pnz', parcela: 2, total_parcelas: 2, vencimento: '2026-12-19', valor: 300, principal_aberto: 300, situacao: 'aberto', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 300 },
-        ],
-      },
-    ],
-  }
-}
-
 describe('FI-01 · H14 Ficha do cliente a prazo', () => {
-  test('FI-01 · cabeçalho: limite R$ 1.000,00, em aberto R$ 694,80, vencido R$ 310,00 e disponível R$ 305,20 (limite − em aberto)', async () => {
+  test('FI-01 · cabeçalho: limite R$ 1.000,00, em aberto R$ 694,80, vencido R$ 310,00 e disponível R$ 305,20, todos da ficha_prazo', async () => {
     abrir()
     await esperarFicha()
     expect(valorDo('Limite')).toBe('R$ 1.000,00')
     expect(valorDo('Em aberto')).toBe('R$ 694,80')
     expect(valorDo('Vencido')).toBe('R$ 310,00')
     expect(valorDo('Disponível')).toBe('R$ 305,20')
+    expect(rpc.fichaPrazo).toHaveBeenCalledWith({ p_cliente_id: CLIENTE_ID })
     expect(screen.getByText('CPF 987.654.321-00 · (87) 99102-7754')).toBeInTheDocument()
     for (const b of ['Cobrar no WhatsApp', 'Extrato', 'Limite e bloqueio']) expect(screen.getByRole('button', { name: new RegExp(b) })).toBeInTheDocument()
   })
 
-  test('FI-01 · quem vê só uma loja lê "Nas lojas que você vê" no Disponível (a soma não alcança a outra loja)', async () => {
-    abrir()
-    await esperarFicha()
-    const disponivel = within(screen.getByRole('region', { name: 'Resumo a prazo' })).getByText('Disponível').parentElement as HTMLElement
-    expect(within(disponivel).getByText('Nas lojas que você vê')).toBeInTheDocument()
-  })
-
-  test('FI-01 · quem vê as duas lojas não leva a nota no Disponível', async () => {
-    definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
-    abrir()
-    await esperarFicha()
-    expect(screen.queryByText('Nas lojas que você vê')).toBeNull()
-    expect(valorDo('Disponível')).toBe('R$ 305,20')
-  })
-
-  test('FI-01 · o cabeçalho usa as parcelas de todas as lojas (o limite vale para todas), não a lista da loja atual', async () => {
-    // uma compra em outra loja: R$ 300,00 a vencer e R$ 100,00 vencida há 5 dias
-    rpc.extratoCliente.mockResolvedValue(extratoComOutraLoja())
+  test('FI-01 · a tela só mostra o que a ficha_prazo calculou (todas as lojas): números do servidor, nenhuma conta na tela', async () => {
+    // valores que não batem com as parcelas do extrato nem com limite − em aberto: se a tela refizesse a conta, apareceriam outros
+    rpc.fichaPrazo.mockResolvedValue({ ...FICHA_PRAZO_EXEMPLO, limite: '2000.00', em_aberto: '1094.80', vencido: '410', disponivel: '123.45' })
     abrir()
     await waitFor(() => expect(valorDo('Em aberto')).toBe('R$ 1.094,80'))
+    expect(valorDo('Limite')).toBe('R$ 2.000,00')
     expect(valorDo('Vencido')).toBe('R$ 410,00')
-    expect(valorDo('Disponível')).toBe('R$ 0,00') // 1.000,00 − 1.094,80 não fica negativo
-    expect(valorDo('Limite')).toBe('R$ 1.000,00')
+    expect(valorDo('Disponível')).toBe('R$ 123,45')
   })
 
-  test('FI-01 · cliente bloqueado para o prazo: Disponível R$ 0,00 mesmo com limite sobrando', async () => {
-    rpc.extratoCliente.mockResolvedValue({ ...EXTRATO_EXEMPLO, cliente: { ...EXTRATO_EXEMPLO.cliente, bloqueado: true } })
+  test('FI-01 · cliente bloqueado para o prazo: Disponível vem R$ 0,00 do servidor e o Limite avisa', async () => {
+    rpc.fichaPrazo.mockResolvedValue({ ...FICHA_PRAZO_EXEMPLO, bloqueado_prazo: true, bloqueado: true, disponivel: 0, situacao: 'bloqueado' })
     abrir()
     await esperarFicha()
     expect(valorDo('Limite')).toBe('R$ 1.000,00')
@@ -111,13 +81,29 @@ describe('FI-01 · H14 Ficha do cliente a prazo', () => {
     expect(screen.getByText('Bloqueado para o prazo')).toBeInTheDocument()
   })
 
+  test('FI-01 · vendas bloqueadas (fale com o gerente) aparece no Limite', async () => {
+    rpc.fichaPrazo.mockResolvedValue({ ...FICHA_PRAZO_EXEMPLO, bloqueado_vendas: true, bloqueado: true, disponivel: 0 })
+    abrir()
+    await esperarFicha()
+    expect(screen.getByText('Vendas bloqueadas')).toBeInTheDocument()
+    expect(valorDo('Disponível')).toBe('R$ 0,00')
+  })
+
   test('FI-01 · limite 0 = não compra a prazo: Disponível R$ 0,00', async () => {
-    rpc.extratoCliente.mockResolvedValue({ ...EXTRATO_EXEMPLO, cliente: { ...EXTRATO_EXEMPLO.cliente, limite: 0 } })
+    rpc.fichaPrazo.mockResolvedValue({ ...FICHA_PRAZO_EXEMPLO, limite: 0, disponivel: 0 })
     abrir()
     await esperarFicha()
     expect(valorDo('Limite')).toBe('R$ 0,00')
     expect(valorDo('Disponível')).toBe('R$ 0,00')
     expect(screen.getByText('Não compra a prazo')).toBeInTheDocument()
+  })
+
+  test('FI-01 · sem a ficha_prazo a ficha não abre (erro com Tentar de novo)', async () => {
+    rpc.fichaPrazo.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    expect(await screen.findByText('Não foi possível carregar a ficha')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    await esperarFicha()
   })
 
   test('FI-01 · parcelas com multa e juros do banco; marcar as duas vencidas soma R$ 318,76 pelo simular_baixa', async () => {
@@ -211,27 +197,6 @@ describe('FI-01 · H14 Ficha do cliente a prazo', () => {
     // a baixa leva só a da loja atual
     fireEvent.click(screen.getByRole('button', { name: /Dar baixa/ }))
     await screen.findByRole('heading', { name: 'Dar baixa aberta' })
-  })
-
-  test('FI-02 · loja da compra no extrato vale quando parcelas_cliente ainda não traz loja_id', async () => {
-    definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
-    rpc.extratoCliente.mockResolvedValue({ ...EXTRATO_EXEMPLO, compras: EXTRATO_EXEMPLO.compras.map((c) => ({ ...c, loja_id: c.numero === 4988 ? LOJA_LEM.id : LOJA_PNZ.id })) })
-    abrir()
-    await esperarFicha()
-    expect(screen.getByText('Uma parcela é da loja LEM')).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: 'Marcar parcela 1 de 1 da venda 004988' })).toBeDisabled()
-    expect(screen.getByRole('checkbox', { name: 'Marcar parcela 3 de 3 da venda 004517' })).toBeEnabled()
-  })
-
-  test('FI-02 · quem vê as duas lojas e as parcelas vêm sem loja: aviso de uma loja só; quem vê uma loja não leva aviso', async () => {
-    abrir()
-    await esperarFicha()
-    expect(screen.queryByText('Pode haver parcelas das duas lojas')).toBeNull()
-    cleanup()
-    definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
-    abrir()
-    await esperarFicha()
-    expect(screen.getByText('Pode haver parcelas das duas lojas')).toBeInTheDocument()
   })
 
   test('FI-01 · filtros Em aberto, Vencidas, Quitadas e Todas com a contagem do banco', async () => {
@@ -349,46 +314,22 @@ describe('FI-01 · regras de apresentação da H14', () => {
     expect(lerValor('12,345')).toBeNull() // 3 casas decimais não existem em reais
   })
 
-  test('FI-01 · resumoPrazo: em aberto e vencido somam o principal aberto; encargos e parcelas pagas ou canceladas não entram', () => {
-    const r = resumoPrazo(EXTRATO_EXEMPLO)
-    expect(r).toEqual({ limite: 1000, em_aberto: 694.8, vencido: 310, bloqueado: false, disponivel: 305.2 })
-    // numeric vindo como texto do PostgREST
-    const texto = {
-      ...EXTRATO_EXEMPLO,
-      cliente: { ...EXTRATO_EXEMPLO.cliente, limite: '1000.00' as unknown as number },
-      compras: EXTRATO_EXEMPLO.compras.map((c) => ({
-        ...c,
-        parcelas: c.parcelas.map((p) => ({ ...p, principal_aberto: String(p.principal_aberto) as unknown as number, dias_atraso: String(p.dias_atraso) as unknown as number })),
-      })),
-    }
-    expect(resumoPrazo(texto)).toEqual(r)
+  test('FI-01 · lerFichaPrazo: aceita numeric como texto e separa bloqueio a prazo de vendas bloqueadas', () => {
+    expect(lerFichaPrazo(FICHA_PRAZO_EXEMPLO)).toEqual({ limite: 1000, em_aberto: 694.8, vencido: 310, bloqueadoPrazo: false, bloqueadoVendas: false, disponivel: 305.2 })
+    const texto = { ...FICHA_PRAZO_EXEMPLO, limite: '1000.00', em_aberto: '694.80', vencido: '310.00', disponivel: '305.20', bloqueado_prazo: true } as unknown as typeof FICHA_PRAZO_EXEMPLO
+    expect(lerFichaPrazo(texto)).toEqual({ limite: 1000, em_aberto: 694.8, vencido: 310, bloqueadoPrazo: true, bloqueadoVendas: false, disponivel: 305.2 })
   })
 
-  test('FI-01 · resumoPrazo: disponível nunca negativo; bloqueado e limite 0 dão 0', () => {
-    expect(resumoPrazo({ ...EXTRATO_EXEMPLO, cliente: { ...EXTRATO_EXEMPLO.cliente, limite: 500 } }).disponivel).toBe(0)
-    expect(resumoPrazo({ ...EXTRATO_EXEMPLO, cliente: { ...EXTRATO_EXEMPLO.cliente, bloqueado: true } }).disponivel).toBe(0)
-    expect(resumoPrazo({ ...EXTRATO_EXEMPLO, cliente: { ...EXTRATO_EXEMPLO.cliente, limite: 0 } }).disponivel).toBe(0)
-    expect(resumoPrazo({ ...EXTRATO_EXEMPLO, compras: [] }).disponivel).toBe(1000)
-  })
-
-  test('FI-02 · loja da parcela: loja_id da parcela primeiro, depois a da compra no extrato, senão desconhecida', () => {
-    const [p] = respostaParcelas({ p_filtro: 'vencidas' })
-    expect(lojaDaParcela(p)).toBeNull()
-    expect(lojaDaParcela({ ...p, loja_id: 'loja-a' } as typeof p)).toBe('loja-a')
-    const extrato = { ...EXTRATO_EXEMPLO, compras: EXTRATO_EXEMPLO.compras.map((c) => ({ ...c, loja_id: 'loja-b' })) } as unknown as typeof EXTRATO_EXEMPLO
-    expect(lojaDaParcela(p, extrato)).toBe('loja-b')
-    expect(lojaDaParcela({ ...p, loja_id: 'loja-a' } as typeof p, extrato)).toBe('loja-a')
-  })
-
-  test('FI-02 · lojasDasParcelas separa as de outra loja e marca quando falta a loja', () => {
+  test('FI-02 · lojasDasParcelas separa as parcelas em aberto de outra loja (loja_id do banco)', () => {
     const abertas = respostaParcelas({ p_filtro: 'aberto' })
-    const mistas = abertas.map((p, i) => ({ ...p, loja_id: i % 2 === 0 ? 'pnz' : 'lem' }) as typeof p)
-    const r = lojasDasParcelas(mistas, null, 'pnz')
+    const mistas = abertas.map((p, i) => ({ ...p, loja_id: i % 2 === 0 ? 'pnz' : 'lem' }))
+    const r = lojasDasParcelas(mistas, 'pnz')
     expect([...r.deOutraLoja]).toEqual(mistas.filter((_, i) => i % 2 === 1).map((p) => p.titulo_id))
     expect(r.outrasLojas).toEqual(['lem'])
-    expect(r.desconhecida).toBe(false)
-    expect(lojasDasParcelas(abertas, null, 'pnz')).toMatchObject({ outrasLojas: [], desconhecida: true })
-    expect(lojasDasParcelas(abertas, null, 'pnz').deOutraLoja.size).toBe(0)
+    expect(lojasDasParcelas(mistas, 'lem').outrasLojas).toEqual(['pnz'])
+    expect(lojasDasParcelas(abertas.map((p) => ({ ...p, loja_id: 'pnz' })), 'pnz').deOutraLoja.size).toBe(0)
+    // parcela já quitada não conta
+    expect(lojasDasParcelas(mistas.map((p) => ({ ...p, situacao: 'quitado' })), 'pnz').deOutraLoja.size).toBe(0)
   })
 
   test('FI-01 · cobrança: vencidas com o total de hoje do banco; sem vencida, lembrete do próximo vencimento', () => {

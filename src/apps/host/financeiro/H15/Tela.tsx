@@ -6,11 +6,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { SimulacaoBaixa } from '@/lib/rpc'
-import { autorizacaoCancelada, temPermissao, useAutorizacao, useSessao } from '@/lib/sessao'
+import { autorizacaoCancelada, pedeSenha, useAutorizacao, useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, CampoSelecao, Chave, Icone, Tecla, cx, reais, useTamanho, useTeclas } from '@/ui'
 import { deixarRecado } from '../H14/recado'
 import { data } from '../H14/regras'
-import { carregarBaixa, confirmarBaixa, lerLimiteDesconto, simular, type DadosBaixa, type PedidoSimulacao } from './dados'
+import { carregarBaixa, confirmarBaixa, simular, type DadosBaixa, type PedidoBaixa, type PedidoSimulacao } from './dados'
 import { gravarMarca, lerMarca, limparMarca, type MarcaIncerta } from './marca'
 import { Parcelas, type LinhaBaixa } from './Parcelas'
 import {
@@ -19,7 +19,6 @@ import {
   centavos,
   conferirFormas,
   contarRecibos,
-  descontoPct,
   entraEm,
   esperas,
   fotografar,
@@ -35,6 +34,10 @@ import {
 } from './regras'
 
 const ESPERA_SIMULACAO = 150
+const CHAVE_DISPENSA = 'financeiro.dispensar_juros'
+const CHAVE_DESCONTO = 'financeiro.desconto_baixa'
+/** A função que o banco pediu (detalhe da recusa senha_supervisor / senha_administrador). */
+const chaveDaRecusa = (e: unknown): string | null => (e instanceof Error ? ((e as { detalhe?: string }).detalhe ?? null) : null)
 const textoErro = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Erro no servidor. Tente de novo')
 const sem = (n: number) => reais(n, { simbolo: false })
 const numeroRecibo = (n: number | null) => (n == null ? '' : String(n).padStart(4, '0'))
@@ -76,7 +79,7 @@ export default function TelaDarBaixa() {
   const [aviso, setAviso] = useState<{ tom: 'info' | 'aviso'; titulo: string; texto: string } | null>(null)
   const campoPago = useRef<HTMLInputElement>(null)
   const focou = useRef(false)
-  // Uma chave por baixa aberta: a mesma em toda nova tentativa (ver stub-rpc.ts). Só troca depois de recusa de regra.
+  // Uma chave por baixa aberta: a mesma em toda nova tentativa (p_uuid_local: o banco devolve o recibo já emitido). Só troca depois de recusa de regra.
   const chaveBaixa = useRef(novoUuid())
   // A marca da baixa que saiu sem resposta (também fica no navegador: ver marca.ts) e a trava de conferência em curso.
   const marcaAtiva = useRef<MarcaIncerta | null>(null)
@@ -90,8 +93,6 @@ export default function TelaDarBaixa() {
       montado.current = false
     }
   }, [])
-  // Limite de desconto sem senha da loja: undefined = lendo, null = não deu para ler.
-  const [limite, setLimite] = useState<number | null | undefined>(undefined)
 
   const formasIniciais = useCallback((formas: FormaBaixa[]): LinhaForma[] => {
     if (formas.length === 0) return []
@@ -133,15 +134,6 @@ export default function TelaDarBaixa() {
       vivo = false
     }
   }, [lojaId, clienteId, chaveIds, tentativa, aplicar]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!lojaId) return
-    let vivo = true
-    void lerLimiteDesconto(lojaId).then((l) => vivo && setLimite(l))
-    return () => {
-      vivo = false
-    }
-  }, [lojaId])
 
   const desconto = descontoTexto.trim() === '' ? 0 : lerValor(descontoTexto)
   const pagoDigitado = pagoEditado ? (pagoTexto.trim() === '' ? null : lerValor(pagoTexto)) : undefined
@@ -203,28 +195,9 @@ export default function TelaDarBaixa() {
   const conferencia = conferirFormas(linhas, pago)
   const passaDoDevido = !!simulacao && simAtual && simulacao.sobra > 0
   const descontoAlto = !!simulacao && simAtual && simulacao.desconto_sobra > 0
-  // O banco aceita um token só por baixa. Com "Dispensar multa e juros" ligado, o desconto acima do limite sem senha pede
-  // outra autorização que o banco não aceita junto (dar_baixa passa token nulo a ela): quem não tem a função
-  // financeiro.desconto_baixa ficaria preso. Só nesse caso a tela trava. Desconto dentro do limite, ou de quem tem a função, passa.
-  const temDescontoLivre = temPermissao('financeiro.desconto_baixa')
-  const comDesconto = desconto != null && desconto > 0
-  // null = ainda não dá para dizer (lendo o limite ou esperando a simulação do desconto atual).
-  const descontoAcimaDoLimite: boolean | null = !comDesconto
-    ? false
-    : limite === undefined
-      ? null
-      : limite === null
-        ? true // não deu para ler o limite: por segurança, assume que passa
-        : simulacao && valoresAtuais
-          ? descontoPct(simulacao) > limite
-          : null
-  const juntaDispensaEDesconto = dispensar && descontoAcimaDoLimite === true && !temDescontoLivre
-  const aguardaLimite = dispensar && comDesconto && !temDescontoLivre && descontoAcimaDoLimite === null
   const podeConfirmar =
     !confirmando &&
     releitura === null &&
-    !juntaDispensaEDesconto &&
-    !aguardaLimite &&
     simAtual &&
     !!simulacao &&
     pago != null &&
@@ -291,6 +264,40 @@ export default function TelaDarBaixa() {
     }
   }
 
+  /**
+   * Dispensar multa e juros e desconto acima do limite são duas ações, cada uma com a sua senha (e o seu token no banco):
+   * quem não tem as duas funções digita a senha de um supervisor para cada uma. O banco recusa uma de cada vez, com a
+   * chave da função no detalhe do erro; a tela guarda o token pela chave e repete até as senhas necessárias estarem
+   * todas lá. Recusa repetida de uma chave que já tem token é erro de verdade e sobe. Os tokens ficam só na memória
+   * desta chamada. Recusa de regra não grava nada, então a chave de idempotência é a mesma nas voltas.
+   */
+  async function gravarComSenhas(base: Omit<PedidoBaixa, 'tokenDispensa' | 'tokenDesconto'>, acao: string, motivo: string) {
+    const tokens: Record<string, string> = {}
+    for (let volta = 0; volta < 3; volta++) {
+      let recusa: unknown = null
+      try {
+        return await aut.executar(acao, motivo, async (token) => {
+          // O hook chama primeiro sem token e, depois da senha, com o token da função que o banco pediu.
+          if (token) {
+            const chave = chaveDaRecusa(recusa)
+            if (chave) tokens[chave] = token
+          }
+          try {
+            return await confirmarBaixa({ ...base, tokenDispensa: tokens[CHAVE_DISPENSA], tokenDesconto: tokens[CHAVE_DESCONTO] })
+          } catch (e) {
+            recusa = e
+            throw e
+          }
+        })
+      } catch (e) {
+        const chave = pedeSenha(e) ? chaveDaRecusa(e) : null
+        if (!chave || tokens[chave]) throw e
+        // falta a senha de outra função: mais uma volta, já com o token que valeu
+      }
+    }
+    throw new Error('Não foi possível reunir as senhas da baixa. Tente de novo')
+  }
+
   async function confirmar() {
     if (!podeConfirmar || !dados || pago == null || desconto == null) return
     // Dois toques no mesmo instante não passam: o segundo só entra depois que o primeiro terminar.
@@ -315,16 +322,10 @@ export default function TelaDarBaixa() {
     marcaAtiva.current = marca
     const motivo = dispensar ? `Dar baixa de ${nome} dispensando multa e juros` : `Dar baixa de ${nome} com desconto de ${reais(desconto)}`
     try {
-      const r = await aut.executar(dispensar ? 'financeiro.dispensar_juros' : 'financeiro.desconto_baixa', motivo, (token) =>
-        confirmarBaixa({
-          tituloIds,
-          valorPago: pago,
-          desconto,
-          dispensar,
-          pagamentos: pagamentosDaBaixa(linhas, pago),
-          token,
-          chave,
-        }),
+      const r = await gravarComSenhas(
+        { tituloIds, valorPago: pago, desconto, dispensar, pagamentos: pagamentosDaBaixa(linhas, pago), chave },
+        dispensar ? 'financeiro.dispensar_juros' : 'financeiro.desconto_baixa',
+        motivo,
       )
       limparMarca(clienteId, tituloIds)
       marcaAtiva.current = null
@@ -468,11 +469,6 @@ export default function TelaDarBaixa() {
           A baixa vale só para a loja atual ({sessao?.loja.sigla}) e esta parcela ficou de fora. Troque de loja para dar baixa nela
         </Aviso>
       )}
-      {dados && dados.lojaDesconhecida && dados.deOutraLoja === 0 && (sessao?.lojas.length ?? 0) > 1 && (
-        <Aviso tom="info" titulo="Pode haver parcelas das duas lojas">
-          A tela ainda não sabe de que loja é cada parcela. O banco recusa a baixa com lojas misturadas: se recusar, volte à ficha e marque só as de uma loja
-        </Aviso>
-      )}
       {dados && dados.parcelas.length === 0 && !erro && (
         <Aviso
           tom="aviso"
@@ -530,12 +526,6 @@ export default function TelaDarBaixa() {
               }
               sub={dispensar && dispensado > 0 ? `Dispensados ${reais(dispensado)} de multa e juros. Pede a senha do supervisor` : 'Pede a senha do supervisor'}
             />
-            {juntaDispensaEDesconto && (
-              <Aviso tom="aviso" titulo="Escolha só uma: dispensa ou desconto acima do limite">
-                {limite != null ? `O desconto passa de ${String(limite).replace('.', ',')}% do total, o limite sem senha. ` : 'Não consegui ler o limite de desconto da loja. '}
-                Dispensar multa e juros e desconto acima do limite pediriam duas senhas, e o banco aceita uma por baixa. Baixe o desconto até o limite ou desligue Dispensar multa e juros
-              </Aviso>
-            )}
             <div className="mt-auto flex items-baseline justify-between gap-4 border-t border-linha pt-4">
               <span className="text-corpo text-tinta">Total devido</span>
               <span className="font-mono text-quadro-celular font-medium text-tinta tablet:text-quadro" data-testid="total-devido">
@@ -611,7 +601,7 @@ export default function TelaDarBaixa() {
                       <Icone nome="fechar" tamanho={16} />
                     </button>
                     <p className="col-span-2 text-meta text-apagado tablet:col-span-1 tablet:col-start-3 tablet:row-start-1">
-                      Entra em {forma ? entraEm(forma.tipo) : '—'}
+                      Entra em {forma ? forma.conta_nome || entraEm(forma.tipo) : '—'}
                     </p>
                   </div>
                 )

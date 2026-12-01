@@ -35,25 +35,15 @@ async function abrir(page: Page, ids: string[] = IDS_VENCIDAS, servidor: EstadoS
   await fixarHora(page, AGORA_EXEMPLO, { parado: true })
   await simularRpc(page, 'registrar_acesso', null)
   await simularRpc(page, 'extrato_cliente', EXTRATO_EXEMPLO)
-  // loja_id: o contrato novo de parcelas_cliente (a vitrine é a loja PNZ)
   await simularRpc(page, 'parcelas_cliente', (corpo: unknown) => {
-    const base = servidor.baixaGravada && (corpo as { p_filtro?: string }).p_filtro === 'aberto' ? PARCELAS_DEPOIS_DA_BAIXA : respostaParcelas(corpo)
-    return servidor.baixaGravada && (corpo as { p_filtro?: string }).p_filtro !== 'aberto' ? [] : base.map((p) => ({ ...p, loja_id: 'loja-pnz' }))
+    const abertas = (corpo as { p_filtro?: string }).p_filtro === 'aberto'
+    if (!servidor.baixaGravada) return respostaParcelas(corpo)
+    return abertas ? PARCELAS_DEPOIS_DA_BAIXA : []
   })
   await simularRpc(page, 'recibos_cliente', RECIBOS_EXEMPLO)
   await simularRpc(page, 'formas_pagamento_caixa', FORMAS_EXEMPLO)
   const simulacoes = await simularRpc(page, 'simular_baixa', simularExemplo)
   await simularRpc(page, 'recibo', { numero: NUMERO_RECIBO_EXEMPLO })
-  // limite de desconto sem senha da loja (leitura da tabela configuracoes, GET)
-  await page.route(
-    (url) => url.pathname.endsWith('/rest/v1/configuracoes'),
-    async (route) => {
-      const req = route.request()
-      const cors = { 'access-control-allow-origin': req.headers()['origin'] ?? '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,OPTIONS' }
-      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
-      return route.fulfill({ status: 200, headers: cors, json: { desconto_max_sem_senha: 5 } })
-    },
-  )
   await page.goto(naVitrine([FICHA, caminhoBaixa(CLIENTE_ID, ids)]))
   await expect(page.getByRole('heading', { name: 'Dar baixa', level: 1 })).toBeVisible()
   await expect(page.getByTestId('total-devido')).toHaveText('R$ 318,76')
@@ -118,6 +108,7 @@ test('FI-02 · Confirmar baixa: grava hoje com as duas formas e volta para a fic
     ],
     p_desconto: 0,
     p_dispensar_multa_juros: false,
+    p_uuid_local: expect.stringMatching(/^[0-9a-f-]{36}$/),
   })
 })
 
@@ -135,16 +126,16 @@ test('FI-02 · formas que não somam o valor pago travam o Confirmar baixa', asy
 test('FI-02 · Dispensar multa e juros pede a senha do supervisor e repete a baixa com o token', async ({ page }, testInfo) => {
   await abrir(page)
   // Sem token o banco recusa com senha_supervisor (P0001, status 400); com o token grava e devolve o recibo.
-  const gravacoes: { p_token?: string }[] = []
+  const gravacoes: { p_token_dispensa?: string }[] = []
   await page.route(
     (url) => url.pathname.endsWith('/rest/v1/rpc/dar_baixa'),
     async (route) => {
       const req = route.request()
       const cors = { 'access-control-allow-origin': req.headers()['origin'] ?? '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS' }
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
-      const corpo = req.postDataJSON() as { p_token?: string }
+      const corpo = req.postDataJSON() as { p_token_dispensa?: string }
       gravacoes.push(corpo)
-      if (!corpo.p_token)
+      if (!corpo.p_token_dispensa)
         return route.fulfill({ status: 400, headers: cors, json: { code: 'P0001', message: 'Precisa da senha do supervisor', hint: 'senha_supervisor', details: 'financeiro.dispensar_juros' } })
       return route.fulfill({ status: 200, headers: cors, json: RECIBO_ID_EXEMPLO })
     },
@@ -162,7 +153,7 @@ test('FI-02 · Dispensar multa e juros pede a senha do supervisor e repete a bai
   await tocar(senha.getByRole('button', { name: /Autorizar/ }), testInfo)
   await expect(page.getByTestId('recado')).toHaveText('Baixa feita. Recibo 0144')
   expect(gravacoes).toHaveLength(2)
-  expect(gravacoes[gravacoes.length - 1]).toMatchObject({ p_dispensar_multa_juros: true, p_valor_pago: 310, p_token: 'token-de-teste' })
+  expect(gravacoes[gravacoes.length - 1]).toMatchObject({ p_dispensar_multa_juros: true, p_valor_pago: 310, p_token_dispensa: 'token-de-teste' })
 })
 
 test('FI-02 · teclado: Enter confirma a baixa (computador)', async ({ page }, testInfo) => {

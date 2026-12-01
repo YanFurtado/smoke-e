@@ -1,7 +1,7 @@
 // Dados de exemplo da H14 (os do desenho no FigCraft: Rafael Coelho Nunes), só para os testes e a vitrine.
 // Hoje = 24/11/2026. As parcelas 3/3 do DAV 004517 e 2/3 do DAV 004702 estão vencidas: juntas devem
 // R$ 318,76 hoje (113,56 + 205,20), o exemplo da especificação.
-import type { ExtratoCliente } from '@/lib/rpc'
+import type { ExtratoCliente, FichaPrazo } from '@/lib/rpc'
 import type { Parcela, ReciboLinha } from './regras'
 
 export const AGORA_EXEMPLO = '2026-11-24T14:40:00-03:00'
@@ -59,6 +59,12 @@ export const EXTRATO_EXEMPLO: ExtratoCliente = {
   ],
   total_hoje: 703.56,
   agora: AGORA_EXEMPLO,
+}
+
+/** ficha_prazo do cliente: limite 1.000,00, em aberto 694,80 (todas as lojas), vencido 310,00, disponível 305,20. */
+export const FICHA_PRAZO_EXEMPLO: FichaPrazo = {
+  cliente_id: CLIENTE_ID, nome: 'Rafael Coelho Nunes', limite: 1000, em_aberto: 694.8, vencido: 310,
+  bloqueado_prazo: false, bloqueado_vendas: false, bloqueado: false, disponivel: 305.2, situacao: 'em_atraso', agora: AGORA_EXEMPLO,
 }
 
 const TODAS: Parcela[] = EXTRATO_EXEMPLO.compras.flatMap((c) =>

@@ -1,6 +1,6 @@
 // Regras de apresentação da H14. Multa, juros, total hoje e o total das parcelas marcadas vêm do banco
 // (parcelas_cliente, extrato_cliente, simular_baixa). Aqui só se escolhe rótulo, tom e formato.
-import type { ExtratoCliente, Retorno } from '@/lib/rpc'
+import type { ExtratoCliente, FichaPrazo, Retorno } from '@/lib/rpc'
 import type { TomSituacao } from '@/ui'
 
 export type Parcela = Retorno<'parcelas_cliente'>[number]
@@ -27,77 +27,52 @@ export function lerParcela(p: Parcela): Parcela {
   return { ...p, valor: num(p.valor), pago: num(p.pago), multa: num(p.multa), juros: num(p.juros), total_hoje: num(p.total_hoje), dias_atraso: num(p.dias_atraso) }
 }
 
-/** A empresa tem duas lojas (PNZ e LEM). O limite do cliente vale para as duas; quem vê só uma soma só a dela. */
-export const TOTAL_DE_LOJAS = 2
-
+/**
+ * Cabeçalho da ficha como o servidor calculou (ficha_prazo): limite, em aberto e vencido de todas as lojas, bloqueios e
+ * disponível (limite − em aberto, 0 se bloqueado). A tela só lê e formata.
+ */
 export interface ResumoPrazo {
   limite: number
-  /** Principal em aberto de todas as lojas (a regra do limite, igual à de ficha_cliente e da venda a prazo). */
   em_aberto: number
-  /** Principal em aberto com vencimento antes de hoje, de todas as lojas. */
   vencido: number
-  bloqueado: boolean
-  /** 0 quando bloqueado ou sem limite (limite 0 = não compra a prazo). */
+  /** Bloqueado para venda a prazo (é o que a janela Limite e bloqueio liga e desliga). */
+  bloqueadoPrazo: boolean
+  /** "Vendas bloqueadas, fale com o gerente": a venda recusa qualquer forma. */
+  bloqueadoVendas: boolean
   disponivel: number
 }
 
-const centavos = (n: number) => Math.round(n * 100) / 100
-
-/**
- * Limite, em aberto, vencido e disponível do cabeçalho. O limite vale para todas as lojas, então não se usa a lista
- * da loja (H13): extrato_cliente traz o limite, o bloqueio e as parcelas de todas as lojas que o operador enxerga.
- * Interino: o servidor deve devolver isso pronto (ficha_prazo, pedida ao pdv-banco); até lá a conta é a mesma do banco
- * (soma do principal em aberto; encargos não entram no limite).
- */
-export function resumoPrazo(extrato: ExtratoCliente): ResumoPrazo {
-  const limite = num(extrato.cliente.limite)
-  const bloqueado = !!extrato.cliente.bloqueado
-  const abertas = (extrato.compras ?? []).flatMap((c) => c.parcelas ?? []).filter((p) => p.situacao === 'aberto')
-  const em_aberto = centavos(abertas.reduce((s, p) => s + num(p.principal_aberto), 0))
-  const vencido = centavos(abertas.filter((p) => num(p.dias_atraso) > 0).reduce((s, p) => s + num(p.principal_aberto), 0))
-  const disponivel = bloqueado || limite <= 0 ? 0 : centavos(Math.max(limite - em_aberto, 0))
-  return { limite, em_aberto, vencido, bloqueado, disponivel }
+/** numeric pode vir como texto do PostgREST. */
+export function lerFichaPrazo(f: FichaPrazo): ResumoPrazo {
+  return {
+    limite: num(f.limite),
+    em_aberto: num(f.em_aberto),
+    vencido: num(f.vencido),
+    bloqueadoPrazo: !!f.bloqueado_prazo,
+    bloqueadoVendas: !!f.bloqueado_vendas,
+    disponivel: num(f.disponivel),
+  }
 }
 
 /** Só parcela em aberto de compra não cancelada entra na baixa. */
 export const podeMarcar = (p: Parcela) => p.situacao === 'aberto' && !p.venda_cancelada
 
-type ComLoja = { loja_id?: string | null }
-
-/**
- * Loja da parcela. parcelas_cliente deve passar a devolver loja_id (pedido ao pdv-banco); até lá vale o loja_id da compra
- * no extrato, se vier. null = não dá para saber.
- */
-export function lojaDaParcela(p: Parcela, extrato?: ExtratoCliente | null): string | null {
-  const direta = (p as Parcela & ComLoja).loja_id
-  if (direta) return direta
-  const compra = extrato?.compras?.find((c) => c.venda_id === p.venda_id) as (Compra & ComLoja) | undefined
-  return compra?.loja_id ?? null
-}
-
 export interface LojasDasParcelas {
-  /** Parcelas em aberto de outra loja que não a da sessão: a baixa não pega. */
+  /** Parcelas em aberto de outra loja que não a da sessão: a baixa não pega (dar_baixa é de uma loja só). */
   deOutraLoja: ReadonlySet<string>
   /** As outras lojas (ids) onde há parcelas em aberto. */
   outrasLojas: string[]
-  /** Há parcela em aberto sem loja conhecida (hoje, sempre): só se sabe da mistura de lojas quando o banco recusa a baixa. */
-  desconhecida: boolean
 }
 
-export function lojasDasParcelas(parcelas: Parcela[], extrato: ExtratoCliente | null | undefined, lojaId: string | null | undefined): LojasDasParcelas {
+export function lojasDasParcelas(parcelas: Parcela[], lojaId: string | null | undefined): LojasDasParcelas {
   const deOutraLoja = new Set<string>()
   const outras = new Set<string>()
-  let desconhecida = false
   for (const p of parcelas) {
-    if (p.situacao !== 'aberto') continue
-    const loja = lojaDaParcela(p, extrato)
-    if (!loja) desconhecida = true
-    else if (lojaId && loja !== lojaId) {
-      deOutraLoja.add(p.titulo_id)
-      outras.add(loja)
-    }
+    if (p.situacao !== 'aberto' || !lojaId || !p.loja_id || p.loja_id === lojaId) continue
+    deOutraLoja.add(p.titulo_id)
+    outras.add(p.loja_id)
   }
-  return { deOutraLoja, outrasLojas: [...outras], desconhecida }
+  return { deOutraLoja, outrasLojas: [...outras] }
 }
 
 export interface SituacaoTela {

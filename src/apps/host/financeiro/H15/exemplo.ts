@@ -24,13 +24,13 @@ export const PARCELAS_DEPOIS_DA_BAIXA: Parcela[] = PARCELAS_ABERTAS.filter((p) =
 
 const f = (n: number) => `00000000-0000-4000-8000-0000000004${String(n).padStart(2, '0')}`
 export const FORMAS_EXEMPLO: Retorno<'formas_pagamento_caixa'> = [
-  { id: f(1), tipo: 'dinheiro', nome: 'Dinheiro', aceita_troco: true, permite_parcelar: false, max_parcelas: 1, saldo_cliente: null as unknown as number, ordem: 1 },
-  { id: f(2), tipo: 'pix', nome: 'PIX', aceita_troco: false, permite_parcelar: false, max_parcelas: 1, saldo_cliente: null as unknown as number, ordem: 2 },
-  { id: f(3), tipo: 'debito', nome: 'Débito', aceita_troco: false, permite_parcelar: false, max_parcelas: 1, saldo_cliente: null as unknown as number, ordem: 3 },
-  { id: f(4), tipo: 'credito', nome: 'Crédito', aceita_troco: false, permite_parcelar: true, max_parcelas: 12, saldo_cliente: null as unknown as number, ordem: 4 },
+  { id: f(1), tipo: 'dinheiro', nome: 'Dinheiro', conta_nome: 'Caixa da loja', conta_tipo: 'caixa', aceita_troco: true, permite_parcelar: false, max_parcelas: 1, saldo_cliente: null as unknown as number, ordem: 1 },
+  { id: f(2), tipo: 'pix', nome: 'PIX', conta_nome: 'Conta PIX', conta_tipo: 'pix', aceita_troco: false, permite_parcelar: false, max_parcelas: 1, saldo_cliente: null as unknown as number, ordem: 2 },
+  { id: f(3), tipo: 'debito', nome: 'Débito', conta_nome: 'Banco', conta_tipo: 'banco', aceita_troco: false, permite_parcelar: false, max_parcelas: 1, saldo_cliente: null as unknown as number, ordem: 3 },
+  { id: f(4), tipo: 'credito', nome: 'Crédito', conta_nome: 'Banco', conta_tipo: 'banco', aceita_troco: false, permite_parcelar: true, max_parcelas: 12, saldo_cliente: null as unknown as number, ordem: 4 },
   // fora da baixa: a tela esconde
-  { id: f(5), tipo: 'prazo', nome: 'PRAZO', aceita_troco: false, permite_parcelar: false, max_parcelas: 1, saldo_cliente: null as unknown as number, ordem: 90 },
-  { id: f(6), tipo: 'credito_cliente', nome: 'Crédito do cliente', aceita_troco: false, permite_parcelar: false, max_parcelas: 1, saldo_cliente: 50 as unknown as number, ordem: 91 },
+  { id: f(5), tipo: 'prazo', nome: 'PRAZO', conta_nome: '', conta_tipo: '', aceita_troco: false, permite_parcelar: false, max_parcelas: 1, saldo_cliente: null as unknown as number, ordem: 90 },
+  { id: f(6), tipo: 'credito_cliente', nome: 'Crédito do cliente', conta_nome: '', conta_tipo: '', aceita_troco: false, permite_parcelar: false, max_parcelas: 1, saldo_cliente: 50 as unknown as number, ordem: 91 },
 ]
 export const FORMA_DINHEIRO = FORMAS_EXEMPLO[0].id
 export const FORMA_PIX = FORMAS_EXEMPLO[1].id

@@ -15,7 +15,7 @@ export const formasDaBaixa = (lista: FormaBaixa[]) => lista.filter((f) => !FORA_
 
 /**
  * "Entra em ...": onde o dinheiro cai (dinheiro no Caixa da loja, PIX na conta PIX, cartão no banco).
- * Interino: pela espécie da forma. O nome da conta de cada forma pede campo novo em formas_pagamento_caixa.
+ * Só para formas sem conta_nome (o banco manda o nome da conta de cada forma): cai na espécie da forma.
  */
 export function entraEm(tipo: string): string {
   if (tipo === 'dinheiro') return 'Caixa da loja'
@@ -193,10 +193,4 @@ export const contarRecibos = (recibos: ReciboLinha[], usuario: string) => recibo
 export const reciboMaisNovo = (recibos: ReciboLinha[], usuario: string): number | null => {
   const r = recibos.find((x) => x.usuario === usuario)
   return r ? Number(r.numero) : null
-}
-
-/** Desconto em % do total sem desconto, como o banco confere (desconto ÷ total devido sem desconto). Só para avisar. */
-export function descontoPct(s: SimulacaoBaixa): number {
-  const bruto = s.total_devido + s.desconto
-  return bruto > 0 ? (s.desconto / bruto) * 100 : 0
 }

@@ -3,22 +3,22 @@
 // também é simulada.
 import type { Locator, Page, TestInfo } from '@playwright/test'
 import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../../tests/e2e/utilitarios/teste'
-import { AGORA_EXEMPLO, AUTORIZADORES_EXEMPLO, CLIENTE_ID, EXTRATO_EXEMPLO, RECIBOS_EXEMPLO, respostaParcelas, respostaSimulacao } from './exemplo'
+import { AGORA_EXEMPLO, AUTORIZADORES_EXEMPLO, CLIENTE_ID, EXTRATO_EXEMPLO, FICHA_PRAZO_EXEMPLO, RECIBOS_EXEMPLO, respostaParcelas, respostaSimulacao } from './exemplo'
 
 const VITRINE = '/src/apps/host/financeiro/H14/vitrine/index.html'
 const FICHA = `/host/financeiro/receber/${CLIENTE_ID}`
 const naVitrine = (urls: string[], extra = '') => `${VITRINE}?url=${encodeURIComponent(urls.join('|'))}${extra}`
 
-// Ids das lojas da vitrine (definirSessaoTeste: LOJA_PNZ e LOJA_LEM).
-const PNZ = 'loja-pnz'
+// Id da outra loja da vitrine (definirSessaoTeste: LOJA_PNZ é a da sessão, LOJA_LEM a outra).
 const LEM = 'loja-lem'
 
 async function abrir(page: Page, opcoes: { comLista?: boolean; aba?: string; dav4517DaOutraLoja?: boolean } = {}) {
   await fixarHora(page, AGORA_EXEMPLO, { parado: true })
   await simularRpc(page, 'registrar_acesso', null)
   await simularRpc(page, 'extrato_cliente', EXTRATO_EXEMPLO)
+  await simularRpc(page, 'ficha_prazo', FICHA_PRAZO_EXEMPLO)
   await simularRpc(page, 'parcelas_cliente', (corpo: unknown) =>
-    respostaParcelas(corpo).map((p) => ({ ...p, loja_id: opcoes.dav4517DaOutraLoja && p.venda_numero === 4517 ? LEM : PNZ })),
+    respostaParcelas(corpo).map((p) => (opcoes.dav4517DaOutraLoja && p.venda_numero === 4517 ? { ...p, loja_id: LEM } : p)),
   )
   await simularRpc(page, 'recibos_cliente', RECIBOS_EXEMPLO)
   const simulacoes = await simularRpc(page, 'simular_baixa', respostaSimulacao)
