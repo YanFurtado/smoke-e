@@ -2,16 +2,22 @@
 import {
   alterarLimitePrazo,
   extratoCliente,
+  fichaPrazo,
   parcelasCliente,
   recibosCliente,
   simularBaixa,
   type ExtratoCliente,
 } from '@/lib/rpc'
-import { FILTROS_PARCELAS, lerParcela, num, type FiltroParcelas, type Parcela, type ReciboLinha } from './regras'
+import { FILTROS_PARCELAS, lerFichaPrazo, lerParcela, num, type FiltroParcelas, type Parcela, type ReciboLinha, type ResumoPrazo } from './regras'
 
 export async function carregarExtrato(clienteId: string): Promise<ExtratoCliente> {
   const e = await extratoCliente({ p_cliente_id: clienteId })
   return { ...e, compras: e.compras ?? [], total_hoje: num(e.total_hoje) }
+}
+
+/** Limite, em aberto, vencido e disponível do cliente, calculados pelo servidor (todas as lojas). */
+export async function carregarFicha(clienteId: string): Promise<ResumoPrazo> {
+  return lerFichaPrazo(await fichaPrazo({ p_cliente_id: clienteId }))
 }
 
 /** As quatro listas de parcelas (Em aberto, Vencidas, Quitadas, Todas), em paralelo. */

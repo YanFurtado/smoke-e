@@ -19,7 +19,8 @@ begin
   end if;
   update public.vendas set situacao = 'cancelada' where terminal_id = t1 and situacao = 'aberta';
   select s.produto_id, s.quantidade into prod, frente from public.estoque_saldos s join public.produtos p on p.id = s.produto_id
-  where s.loja_id = pnz and s.local = 'frente' and s.quantidade - interno.reservado(pnz, s.produto_id) >= 4 and p.preco_venda < 50 limit 1;
+  where s.loja_id = pnz and s.local = 'frente' and s.quantidade - interno.reservado(pnz, s.produto_id) >= 4 and p.preco_venda < 50
+    and p.ativo and p.visivel_site order by s.produto_id limit 1;   -- visível no site: o final do teste faz um pedido do site com ele
   select id into din from public.formas_pagamento where loja_id = pnz and tipo = 'dinheiro';
 
   v1 := public.abrir_venda(t1, 'nfce');

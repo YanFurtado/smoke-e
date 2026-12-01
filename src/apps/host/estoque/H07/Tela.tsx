@@ -10,6 +10,7 @@ import { Aviso, Botao, Campo, cx, Icone, numero, SimNao, useTamanho, useTeclas }
 import { CANCELADO, useAutorizacao } from '../_comum/autorizacao'
 import { doLocal, lerLocal, NOME_LOCAL, noLocal, outroLocal, paraLocal, type LocalEstoque } from '../_comum/locais'
 import { listarParaTransferir, sugestao, transferir, type ProdutoTransf } from './dados'
+import { RPC_ACEITA_UUID_LOCAL } from './stub-rpc'
 
 interface ItemLista {
   produto: ProdutoTransf
@@ -52,12 +53,14 @@ export default function Tela() {
   const [erroCarga, setErroCarga] = useState<string | null>(null)
   const [falha, setFalha] = useState<string | null>(null)
   const [feito, setFeito] = useState<string | null>(null)
+  /** Observação do envio anterior da mesma lista, quando a de agora é outra (o banco mantém a do primeiro envio). */
+  const [obsAnterior, setObsAnterior] = useState<string | null>(null)
   const [confirmar, setConfirmar] = useState(false)
   const [enviando, setEnviando] = useState(false)
   const liberar = useRef(false)
   // Um uuid por lista: se a resposta se perde e o usuário toca de novo, a mesma lista vai com o mesmo uuid e o
-  // banco não move o estoque duas vezes. Lista diferente (mudou produto, quantidade, observação ou rota) = uuid novo.
-  const tentativa = useRef<{ assinatura: string; uuid: string } | null>(null)
+  // banco não move o estoque duas vezes. Lista diferente (mudou produto, quantidade ou rota) = uuid novo; a observação não conta.
+  const tentativa = useRef<{ assinatura: string; uuid: string; observacao: string } | null>(null)
   const pedido = useRef(0)
 
   useEffect(() => {
@@ -102,6 +105,7 @@ export default function Tela() {
 
   function acrescentar(p: ProdutoTransf) {
     setFeito(null)
+    setObsAnterior(null)
     setFalha(null)
     if (naLista.has(p.id)) return
     setLista((l) => [...l, { produto: p, quantidade: String(sugestao(p)) }])
@@ -110,6 +114,7 @@ export default function Tela() {
   function trocarDirecao() {
     setLista([])
     setFeito(null)
+    setObsAnterior(null)
     const q = new URLSearchParams(busca)
     q.set('origem', destino)
     setBusca(q, { replace: true })
@@ -126,14 +131,20 @@ export default function Tela() {
     setEnviando(true)
     setFalha(null)
     const itens = lista.map((i) => ({ produto_id: i.produto.id, quantidade: qtdValida(i.quantidade)! }))
-    const assinatura = JSON.stringify([origem, destino, itens, observacao.trim()])
-    if (tentativa.current?.assinatura !== assinatura) tentativa.current = { assinatura, uuid: novoUuid() }
-    const uuidLocal = tentativa.current.uuid
+    const assinatura = JSON.stringify([origem, destino, itens]) // a observação não identifica a lista
+    const obs = observacao.trim()
+    const reaproveitado = tentativa.current?.assinatura === assinatura
+    if (!reaproveitado) tentativa.current = { assinatura, uuid: novoUuid(), observacao: obs }
+    const uuidLocal = tentativa.current!.uuid
+    const primeiraObs = tentativa.current!.observacao
     const motivo = `Transferir ${numero(unidades)} un. ${doLocal(origem)} ${paraLocal(destino)}`
     try {
       await executar('estoque.transferir', motivo, (token) => transferir(lojaId, origem, destino, itens, observacao, token, uuidLocal))
       setFeito(`Transferido: ${lista.length} ${lista.length === 1 ? 'produto' : 'produtos'}, ${numero(unidades)} un. ${doLocal(origem)} ${paraLocal(destino)}`)
       tentativa.current = null
+      // O banco devolve a transferência que já tem para o uuid, sem trocar a observação. Se o envio anterior chegou,
+      // vale a observação dele: avisa quando a de agora era outra (só faz sentido com o uuid ligado).
+      setObsAnterior(RPC_ACEITA_UUID_LOCAL && reaproveitado && primeiraObs !== obs ? primeiraObs : null)
       setLista([])
       setObservacao('')
       void carregar()
@@ -278,6 +289,11 @@ export default function Tela() {
 
       <div className="mt-4 flex flex-col gap-3">
         {feito && <Aviso tom="positivo" titulo={feito} acao={<Botao tamanho="compacto" onClick={voltar}>Concluir</Botao>} />}
+        {obsAnterior !== null && (
+          <Aviso tom="aviso" titulo="A observação pode ser a do envio anterior">
+            Esta lista já tinha sido enviada antes com {obsAnterior ? `a observação "${obsAnterior}"` : 'a observação em branco'}. Se aquele envio chegou ao banco, vale a observação dele e não a nova. Confira em Transferências.
+          </Aviso>
+        )}
         {falha && <Aviso tom="erro" titulo={falha} />}
       </div>
 

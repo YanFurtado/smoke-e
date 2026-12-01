@@ -324,8 +324,8 @@ export default function FechamentoDeCaixa() {
               {/* No tablet os quatro quadros dividem 780 px: o número desce para 24 para caber "R$ 6.727,05". */}
               <div className="grid grid-cols-2 gap-3 tablet:grid-cols-4 tablet:max-computador:[&_.numeros]:text-[24px]">
                 <Quadro rotulo="Total recebido" valor={reais(resumo.total_recebido)} nota="Já sem as devoluções" />
-                <Quadro rotulo="Vendido no DAV" valor={reais(resumo.vendido_dav)} nota={contagem(resumo.qtd_vendas_dav, 'venda', 'vendas', resumo.davs_sem_nota)} />
-                <Quadro rotulo="Vendido no NFC-e" valor={reais(resumo.vendido_nfce)} nota={contagem(resumo.qtd_vendas_nfce, 'nota', 'notas')} />
+                <Quadro rotulo="Vendido no DAV" valor={reais(resumo.vendido_dav)} nota={notaDav(resumo)} />
+                <Quadro rotulo="Vendido no NFC-e" valor={reais(resumo.vendido_nfce)} nota={notaNfce(resumo)} />
                 <Quadro rotulo="Dinheiro na gaveta" valor={reais(resumo.dinheiro_gaveta)} nota="Com o fundo de troco" />
               </div>
 
@@ -333,7 +333,16 @@ export default function FechamentoDeCaixa() {
                 <Cartao titulo="Recebido por forma de pagamento">
                   <Linhas
                     linhas={[
-                      ...resumo.por_forma.map((f) => [nomeDaForma(f), f.total] as [string, number]),
+                      ...resumo.por_forma.flatMap((f): Linha[] => [
+                        [nomeDaForma(f), f.total],
+                        // PRAZO líquido = vendido − abatido por devolução/troca: a conta fica embaixo da própria linha do PRAZO.
+                        ...(f.tipo === 'prazo' && (resumo.prazo_abatido ?? 0) > 0
+                          ? [
+                              ['Vendido a prazo', resumo.prazo_bruto ?? f.total + (resumo.prazo_abatido ?? 0), 'sub'] as Linha,
+                              ['Abatido', -(resumo.prazo_abatido ?? 0), 'sub'] as Linha,
+                            ]
+                          : []),
+                      ]),
                       ...(resumo.devolucoes > 0 ? [['Devoluções', -resumo.devolucoes] as [string, number]] : []),
                     ]}
                     total={['Total recebido', resumo.total_recebido]}
@@ -347,7 +356,7 @@ export default function FechamentoDeCaixa() {
                       ['Sangrias', -resumo.sangrias],
                       ['Recebido de clientes', resumo.recebido_clientes],
                       ['Devoluções em dinheiro', -resumo.devolucoes_dinheiro],
-                      ...(resumo.cancelamentos_dinheiro > 0 ? [['Cancelamentos em dinheiro', -resumo.cancelamentos_dinheiro] as [string, number]] : []),
+                      ...(resumo.cancelamentos_dinheiro > 0 ? [['Cancelamentos em dinheiro', -resumo.cancelamentos_dinheiro] as Linha] : []),
                     ]}
                     total={['Dinheiro na gaveta', resumo.dinheiro_gaveta]}
                   />
@@ -393,9 +402,25 @@ export default function FechamentoDeCaixa() {
   )
 }
 
-function contagem(n: number, um: string, varios: string, semNota = 0): string {
-  const base = `${n} ${n === 1 ? um : varios}`
-  return semNota > 0 ? `${base} · ${semNota} sem NFC-e` : base
+function contagem(n: number, um: string, varios: string): string {
+  return `${n} ${n === 1 ? um : varios}`
+}
+
+/** "38 vendas · 2 sem NFC-e · 1 cancelado (R$ 45,00)": os cancelados saem do vendido e ficam à vista no quadro. */
+function notaDav(r: ResumoCaixa): string {
+  const partes = [contagem(r.qtd_vendas_dav, 'venda', 'vendas')]
+  if (r.davs_sem_nota > 0) partes.push(`${r.davs_sem_nota} sem NFC-e`)
+  const c = r.davs_cancelados ?? 0
+  if (c > 0) partes.push(`${c} ${c === 1 ? 'cancelado' : 'cancelados'} (${reais(r.davs_cancelados_valor ?? 0)})`)
+  return partes.join(' · ')
+}
+
+/** "14 notas · 2 canceladas". */
+function notaNfce(r: ResumoCaixa): string {
+  const partes = [contagem(r.qtd_vendas_nfce, 'nota', 'notas')]
+  const c = r.nfce_canceladas ?? 0
+  if (c > 0) partes.push(`${c} ${c === 1 ? 'cancelada' : 'canceladas'}`)
+  return partes.join(' · ')
 }
 
 function Pagina({ children, celularComBarra = false }: { children: ReactNode; celularComBarra?: boolean }) {
@@ -413,13 +438,16 @@ function Cartao({ titulo, children }: { titulo: string; children: ReactNode }) {
   )
 }
 
-function Linhas({ linhas, total }: { linhas: [string, number][]; total?: [string, number] }) {
+/** [rótulo, valor (número em reais ou texto pronto), 'sub' para a linha de detalhe, recuada e apagada]. */
+type Linha = [string, number | string] | [string, number | string, 'sub']
+
+function Linhas({ linhas, total }: { linhas: Linha[]; total?: [string, number] }) {
   return (
     <dl className="flex flex-col">
-      {linhas.map(([rotulo, v]) => (
-        <div key={rotulo} className="flex h-[26px] items-center justify-between gap-3 text-corpo">
-          <dt className="min-w-0 truncate text-secundario">{rotulo}</dt>
-          <dd className="font-mono text-tinta">{reais(v, { simbolo: false })}</dd>
+      {linhas.map(([rotulo, v, sub]) => (
+        <div key={rotulo} className={cx('flex items-center justify-between gap-3', sub ? 'h-[22px] pl-4 text-celula' : 'h-[26px] text-corpo')}>
+          <dt className={cx('min-w-0 truncate', sub ? 'text-apagado' : 'text-secundario')}>{rotulo}</dt>
+          <dd className={cx('font-mono', sub ? 'text-secundario' : 'text-tinta')}>{typeof v === 'number' ? reais(v, { simbolo: false }) : v}</dd>
         </div>
       ))}
       {total && (

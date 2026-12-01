@@ -38,6 +38,16 @@ export function situacaoDoDav(d: Pick<DavEmitido, 'situacao' | 'devolvido'>): { 
   return { texto: d.situacao, tom: 'apagado' }
 }
 
+/** Formas que a troca de forma pode mexer: tudo o que não é PRAZO nem Crédito do cliente (esses ficam como estão). */
+export function pagamentosQueMudam<T extends { tipo: string; ativo: boolean }>(pagamentos: T[]): T[] {
+  return pagamentos.filter((p) => p.ativo && p.tipo !== 'prazo' && p.tipo !== 'credito_cliente')
+}
+
+/** Venda toda a prazo ou em crédito do cliente: não há forma para trocar (o total a distribuir é zero). */
+export function semFormaParaTrocar(venda: { pagamentos: { tipo: string; ativo: boolean }[] }): boolean {
+  return pagamentosQueMudam(venda.pagamentos).length === 0
+}
+
 export type AcaoDav = 'reimpressao' | 'whatsapp' | 'ticket' | 'importar' | 'alterar_pagamento' | 'cancelar' | 'troca' | 'devolucao'
 
 export interface ItemAcao {
@@ -55,21 +65,25 @@ export interface TelasDisponiveis {
 }
 
 /**
- * Menu ⋯ do DAV, na ordem da especificação. Reimpressão sempre; as outras ações chegam com os cartões
- * seguintes (WhatsApp, ticket, importar e alterar pagamento são do CX-04; cancelar D17, troca D18 e
- * devolução D19 da Onda 2) e ficam declaradas e apagadas até lá.
+ * Menu ⋯ do DAV, na ordem da especificação. A regra de verdade de cada ação é do banco; aqui só se apaga o que
+ * não se aplica: DAV cancelado não reimprime, não vai por WhatsApp nem gera ticket (o cupom valeria numa troca);
+ * importar e alterar forma de pagamento são só do finalizado (importado fica sem os dois); cancelar não vale
+ * para venda com devolução; troca e devolução chegam com D18 e D19. Permissão é do banco (venda.importar_nfce,
+ * venda.alterar_pagamento com senha do supervisor): a recusa aparece na tela. Alterar forma de pagamento também fica
+ * apagado quando o detalhe da venda mostra que ela foi toda a prazo ou em crédito (nada a trocar).
  */
-export function acoesDoDav(d: Pick<DavEmitido, 'situacao' | 'devolvido'>, telas: TelasDisponiveis): ItemAcao[] {
+export function acoesDoDav(d: Pick<DavEmitido, 'situacao' | 'devolvido'>, telas: TelasDisponiveis, extra: { semFormaParaTrocar?: boolean } = {}): ItemAcao[] {
   const finalizado = d.situacao === 'finalizada'
+  const cancelado = d.situacao === 'cancelada'
   return [
-    { acao: 'reimpressao', rotulo: 'Reimpressão do cupom', icone: 'impressora', desativado: false },
-    { acao: 'whatsapp', rotulo: 'Enviar por WhatsApp', icone: 'whats', desativado: true },
-    { acao: 'ticket', rotulo: 'Imprimir ticket para troca', icone: 'etiqueta', desativado: true },
-    { acao: 'importar', rotulo: 'Importar no NFC-e', icone: 'nota', desativado: true },
-    { acao: 'alterar_pagamento', rotulo: 'Alterar forma de pagamento', icone: 'moeda', desativado: true },
+    { acao: 'reimpressao', rotulo: 'Reimpressão do cupom', icone: 'impressora', desativado: cancelado },
+    { acao: 'whatsapp', rotulo: 'Enviar por WhatsApp', icone: 'whats', desativado: cancelado },
+    { acao: 'ticket', rotulo: 'Imprimir ticket para troca', icone: 'etiqueta', desativado: cancelado },
+    { acao: 'importar', rotulo: 'Importar no NFC-e', icone: 'nota', desativado: !finalizado },
+    { acao: 'alterar_pagamento', rotulo: 'Alterar forma de pagamento', icone: 'moeda', desativado: !finalizado || !!extra.semFormaParaTrocar },
     { acao: 'cancelar', rotulo: 'Cancelar cupom', icone: 'fechar', desativado: !telas.cancelar || !finalizado || d.devolvido },
-    { acao: 'troca', rotulo: 'Troca', icone: 'transferir', desativado: !telas.troca || d.situacao === 'cancelada' },
-    { acao: 'devolucao', rotulo: 'Devolução', icone: 'voltar', desativado: !telas.devolucao || d.situacao === 'cancelada' },
+    { acao: 'troca', rotulo: 'Troca', icone: 'transferir', desativado: !telas.troca || cancelado },
+    { acao: 'devolucao', rotulo: 'Devolução', icone: 'voltar', desativado: !telas.devolucao || cancelado },
   ]
 }
 

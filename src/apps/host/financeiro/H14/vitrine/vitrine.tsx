@@ -6,7 +6,7 @@
 import '@/ui/estilos.css'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import type { RotaTela } from '@/app/tipos'
 import { MolduraHost } from '@/apps/host/_moldura/moldura'
 import { MENU } from '@/apps/host/_moldura/menu'
@@ -19,6 +19,17 @@ definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, lo
 
 function Exemplo({ titulo }: { titulo: string }) {
   return <h1 className="text-pagina-celular font-medium tablet:text-pagina">{titulo}</h1>
+}
+
+// Dar baixa (H15) como marcador: mostra a rota com as parcelas marcadas que a H14 mandou.
+function MarcadorBaixa() {
+  const local = useLocation()
+  return (
+    <>
+      <Exemplo titulo="Dar baixa (marcador da H15)" />
+      <output data-testid="rota-baixa">{local.pathname + local.search}</output>
+    </>
+  )
 }
 
 // Contas a receber (H13) como marcador, e o resto do menu com telas de exemplo.
@@ -46,6 +57,7 @@ const roteador = createMemoryRouter(
           element: <H14 />,
           handle: { codigo: 'H14', titulo: 'Ficha do cliente a prazo', permissao: 'financeiro.receber_ver' },
         },
+        { path: 'financeiro/receber/:clienteId/baixa', element: <MarcadorBaixa />, handle: { codigo: 'H15', titulo: 'Dar baixa' } },
         ...outras.map((t) => ({ path: t.caminho, element: <t.Componente />, handle: { codigo: t.codigo, titulo: t.titulo } })),
       ],
     },

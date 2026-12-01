@@ -15,6 +15,7 @@ import { hora } from './horario'
 import { Icone } from '@/ui/Icone'
 import { logoBranco } from '@/ui/loja'
 import { listarPaineis } from './paineis'
+import { registrarBusca } from '../vitrine/E06/recentes'
 import type { LojaPublica } from './dados'
 import { useTamanho, type Tamanho } from '@/ui/useTamanho'
 
@@ -105,6 +106,7 @@ function CampoBusca({ tamanho, autoFocus, className }: PropsBusca) {
     }
     campo.current?.blur()
     fecharPainel()
+    registrarBusca(texto) // digitada e enviada: entra nas buscas recentes
     navegar(caminhoLoja.busca(sigla, texto))
   }
 
@@ -117,9 +119,12 @@ function CampoBusca({ tamanho, autoFocus, className }: PropsBusca) {
       <input
         ref={campo}
         type="search"
+        role={temSugestoes ? 'combobox' : undefined}
         enterKeyHint="search"
         autoComplete="off"
         aria-label="Buscar produtos"
+        aria-autocomplete={temSugestoes ? 'list' : undefined}
+        aria-haspopup={temSugestoes ? 'listbox' : undefined}
         aria-expanded={temSugestoes ? painel === 'busca' : undefined}
         aria-controls={temSugestoes ? 'loja-painel-busca' : undefined}
         placeholder={dica}

@@ -11,7 +11,7 @@ const item = (
   valor_unitario: number,
   produto_id: string | null,
   produto: string | null,
-): XmlCompraLido['itens'][number] => ({ n_item, codigo_fornecedor, gtin, descricao, unidade, quantidade, valor_unitario, fracionada: quantidade !== Math.trunc(quantidade), produto_id, produto })
+): XmlCompraLido['itens'][number] => ({ n_item, codigo_fornecedor, gtin, descricao, unidade, quantidade, valor_unitario, fracionada: quantidade !== Math.trunc(quantidade), produto_id, produto, ligacao: produto_id ? (gtin ? 'gtin' : 'fornecedor') : null, custo_atual: null })
 
 export const NOTA_EXEMPLO: XmlCompraLido = {
   cnpj_emitente: '23456789000110',

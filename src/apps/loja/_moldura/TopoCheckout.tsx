@@ -12,10 +12,12 @@ import { caminhoLoja } from './caminhos'
 import { useLojaAtual } from './contexto'
 import type { Sigla } from './dados'
 
-/** Para onde o voltar do topo leva: a etapa anterior do checkout, ou o início da loja. */
+/** Para onde o voltar do topo leva: a etapa anterior do checkout; da E09 (seus dados), o carrinho; fora do checkout, o início da loja. */
 export function voltarDoCheckout(pathname: string, sigla: Sigla): string {
-  if (pathname.endsWith('/checkout/pagamento')) return caminhoLoja.checkoutEntrega(sigla)
-  if (pathname.endsWith('/checkout/entrega')) return caminhoLoja.checkout(sigla)
+  const caminho = pathname.replace(/\/+$/, '') // /checkout/entrega/ vale como /checkout/entrega
+  if (caminho.endsWith('/checkout/pagamento')) return caminhoLoja.checkoutEntrega(sigla)
+  if (caminho.endsWith('/checkout/entrega')) return caminhoLoja.checkout(sigla)
+  if (caminho.endsWith('/checkout')) return caminhoLoja.carrinho(sigla)
   return caminhoLoja.inicio(sigla)
 }
 
@@ -29,7 +31,9 @@ export const TopoCheckout = forwardRef<HTMLElement>(function TopoCheckout(_, ref
       <button
         type="button"
         onClick={() => navegar(destino)}
-        aria-label={destino === caminhoLoja.inicio(sigla) ? 'Voltar para a loja' : 'Voltar à etapa anterior'}
+        aria-label={
+          destino === caminhoLoja.inicio(sigla) ? 'Voltar para a loja' : destino === caminhoLoja.carrinho(sigla) ? 'Voltar ao carrinho' : 'Voltar à etapa anterior'
+        }
         className="grid size-11 shrink-0 place-items-center rounded-controle hover:bg-white/8"
       >
         <Icone nome="seta-esquerda" tamanho={22} />

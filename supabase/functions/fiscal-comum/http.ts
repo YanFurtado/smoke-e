@@ -100,3 +100,9 @@ export function caminhoArquivo(loja: string, agora: Date, chave: string, tipo: s
   const mes = partes.find((p) => p.type === 'month')?.value ?? '00'
   return `${loja}/${ano}/${mes}/${chave}-${tipo}.${ext}`
 }
+
+/** XML assinado de uma NFC-e que ficou sem resposta da SEFAZ: <loja>/pendentes/<chave>-assinado.xml. Sem data na pasta, para
+ * a consulta achar pela chave. É o XML que vale se a SEFAZ já tiver autorizado a nota (o procNFe se monta com ele). */
+export function caminhoXmlPendente(loja: string, chave: string): string {
+  return `${loja}/pendentes/${chave}-assinado.xml`
+}

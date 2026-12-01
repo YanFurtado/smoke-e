@@ -36,7 +36,7 @@ test.describe('D22 · Fechamento de caixa', () => {
     await abrir(page)
     await expect(page.getByText('R$ 6.361,70').first()).toBeVisible()
     await expect(page.getByText('R$ 734,50').first()).toBeVisible()
-    await expect(page.getByText('38 vendas')).toBeVisible()
+    await expect(page.getByText('38 vendas · 1 cancelado (R$ 45,00)')).toBeVisible()
     const formas = page.getByRole('region', { name: 'Recebido por forma de pagamento' })
     await expect(formas.getByText('PRAZO (líquido)')).toBeVisible()
     await expect(formas.getByText('Crédito do cliente')).toBeVisible()
@@ -45,6 +45,13 @@ test.describe('D22 · Fechamento de caixa', () => {
       await expect(bobina.getByText(secao, { exact: true })).toBeVisible()
     }
     await expect(bobina.getByText('DIVERGÊNCIA')).toHaveCount(0)
+    // Cancelados e PRAZO vendido/abatido (resumo_caixa: davs_cancelados, prazo_bruto, prazo_abatido)
+    await expect(bobina.getByText('Cancelados 1')).toBeVisible()
+    await expect(bobina.getByText('Abatido')).toBeVisible()
+    // na tela: o abatido embaixo do PRAZO e os cancelados no quadro do DAV
+    await expect(page.getByRole('region', { name: 'Recebido por forma de pagamento' }).getByText('Abatido')).toBeVisible()
+    await expect(page.getByText('38 vendas · 1 cancelado (R$ 45,00)')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Movimentos do caixa' }).getByText(/Abatido|cancelad/i)).toHaveCount(0)
     if (testInfo.project.name === 'celular') {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     }
