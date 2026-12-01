@@ -6,6 +6,7 @@ import { ErroRpc } from '@/lib/rpc'
 import { useSessao } from '@/lib/sessao'
 import { Abas, Aviso, Botao, Campo, Filtros, numero, reais, Situacao, Tabela, type ColunaTabela, type TomSituacao } from '@/ui'
 import { urlDaTela, urlProduto } from '../H08/caminho'
+import { doLocal, noLocal } from '../_comum/locais'
 import { assinarSaldos, contar, listar, type Contagens, type FiltroEstoque, type LinhaEstoque, type LocalEstoque } from './dados'
 
 export const NOME_LOCAL: Record<LocalEstoque, string> = { frente: 'Frente de loja', fundo: 'Fundo de loja' }
@@ -165,10 +166,10 @@ export default function Tela() {
   const acoes = (
     <div className="grid grid-cols-3 gap-2 tablet:flex tablet:items-center tablet:gap-3">
       <span className="hidden text-meta text-apagado computador:inline">Estoque aberto: {NOME_LOCAL[local]}</span>
-        <Botao icone="mais" disabled={!urlEntrada} onClick={() => urlEntrada && navegar(urlEntrada)} title={urlEntrada ? `Entrada no ${NOME_LOCAL[local]}` : 'Entrada manual ainda não disponível'}>
+        <Botao icone="mais" disabled={!urlEntrada} onClick={() => urlEntrada && navegar(urlEntrada)} title={urlEntrada ? `Entrada ${noLocal(local)}` : 'Entrada manual ainda não disponível'}>
           Entrada
         </Botao>
-        <Botao icone="menos" disabled={!urlSaida} onClick={() => urlSaida && navegar(urlSaida)} title={urlSaida ? `Saída do ${NOME_LOCAL[local]}` : 'Saída manual ainda não disponível'}>
+        <Botao icone="menos" disabled={!urlSaida} onClick={() => urlSaida && navegar(urlSaida)} title={urlSaida ? `Saída ${doLocal(local)}` : 'Saída manual ainda não disponível'}>
           Saída
         </Botao>
         <Botao icone="transferir" disabled={!urlTransferir} onClick={() => urlTransferir && navegar(urlTransferir)} title={urlTransferir ? undefined : 'Transferir ainda não disponível'}>
@@ -275,7 +276,7 @@ export default function Tela() {
                 direitaSub: <Situacao tom={s.tom}>{s.rotulo}</Situacao>,
               }
             }}
-            vazio={termo ? `Nada encontrado para "${termo}" no ${NOME_LOCAL[local]}` : filtro === 'repor' ? 'Nenhum produto abaixo do mínimo' : 'Nenhum produto'}
+            vazio={termo ? `Nada encontrado para "${termo}" ${noLocal(local)}` : filtro === 'repor' ? 'Nenhum produto abaixo do mínimo' : 'Nenhum produto'}
           />
         )
       )}
