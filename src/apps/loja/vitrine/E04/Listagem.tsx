@@ -7,12 +7,14 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Icone } from '@/ui/Icone'
-import { BotaoLoja, FolhaDeBaixoLoja, TituloPincel } from '@/ui/loja'
+import { BotaoLoja, TituloPincel } from '@/ui/loja'
 import { useTamanho } from '@/ui/useTamanho'
 import { CartaoDaVitrine } from '../../_moldura/CartaoDaVitrine'
 import { useLojaAtual } from '../../_moldura/contexto'
 import type { ProdutoVitrine } from '../../_moldura/produtos'
-import { aplicar, contarFiltros, facetas as calcularFacetas, FILTRO_VAZIO, gravarFiltro, lerFiltro, ORDENS, type Filtro, type Ordem } from './filtros'
+import { aplicar, chipsAtivos, contarFiltros, facetas as calcularFacetas, FILTRO_VAZIO, gravarFiltro, lerFiltro, ORDENS, type Filtro, type Ordem } from './filtros'
+import { ChipsAtivos } from './ChipsAtivos'
+import { FolhaFiltros } from './FolhaFiltros'
 import { PainelFiltros } from './PainelFiltros'
 
 export interface Migalha {
@@ -86,10 +88,20 @@ export function Listagem({ migalhas, titulo, aviso, produtos, carregando, erro, 
   const lista = aplicar(base, filtro)
   const facetas = calcularFacetas(base, filtro)
   const ativos = contarFiltros(filtro)
+  const chips = chipsAtivos(filtro, loja.codigo)
+  const limpar = () => mudar({ ...FILTRO_VAZIO, ordem: filtro.ordem })
   const n = lista.length
 
   const painel = (semTitulo?: boolean) => (
-    <PainelFiltros filtro={filtro} facetas={facetas} mudar={mudar} codigoLoja={loja.codigo} promoLigada={loja.promo3por2} semTitulo={semTitulo} />
+    <PainelFiltros
+      filtro={filtro}
+      facetas={facetas}
+      mudar={mudar}
+      codigoLoja={loja.codigo}
+      promoLigada={loja.promo3por2}
+      semTitulo={semTitulo}
+      variante={semTitulo ? 'chips' : 'lista'}
+    />
   )
 
   return (
@@ -109,12 +121,19 @@ export function Listagem({ migalhas, titulo, aviso, produtos, carregando, erro, 
       </div>
 
       {!computador && (
-        <div className="mt-4 grid grid-cols-2 gap-3">
-          <BotaoLoja variante="contorno" tamanho="medio" onClick={() => setFolhaAberta(true)} className="border! border-loja-linha-forte! font-normal" aria-haspopup="dialog">
+        <div className="mt-4 grid grid-cols-2 gap-3 tablet:flex tablet:justify-between">
+          <BotaoLoja
+            variante="contorno"
+            tamanho="medio"
+            onClick={() => setFolhaAberta(true)}
+            className="border! border-loja-linha-forte! font-normal tablet:w-[130px]"
+            aria-haspopup="dialog"
+          >
             <Icone nome="filtro" tamanho={16} />
-            {ativos ? `Filtrar (${ativos})` : 'Filtrar'}
+            Filtrar
+            {ativos > 0 && <span className="grid size-5 place-items-center rounded-full bg-loja-verde-botao text-xs font-semibold text-white">{ativos}</span>}
           </BotaoLoja>
-          <SeletorOrdem valor={filtro.ordem} mudar={(o) => mudar({ ...filtro, ordem: o })} />
+          <SeletorOrdem valor={filtro.ordem} mudar={(o) => mudar({ ...filtro, ordem: o })} className="tablet:w-[220px]" />
         </div>
       )}
 
@@ -122,6 +141,7 @@ export function Listagem({ migalhas, titulo, aviso, produtos, carregando, erro, 
         {computador && <aside className="rounded-cartao border border-black/[0.06] bg-loja-cartao p-5">{painel()}</aside>}
 
         <div>
+          <ChipsAtivos chips={chips} aoRemover={(c) => mudar(c.remover(filtro))} aoLimparTudo={limpar} />
           {erro ? (
             <div role="alert" className="grid justify-items-center gap-3 py-12 text-center">
               <p className="text-loja-secundario">{erro} Confira a internet e tente de novo.</p>
@@ -139,7 +159,7 @@ export function Listagem({ migalhas, titulo, aviso, produtos, carregando, erro, 
             ativos > 0 ? (
               <div className="grid justify-items-center gap-3 rounded-cartao bg-loja-cartao px-4 py-12 text-center">
                 <p className="font-semibold">Nenhum produto com esses filtros.</p>
-                <BotaoLoja variante="verde" onClick={() => mudar({ ...FILTRO_VAZIO, ordem: filtro.ordem })}>
+                <BotaoLoja variante="verde" onClick={limpar}>
                   Limpar filtros
                 </BotaoLoja>
               </div>
@@ -159,13 +179,13 @@ export function Listagem({ migalhas, titulo, aviso, produtos, carregando, erro, 
       </div>
 
       {!computador && (
-        <FolhaDeBaixoLoja
+        <FolhaFiltros
           aberta={folhaAberta}
           aoFechar={() => setFolhaAberta(false)}
           titulo="Filtros"
           acaoTopo={
             ativos > 0 ? (
-              <BotaoLoja variante="texto" onClick={() => mudar({ ...FILTRO_VAZIO, ordem: filtro.ordem })}>
+              <BotaoLoja variante="texto" onClick={limpar}>
                 Limpar tudo
               </BotaoLoja>
             ) : undefined
@@ -177,7 +197,7 @@ export function Listagem({ migalhas, titulo, aviso, produtos, carregando, erro, 
           }
         >
           {painel(true)}
-        </FolhaDeBaixoLoja>
+        </FolhaFiltros>
       )}
     </div>
   )
