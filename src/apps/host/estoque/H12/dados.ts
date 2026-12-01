@@ -29,7 +29,8 @@ export async function lerArquivoXml(arquivo: File): Promise<string> {
   } catch {
     texto = new TextDecoder('utf-8').decode(bytes)
   }
-  return texto.replace(/^﻿/, '')
+  // O texto já está decodificado: a declaração do arquivo (ISO-8859-1, por exemplo) não vale mais e o banco leria errado.
+  return texto.replace(/^\uFEFF/, '').replace(/^(\s*<\?xml[^>]*?\bencoding\s*=\s*)(["'])[\w.-]+\2/i, '$1$2UTF-8$2')
 }
 
 export async function lerNota(lojaId: string, xml: string): Promise<XmlCompraLido> {
@@ -59,9 +60,15 @@ export interface ProdutoNovo {
   unidade: string
   custo: number
   preco_venda: number
+  ncm?: string
+  cest?: string
+  origem?: number | null
 }
 
-/** Cadastra o produto que veio na nota. Os dados fiscais e o resto completam-se depois, no cadastro (H08). */
+/**
+ * Cadastra o produto que veio na nota, fora do site (`visivel_site: false`) até alguém completar os dados fiscais
+ * no cadastro (H08). NCM, CEST e origem vão se vierem preenchidos; CSOSN, CFOP e o resto ficam para o H08.
+ */
 export async function cadastrarProduto(lojaId: string, p: ProdutoNovo, token: string | null): Promise<string> {
   return await salvarProduto({
     p_id: null as unknown as string,
@@ -73,6 +80,10 @@ export async function cadastrarProduto(lojaId: string, p: ProdutoNovo, token: st
       unidade: p.unidade,
       custo: p.custo,
       preco_venda: p.preco_venda,
+      visivel_site: false,
+      ...(p.ncm ? { ncm: p.ncm } : {}),
+      ...(p.cest ? { cest: p.cest } : {}),
+      ...(p.origem != null ? { origem: p.origem } : {}),
     },
   })
 }

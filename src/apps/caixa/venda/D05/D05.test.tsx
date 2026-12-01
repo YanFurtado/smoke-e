@@ -33,8 +33,8 @@ describe('D05 · Produto sem estoque na frente', () => {
     expect(aviso).toHaveTextContent('Sem estoque na frente de loja')
     expect(aviso).toHaveTextContent('Há 14 no fundo de loja: peça a reposição')
     const estoque = within(janela()).getByLabelText('Estoque do produto')
-    expect(within(estoque).getByText('Frente de loja').nextSibling).toHaveTextContent('0')
-    expect(within(estoque).getByText('Frente de loja').nextSibling).toHaveClass('text-erro')
+    expect(within(estoque).getByText('Disponível na frente').nextSibling).toHaveTextContent('0')
+    expect(within(estoque).getByText('Disponível na frente').nextSibling).toHaveClass('text-erro')
     expect(within(estoque).getByText('Fundo de loja').nextSibling).toHaveTextContent('14')
     expect(within(estoque).getByText('Mínimo na frente').nextSibling).toHaveTextContent('6')
     expect(janela()).toHaveTextContent('O produto não entrou na venda')
@@ -50,7 +50,7 @@ describe('D05 · Produto sem estoque na frente', () => {
   it('VE-02 · "Só há 2 disponível na frente de loja": mostra a frente com 2 (sem vermelho)', () => {
     montar({ disponivel: 2, fundo: 0 }, 'Só há 2 disponível na frente de loja')
     expect(within(janela()).getByRole('alert')).toHaveTextContent('Só há 2 disponível na frente de loja')
-    expect(within(janela()).getByText('Frente de loja').nextSibling).not.toHaveClass('text-erro')
+    expect(within(janela()).getByText('Disponível na frente').nextSibling).not.toHaveClass('text-erro')
   })
 
   it('VE-02 · alerta de estoque baixo: frente zerada ou no mínimo, com o mínimo; sem alerta acima dele ou sem mínimo cadastrado', () => {

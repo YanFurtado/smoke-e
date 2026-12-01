@@ -35,6 +35,22 @@ vi.mock('./banco', async () => {
   }
 })
 
+// D06 (cancelar item) fala com o mesmo servidor em memória
+vi.mock('../D06/banco', async () => {
+  const { ErroRpc } = await import('@/lib/rpc')
+  const { ErroFalso } = await import('./servidor-falso')
+  return {
+    cancelar: async (id: string) => {
+      try {
+        estado.srv.cancelarItem(id)
+      } catch (e) {
+        if (e instanceof ErroFalso) throw new ErroRpc(e.codigo, e.message)
+        throw e
+      }
+    },
+  }
+})
+
 // F1 (D13) e F2 (D14) leem clientes do banco: dados de teste do D13; definir_cliente_venda vai ao servidor em memória.
 const rpcCliente = vi.hoisted(() => ({ definirClienteVenda: vi.fn() }))
 vi.mock('@/lib/rpc', async (original) => {
@@ -184,7 +200,8 @@ describe('D04 · Venda em andamento', () => {
     await esperar()
     await digitar('-2')
     const janela = screen.getByRole('dialog', { name: 'Cancelar o item' })
-    expect(janela).toHaveTextContent('002 Papelito Marrom c/ Piteira + Bandeja')
+    expect(janela).toHaveTextContent('Item 002')
+    expect(janela).toHaveTextContent('Papelito Marrom c/ Piteira + Bandeja')
     expect(janela).toHaveTextContent('1 × R$ 15,00 = R$ 15,00')
     expect(janela).not.toHaveTextContent('Seda')
     expect(janela).not.toHaveTextContent('Isqueiro')

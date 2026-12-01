@@ -90,6 +90,10 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
   let numeroDav = 0
   const saldoCliente = new Map<string, number>()
   const tokens = new Set<string>()
+  // Configurações da loja que o banco consulta (os testes ligam e desligam)
+  const config = { sobraViraCredito: true }
+  // Falhas de rede de mentira: o banco gravou, mas a resposta não chegou
+  const falhas = { perderRespostaDoFinalizar: false }
   const centavos = (n: number) => Math.round(n * 100)
 
   const ativos = (v: VendaFalsa) => v.itens.filter((i) => !i.cancelado)
@@ -194,6 +198,8 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
         cliente: v.cliente ? { ...v.cliente, telefone: null } : null,
         qtd_itens: qtd(v),
         numero: v.numero,
+        serie: v.tipo === 'nfce' ? 1 : 0,
+        nfce: v.tipo === 'nfce' && v.numero ? { id: `nfce-${v.numero}`, serie: 1, numero: v.numero, chave: null, protocolo: null, situacao: 'pendente' } : null,
         subtotal: total(v),
         desconto_valor: v.desconto,
         desconto_itens: 0,
@@ -254,6 +260,18 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       v.itens.forEach((i) => (i.cancelado = true))
       v.situacao = 'cancelada'
       avisar(v)
+    },
+
+    /** Configurações da loja que mudam o que o banco faz. */
+    configurar(novas: Partial<typeof config>) {
+      Object.assign(config, novas)
+    },
+
+    lerConfig: () => ({ ...config }),
+
+    /** A próxima finalização grava no banco, mas a resposta chega como erro de rede. */
+    perderRespostaDoFinalizar() {
+      falhas.perderRespostaDoFinalizar = true
     },
 
     /** Crédito de troca (P11) que a venda traz da troca/devolução. */
@@ -342,14 +360,22 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       if (pago < restante) throw new ErroFalso('pagamento_incompleto', `Falta pagar R$ ${((restante - pago) / 100).toFixed(2).replace('.', ',')}`)
       const troco = pago - restante
       if (troco > trocoMax) throw new ErroFalso('troco_invalido', 'Troco só em forma que aceita troco')
-      if (sobra > 0 && !v.cliente) throw new ErroFalso('cliente_obrigatorio', 'A sobra da troca vira crédito: identifique o cliente (F1)')
+      if (sobra > 0 && config.sobraViraCredito && !v.cliente) throw new ErroFalso('cliente_obrigatorio', 'A sobra da troca vira crédito: identifique o cliente (F1)')
       // passou tudo: número da loja, baixa da frente, pagamentos, crédito
       const numero = ++numeroDav
       for (const it of ativos(v)) catalogo.find((x) => x.id === it.produto_id)!.frente -= it.quantidade
-      if (v.cliente && (credito || sobra)) saldoCliente.set(v.cliente.id, Math.round(((saldoCliente.get(v.cliente.id) ?? 0) * 100 - credito + sobra)) / 100)
-      Object.assign(v, { situacao: v.tipo === 'nfce' ? 'aguardando_autorizacao' : 'finalizada', numero, desconto, acrescimo, troco: troco / 100, pagamentos: gravar, finalizada_em: new Date(Date.UTC(2026, 11, 1, 13, 30)).toISOString() })
+      // Desligada a configuração, a sobra da troca soma ao troco (finalizar_venda) em vez de virar crédito do cliente
+      const sobraCredito = config.sobraViraCredito ? sobra : 0
+      const trocoFinal = troco + (config.sobraViraCredito ? 0 : sobra)
+      if (v.cliente && (credito || sobraCredito)) saldoCliente.set(v.cliente.id, Math.round(((saldoCliente.get(v.cliente.id) ?? 0) * 100 - credito + sobraCredito)) / 100)
+      Object.assign(v, { situacao: v.tipo === 'nfce' ? 'aguardando_autorizacao' : 'finalizada', numero, desconto, acrescimo, troco: trocoFinal / 100, pagamentos: gravar, finalizada_em: new Date(Date.UTC(2026, 11, 1, 13, 30)).toISOString() })
       avisar(v)
-      return { venda_id: v.id, tipo: v.tipo, numero, serie: v.tipo === 'nfce' ? 1 : 0, total: totalV / 100, troco: troco / 100, sobra_credito: sobra / 100, nfce_id: v.tipo === 'nfce' ? `nfce-${numero}` : null }
+      // o banco gravou, mas a resposta se perdeu no caminho (a tela precisa reler a venda)
+      if (falhas.perderRespostaDoFinalizar) {
+        falhas.perderRespostaDoFinalizar = false
+        throw new ErroFalso('sem_conexao', 'Sem conexão com o servidor')
+      }
+      return { venda_id: v.id, tipo: v.tipo, numero, serie: v.tipo === 'nfce' ? 1 : 0, total: totalV / 100, troco: trocoFinal / 100, sobra_credito: sobraCredito / 100, nfce_id: v.tipo === 'nfce' ? `nfce-${numero}` : null }
     },
 
     definirCliente(vendaId: string, cliente: VendaFalsa['cliente']) {

@@ -94,3 +94,23 @@ test('ES-06 · Esc com a nota lida pergunta antes de descartar', async ({ page }
   await page.keyboard.press('n')
   await expect(page.getByTestId('h12-nota')).toBeVisible()
 })
+
+test('ES-06 · produto cadastrado pela nota vai fora do site e a conclusão avisa dos dados fiscais pendentes', async ({ page }, testInfo) => {
+  await preparar(page)
+  const salvos = await simularRpc(page, 'salvar_produto', 'prod-novo')
+  await simularRpc(page, 'importar_xml_compra', 'nota-1')
+  const toque = !!testInfo.project.use.hasTouch
+  const clicar = async (l: ReturnType<typeof page.getByRole>) => (toque ? l.tap() : l.click())
+  await abrirNota(page)
+  await clicar(page.getByRole('button', { name: 'Deixar o item 07 de fora' }))
+  await clicar(page.getByRole('button', { name: 'Cadastrar novo para o item 06' }))
+  const janela = page.getByRole('dialog', { name: 'Cadastrar produto novo' })
+  await janela.getByLabel('Preço de venda').fill('6,90')
+  await clicar(janela.getByRole('button', { name: 'Cadastrar' }))
+  await expect(janela).toBeHidden()
+  expect(salvos[0]).toMatchObject({ p_loja_id: 'loja-pnz', p_dados: { descricao: 'Seda zomo slim ks preta', custo: 2.9, preco_venda: 6.9, visivel_site: false } })
+  await clicar(page.getByRole('button', { name: /Dar entrada/ }))
+  await expect(page.getByTestId('h12-concluido')).toContainText('1 produto novo está com os dados fiscais pendentes')
+  await expect(page.getByRole('button', { name: 'Completar o cadastro de Seda zomo slim ks preta' })).toBeVisible()
+  expect(await semRolagemLateral(page)).toBe(true)
+})

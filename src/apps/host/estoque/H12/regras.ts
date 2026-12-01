@@ -7,10 +7,30 @@ export type ItemNota = XmlCompraLido['itens'][number]
 /** O que o usuário decidiu para um item. Sem decisão, vale a ligação que o banco achou (se achou). */
 export type Escolha =
   | { tipo: 'produto'; produto_id: string; nome: string }
+  /** Cadastrado agora pela nota: nasce fora do site e com os dados fiscais pendentes (CSOSN, CFOP...) até o H08. */
   | { tipo: 'novo'; produto_id: string; nome: string }
   | { tipo: 'fora' }
 
 export type StatusItem = 'ligado' | 'escolhido' | 'novo' | 'escolher' | 'fora' | 'bloqueia'
+
+/**
+ * Dados fiscais do item, se o banco os devolver na leitura (NCM, CEST e origem do XML). Hoje `ler_xml_compra` ainda
+ * não devolve; quando devolver, o cadastro novo já vem preenchido.
+ */
+export function dadosFiscaisDaNota(item: ItemNota): { ncm: string; cest: string; origem: number | null } {
+  const x = item as ItemNota & { ncm?: string | null; cest?: string | null; origem?: number | string | null }
+  const origem = x.origem == null || x.origem === '' ? null : Number(x.origem)
+  return { ncm: (x.ncm ?? '').replace(/\D/g, ''), cest: (x.cest ?? '').replace(/\D/g, ''), origem: origem != null && Number.isInteger(origem) && origem >= 0 && origem <= 8 ? origem : null }
+}
+
+/** Erros do NCM e do CEST como o banco confere (NCM 8 dígitos, CEST 7, tabaco 2402/2403 exige CEST). */
+export function errosFiscais(ncm: string, cest: string): { ncm?: string; cest?: string } {
+  const erros: { ncm?: string; cest?: string } = {}
+  if (ncm && !/^\d{8}$/.test(ncm)) erros.ncm = 'NCM com 8 dígitos'
+  if (cest && !/^\d{7}$/.test(cest)) erros.cest = 'CEST com 7 dígitos'
+  if (!erros.ncm && !erros.cest && /^(2402|2403)/.test(ncm) && !cest) erros.cest = 'Cigarro, charuto e fumo (NCM 2402 e 2403) exigem CEST'
+  return erros
+}
 
 export const ROTULO_STATUS: Record<StatusItem, string> = {
   ligado: 'Ligado',
@@ -32,6 +52,14 @@ export function statusDoItem(item: ItemNota, escolha: Escolha | undefined): Stat
 
 /** Como o banco ligou o item: pelo código de barras da nota ou pelo código que o fornecedor já usou antes. */
 export const ligacaoDoItem = (item: ItemNota) => (item.gtin ? 'Código de barras' : 'Código do fornecedor')
+
+/** Produtos cadastrados por esta nota que vão entrar (e por isso ficam com os dados fiscais pendentes). */
+export function novosDaNota(itens: ItemNota[], escolhas: Record<number, Escolha>): { id: string; nome: string }[] {
+  return itens.flatMap((i) => {
+    const e = escolhas[i.n_item]
+    return e?.tipo === 'novo' && statusDoItem(i, e) === 'novo' ? [{ id: e.produto_id, nome: e.nome }] : []
+  })
+}
 
 export function produtoDoItem(item: ItemNota, escolha: Escolha | undefined): { id: string; nome: string } | null {
   if (escolha?.tipo === 'produto' || escolha?.tipo === 'novo') return { id: escolha.produto_id, nome: escolha.nome }

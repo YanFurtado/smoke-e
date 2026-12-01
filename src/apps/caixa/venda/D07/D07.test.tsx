@@ -588,6 +588,9 @@ describe('D07 · contas do pagamento', () => {
     expect(resumir({ total: 100, creditoTroca: 30, desconto: 0, acrescimo: 0, pagamentos: [] })).toMatchObject({ troca: 30, sobra: 0, pago: 30, restante: 70 })
     expect(resumir({ total: 100, creditoTroca: 47.5, desconto: 0, acrescimo: 0, pagamentos: [p(52.5)] })).toMatchObject({ pago: 100, restante: 0, troco: 0 })
     expect(resumir({ total: 100, creditoTroca: 120, desconto: 0, acrescimo: 0, pagamentos: [] })).toMatchObject({ troca: 100, sobra: 20, restante: 0, troco: 0 })
+    // configuração desligada: a sobra soma ao troco e não é crédito
+    expect(resumir({ total: 100, creditoTroca: 120, desconto: 0, acrescimo: 0, pagamentos: [], sobraViraCredito: false })).toMatchObject({ troca: 100, sobra: 0, restante: 0, troco: 20 })
+    expect(resumir({ total: 100, creditoTroca: 120, desconto: 0, acrescimo: 0, pagamentos: [p(0.5, true)], sobraViraCredito: false }).troco).toBe(20.5)
   })
 
   it('recusas iguais às do banco', () => {
