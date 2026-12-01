@@ -105,8 +105,8 @@ beforeEach(() => {
   rpc.caixasDoDia.mockImplementation(async ({ p_data }: { p_data: string }) =>
     p_data === '2026-11-02'
       ? [
-          { id: 'c1', terminal: 1, operador: 'Ana', aberto_em: '2026-11-02T11:00:00Z', fechado_em: '2026-11-02T21:00:00Z', vendido: 400.1, situacao: 'fechado', tem_divergencia: false },
-          { id: 'c2', terminal: 2, operador: 'Arthur', aberto_em: '2026-11-02T12:00:00Z', fechado_em: null, vendido: 99.9, situacao: 'aberto', tem_divergencia: true },
+          { id: 'c1', terminal: 1, operador: 'Ana', operador_id: 'op-ana', aberto_em: '2026-11-02T11:00:00Z', fechado_em: '2026-11-02T21:00:00Z', vendido: 400.1, situacao: 'fechado', tem_divergencia: false },
+          { id: 'c2', terminal: 2, operador: 'Arthur', operador_id: 'op-arthur', aberto_em: '2026-11-02T12:00:00Z', fechado_em: null, vendido: 99.9, situacao: 'aberto', tem_divergencia: true },
         ]
       : [],
   )
@@ -208,11 +208,14 @@ describe('RL-02 · relatórios da especificação', () => {
     ])
   })
 
-  test('RL-02 · Preços alterados: o filtro Operador vale pelo usuário (a consulta não filtra)', async () => {
-    const m = await modelo('precos-alterados', { ...FILTROS, operadorId: 'op-arthur', operadorNome: 'Arthur' })
+  test('RL-02 · Preços alterados e caixa geral: o operador vai para o banco pelo id', async () => {
+    const f = { ...FILTROS, operadorId: 'op-arthur', operadorNome: 'Arthur' }
+    const m = await modelo('precos-alterados', f)
+    expect(rpc.relatorio).toHaveBeenLastCalledWith('precos_alterados', f, 'loja-pnz')
     const ls = m.secoes[0].linhas.filter((l) => l.tipo === 'dados') as LinhaTabela[]
-    expect(ls.map((l) => l.celulas[1].texto)).toEqual(['Isqueiro Clipper'])
-    expect(ls[0].celulas[4].texto).toBe('-10,0%')
+    expect(ls.map((l) => l.celulas[4].texto)).toEqual(['16,7%', '-10,0%'])
+    await modelo('caixa-geral', f)
+    expect(rpc.caixaGeral).toHaveBeenLastCalledWith({ p_loja_id: 'loja-pnz', p_de: '2026-11-01', p_ate: '2026-11-24', p_operador_id: 'op-arthur' })
   })
 
   test('RL-02 · Fechamento (teste cruzado): vendido = soma dos caixas e recebido por forma = soma dos resumos', async () => {
@@ -226,8 +229,8 @@ describe('RL-02 · relatórios da especificação', () => {
     expect(caixas.linhas.find((l) => l.tipo === 'resumo')).toMatchObject({ valores: [{ texto: '0' }, { texto: '4' }] })
   })
 
-  test('RL-02 · Fechamento: filtro Operador fica só com os caixas dele e a divergência some quando não há', async () => {
-    const m = await modelo('fechamento', { ...FILTROS, operadorId: 'op-ana', operadorNome: 'Ana' })
+  test('RL-02 · Fechamento: filtro Operador pelo id fica só com os caixas dele e a divergência some quando não há', async () => {
+    const m = await modelo('fechamento', { ...FILTROS, operadorId: 'op-ana', operadorNome: 'outro nome' })
     expect(rpc.resumoCaixa).not.toHaveBeenCalledWith({ p_caixa_id: 'c2' })
     expect(m.secoes.map((s) => s.id)).toEqual(['caixas', 'formas', 'totalizadores'])
   })
