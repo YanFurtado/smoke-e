@@ -28,8 +28,8 @@ Use `caminhoLoja` (`./caminhos.ts`) em vez de montar a string. Parâmetro da sig
 | E01 Confirmação de idade | `idade` | `/loja/idade` (rota própria só para link direto, teste e captura) |
 | E02 Escolha da loja | `''` | `/loja` · `/loja?trocar=1` mostra a escolha mesmo com loja salva |
 | E03 Início | `':sigla'` | `/loja/pnz` (prateleiras ligam para `categoria/mais-vendidos` e `categoria/ofertas`) |
-| E04 Categoria | `':sigla/categoria/:categoria'` | `/loja/pnz/categoria/sedas` · `/loja/pnz/categoria/ofertas` |
-| Resultado da busca (E04/E06) | `':sigla/busca'` | `/loja/pnz/busca?q=seda` (o campo do topo manda para cá) |
+| E04 Categoria | `':sigla/categoria/:categoria'` | `/loja/pnz/categoria/sedas` · especiais `ofertas` (3 por 2) e `mais-vendidos` (destaque); filtros na URL (`?marca=OCB&preco=10-30&disponivel=1&promo=1&ordem=menor-preco`) |
+| Resultado da busca (E04, código `E04-busca`) | `':sigla/busca'` | `/loja/pnz/busca?q=seda` (o campo do topo manda para cá) |
 | E13 Páginas | `':sigla/ajuda/:pagina'` | `/loja/pnz/ajuda/trocas` (entrega, trocas, pagamento, promocoes, privacidade, termos, sobre) |
 | E14 Guias | `':sigla/guias'` | `/loja/pnz/guias` |
 | E15 Link do colaborador | `':sigla/v/:colaborador'` | `/loja/pnz/v/carla` (o link antigo `#pnz-vendedor-carla` vem para cá) |

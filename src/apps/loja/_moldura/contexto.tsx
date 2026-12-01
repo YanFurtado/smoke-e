@@ -73,6 +73,8 @@ export interface ContextoLoja {
 
   /** Categorias visíveis no site da loja atual, na ordem do banco. */
   categorias: CategoriaVitrine[]
+  /** true enquanto as categorias da loja da URL não chegaram (E04 espera para achar a categoria pelo slug). */
+  categoriasCarregando: boolean
 
   /** Atribuição do link do colaborador (E15) que vale na loja da URL: { id, nome, sigla, em }. */
   colaborador: Atribuicao | null
@@ -202,14 +204,14 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
     let vivo = true
     vitrineCategorias(sigla)
       .then((c) => vivo && setCategoriasPorLoja((atual) => ({ ...atual, [sigla]: c })))
-      .catch(() => {
-        /* sem categorias: a barra fica só com "Todas categorias" e "Ofertas" */
-      })
+      // sem categorias: a barra fica só com "Todas categorias" e "Ofertas"
+      .catch(() => vivo && setCategoriasPorLoja((atual) => ({ ...atual, [sigla]: [] })))
     return () => {
       vivo = false
     }
   }, [idadeConfirmada, sigla, categoriasPorLoja])
   const categorias = useMemo(() => (sigla ? categoriasPorLoja[sigla] ?? [] : []), [sigla, categoriasPorLoja])
+  const categoriasCarregando = idadeConfirmada && !!sigla && categoriasPorLoja[sigla] === undefined
 
   // carrinho, um por loja
   const [carrinhos, setCarrinhos] = useState<Partial<Record<Sigla, ItemCarrinho[]>>>({})
@@ -306,6 +308,7 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
       siglaSalva,
       escolherLoja,
       categorias,
+      categoriasCarregando,
       colaborador,
       esquecerColaborador,
       carrinho,
@@ -333,6 +336,7 @@ export function ProvedorLoja({ children }: { children: ReactNode }) {
       siglaSalva,
       escolherLoja,
       categorias,
+      categoriasCarregando,
       colaborador,
       esquecerColaborador,
       carrinho,
