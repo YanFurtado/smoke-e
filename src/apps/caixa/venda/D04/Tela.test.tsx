@@ -423,7 +423,7 @@ describe('D04 · Venda em andamento', () => {
     expect(within(screen.getByRole('dialog', { name: 'Identificar cliente' })).getByRole('searchbox', { name: 'Buscar cliente' })).toHaveValue('Joana Prado')
   })
 
-  it('VE-07 · F11 abre o menu (D11): Trocar de venda apagada com uma venda só; Sangria sem tela mostra aviso; Identifica cliente abre o F1', async () => {
+  it('VE-07 · F11 abre o menu (D11): Trocar de venda apagada com uma venda só; Troca sem tela mostra aviso; Identifica cliente abre o F1', async () => {
     vendaCom([['p-6264', 1]])
     montar()
     await esperar()
@@ -431,10 +431,10 @@ describe('D04 · Venda em andamento', () => {
     const menu = screen.getByRole('menu', { name: 'Menu principal' })
     expect(within(menu).getByRole('menuitem', { name: /Trocar de venda/ })).toHaveAttribute('aria-disabled', 'true')
     expect(within(menu).getByRole('menuitem', { name: /Sangria/ })).not.toHaveAttribute('aria-disabled')
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /Sangria/ }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Troca' }))
     await esperar()
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    expect(screen.getByText('Sangria ainda não disponível neste caixa')).toBeInTheDocument()
+    expect(screen.getByText('Troca ainda não disponível neste caixa')).toBeInTheDocument()
     await tecla('Escape')
 
     fireEvent.click(screen.getByRole('button', { name: 'Menu principal' })) // o ☰ ao lado da busca

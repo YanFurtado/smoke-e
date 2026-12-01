@@ -15,7 +15,7 @@ import { BarraVendas, textoItens } from './BarraVendas'
 import { BuscaProduto, type ProdutoBusca } from '@/apps/caixa/venda/D03'
 import { MenuPrincipal } from '@/apps/caixa/venda/D11'
 import { CancelarD06, type ItemParaCancelar } from './encaixes'
-import { avisoSemTela, JanelasDeCliente, useDesativadasPeloCaixa, type AcaoMenu } from './janelas'
+import { avisoSemTela, ehMovimento, JanelasDeCliente, JanelasDeMovimento, useDesativadasPeloCaixa, type AcaoMenu, type AcaoMovimento } from './janelas'
 import { interpretarEntrada, produtoExato } from './entrada'
 import { UltimoItem, type DadosUltimoItem } from './UltimoItem'
 import { useVendasDoTerminal } from './vendas'
@@ -52,6 +52,7 @@ export default function VendaEmAndamento() {
   const [cancelando, setCancelando] = useState<ItemParaCancelar | null>(null)
   const [menuAberto, setMenuAberto] = useState(false)
   const [clienteAberto, setClienteAberto] = useState(false)
+  const [movimento, setMovimento] = useState<AcaoMovimento | null>(null)
   const desativadasPeloCaixa = useDesativadasPeloCaixa()
   const [ocupado, setOcupado] = useState(0)
   // P14 (D04b, Onda 2): a faixa "<produto> ficou com N na frente · mínimo M" acima do total usa este texto.
@@ -61,7 +62,7 @@ export default function VendaEmAndamento() {
   const campo = useRef<HTMLInputElement>(null)
   const fila = useRef<Promise<unknown>>(Promise.resolve())
 
-  const janelaAberta = busca !== null || cancelando !== null || menuAberto || clienteAberto
+  const janelaAberta = busca !== null || cancelando !== null || menuAberto || clienteAberto || movimento !== null
   const caixaLivre = modo === 'nfce' ? caminhoDaTela('N01') : caminhoDaTela('D02')
 
   const itensAtivos = useMemo(() => (detalhe?.itens ?? []).filter((i) => !i.cancelado), [detalhe])
@@ -303,6 +304,7 @@ export default function VendaEmAndamento() {
     else if (acao === 'nova_venda') novaVenda()
     else if (acao === 'trocar_venda') trocarVenda()
     else if (acao === 'cancelar_cupom') void cancelarCupom()
+    else if (ehMovimento(acao)) setMovimento(acao)
     else mostrarErro(avisoSemTela(acao), 'aviso')
   }
 
@@ -458,6 +460,7 @@ export default function VendaEmAndamento() {
 
       <MenuPrincipal aberta={menuAberto} aoFechar={() => setMenuAberto(false)} aoEscolher={escolherNoMenu} desativadas={desativadasNoMenu} />
 
+      <JanelasDeMovimento acao={movimento} aoFechar={() => setMovimento(null)} />
       <JanelasDeCliente
         aberta={clienteAberto}
         aoFechar={() => setClienteAberto(false)}

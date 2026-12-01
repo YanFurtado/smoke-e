@@ -56,6 +56,17 @@ async function ligarServidor(page: Page, srv: ServidorFalso) {
   await rpc('lancar_item', (c) => [srv.lancar(String(c.p_venda_id), String(c.p_produto_id), Number(c.p_quantidade ?? 1))])
   await rpc('cancelar_item', (c) => srv.cancelarItem(String(c.p_item_id)))
   await rpc('cancelar_venda_aberta', (c) => srv.cancelarCupom(String(c.p_venda_id)))
+  // D20 (Sangria e Suprimento pelo F11): caixa aberto do terminal e o dinheiro na gaveta
+  await rpc('terminal_info', (c) => ({
+    terminal: { id: String(c.p_terminal_id), numero: 1, nome: 'Terminal 01', serie_nfce: 1, ativo: true },
+    loja: { id: 'loja-pnz', codigo: 'PNZ', nome: 'Smoke House PNZ', nome_fantasia: 'Smoke House', uf: 'PE' },
+    usuario_fixo: { id: 'u-arthur', nome: 'Arthur', ativo: true },
+    caixa: { id: 'cx-1', aberto_em: '2026-12-01T07:58:00-03:00', usuario_id: 'u-arthur', usuario_nome: 'Arthur', fundo_troco: 200 },
+    fundo_troco_sugerido: 200,
+    aviso_meia_noite: false,
+    agora: SERVIDOR,
+  }))
+  await rpc('resumo_caixa', () => ({ dinheiro_gaveta: 300 }))
   await rpc('buscar_clientes', (c) => buscaFalsa(String(c.p_texto ?? '')))
   await rpc('ficha_cliente', (c) => fichaDe(String(c.p_cliente_id)))
   await rpc('definir_cliente_venda', (c) => {
@@ -292,7 +303,7 @@ test.describe('D04 · Venda em andamento', () => {
     await expect(page.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeVisible()
   })
 
-  test('VE-07 · F1 identifica o cliente (D13) só pelo teclado; F11 abre o menu e Sangria sem tela avisa', async ({ page }, testInfo) => {
+  test('VE-07 · F1 identifica o cliente (D13) só pelo teclado; F11 abre o menu: Sangria abre o D20, Troca sem tela avisa', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
     const srv = criarServidorFalso()
     vendaCom(srv, [['p-6264', 1]])
@@ -317,9 +328,18 @@ test.describe('D04 · Venda em andamento', () => {
     await expect(menu.getByRole('menuitem', { name: /Trocar de venda/ })).toHaveAttribute('aria-disabled', 'true')
     await menu.getByRole('menuitem', { name: /Sangria/ }).focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByText('Sangria ainda não disponível neste caixa')).toBeVisible()
+    const sangria = page.getByRole('dialog', { name: 'Sangria' })
+    await expect(sangria).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByText('Sangria ainda não disponível neste caixa')).toHaveCount(0)
+    await expect(sangria).toHaveCount(0)
+
+    await page.keyboard.press('F11')
+    await page.getByRole('menu', { name: 'Menu principal' }).getByRole('menuitem', { name: 'Troca', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Troca ainda não disponível neste caixa')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('Troca ainda não disponível neste caixa')).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'Buscar produto' }).first()).toBeFocused()
   })
 
   test('VE-07 · toque: ☰ abre o menu no Caixa livre e na venda', async ({ page }, testInfo) => {

@@ -14,7 +14,7 @@ import {
   useTeclasDaTela,
 } from '@/apps/caixa/_moldura'
 import { MenuPrincipal } from '@/apps/caixa/venda/D11'
-import { avisoSemTela, JanelasDeCliente, useDesativadasPeloCaixa, type AcaoMenu } from '../D04/janelas'
+import { avisoSemTela, ehMovimento, JanelasDeCliente, JanelasDeMovimento, useDesativadasPeloCaixa, type AcaoMenu, type AcaoMovimento } from '../D04/janelas'
 import { BotaoPequeno } from './BotaoPequeno'
 import DicasProvisoria from './DicasProvisoria'
 
@@ -32,10 +32,11 @@ export default function CaixaLivre() {
   const [dicasAberta, setDicasAberta] = useState(false)
   const [menuAberto, setMenuAberto] = useState(false)
   const [clienteAberto, setClienteAberto] = useState(false)
+  const [movimento, setMovimento] = useState<AcaoMovimento | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const desativadasPeloCaixa = useDesativadasPeloCaixa()
   const busca = useRef<HTMLInputElement>(null)
-  const janelaAberta = dicasAberta || menuAberto || clienteAberto
+  const janelaAberta = dicasAberta || menuAberto || clienteAberto || movimento !== null
 
   // Ao fechar uma janela, o foco volta para a busca (não para o botão que abriu): o próximo produto
   // bipado cai no lugar certo. Roda depois de a janela devolver o foco ao que estava antes.
@@ -62,6 +63,7 @@ export default function CaixaLivre() {
   const escolherNoMenu = (acao: AcaoMenu) => {
     setMenuAberto(false)
     if (acao === 'identificar_cliente') abrirCliente()
+    else if (ehMovimento(acao)) setMovimento(acao)
     else setAviso(avisoSemTela(acao))
   }
 
@@ -132,6 +134,7 @@ export default function CaixaLivre() {
         aoEscolher={escolherNoMenu}
         desativadas={[...desativadasPeloCaixa, ...SEM_VENDA]}
       />
+      <JanelasDeMovimento acao={movimento} aoFechar={() => setMovimento(null)} />
       <JanelasDeCliente aberta={clienteAberto} aoFechar={() => setClienteAberto(false)} definir={definirCliente} />
 
       {dicasAberta && (

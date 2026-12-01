@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useSituacaoNoPortao } from '@/apps/caixa/_moldura'
 import { CadastroRapido } from '@/apps/caixa/clientes/D14'
+import { JanelaSangria, JanelaSuprimento } from '@/apps/caixa/movimentos/D20'
 import { IdentificarCliente } from '@/apps/caixa/clientes/D13'
 import { GRUPOS_MENU, type AcaoMenu } from '@/apps/caixa/venda/D11'
 
@@ -21,7 +22,21 @@ export function useDesativadasPeloCaixa(): AcaoMenu[] {
 
 const ROTULOS = Object.fromEntries(GRUPOS_MENU.flat().map((i) => [i.acao, i.rotulo])) as Record<AcaoMenu, string>
 
-/** Aviso para as ações do menu cuja tela ainda não chegou (Sangria D20, Troca D18, Devolução D19, Crédito D21, D12…). */
+/** Itens do menu que abrem uma janela de movimento do caixa (D20). */
+export type AcaoMovimento = 'sangria' | 'suprimento'
+export const ehMovimento = (acao: AcaoMenu): acao is AcaoMovimento => acao === 'sangria' || acao === 'suprimento'
+
+/** Sangria e Suprimento (D20, pdv-caixa): a janela acha o caixa aberto do terminal e o dinheiro na gaveta. */
+export function JanelasDeMovimento({ acao, aoFechar }: { acao: AcaoMovimento | null; aoFechar: () => void }) {
+  return (
+    <>
+      <JanelaSangria aberta={acao === 'sangria'} aoFechar={aoFechar} />
+      <JanelaSuprimento aberta={acao === 'suprimento'} aoFechar={aoFechar} />
+    </>
+  )
+}
+
+/** Aviso para as ações do menu cuja tela ainda não chegou (Troca D18, Devolução D19, Crédito D21, D12…). */
 export function avisoSemTela(acao: AcaoMenu): string {
   return `${ROTULOS[acao] ?? 'Esta função'} ainda não disponível neste caixa`
 }

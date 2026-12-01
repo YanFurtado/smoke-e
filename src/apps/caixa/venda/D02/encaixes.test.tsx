@@ -63,9 +63,9 @@ describe('D02 · Caixa livre: menu e cliente', () => {
     for (const nome of [/Observação no cupom/, /Nova venda/, /Trocar de venda/, /Alterar valor do item/, /Cancelar cupom/]) {
       expect(within(menu).getByRole('menuitem', { name: nome })).toHaveAttribute('aria-disabled', 'true')
     }
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /Suprimento/ }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /Devolução/ }))
     await esperar()
-    expect(screen.getByText('Suprimento ainda não disponível neste caixa')).toBeInTheDocument()
+    expect(screen.getByText('Devolução ainda não disponível neste caixa')).toBeInTheDocument()
     fireEvent.keyDown(document.body, { key: 'Escape' })
     await esperar()
     expect(screen.queryByText(/ainda não disponível/)).not.toBeInTheDocument()
