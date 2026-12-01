@@ -109,6 +109,7 @@ test.describe('E10 · Checkout · entrega', () => {
     await abrir(page)
     await entregaEmCasa(page)
     await page.getByRole('textbox', { name: 'Número', exact: true }).focus()
+    await page.evaluate(() => window.scrollTo(0, 0)) // o cabeçalho fixo não aparece no meio da página inteira
     await capturarTela(page, 'E10', testInfo)
   })
 })

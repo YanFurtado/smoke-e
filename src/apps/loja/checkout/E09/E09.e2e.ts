@@ -103,6 +103,7 @@ test.describe('E09 · Checkout · dados', () => {
     await preencher(page, 'Mariana Albuquerque', '87988412207', '27111994')
     if (testInfo.project.name !== 'celular') await expect(page.getByRole('complementary').getByText('Promoção 3 por 2')).toBeVisible()
     await page.getByLabel('Data de nascimento').focus()
+    await page.evaluate(() => window.scrollTo(0, 0)) // o cabeçalho fixo não aparece no meio da página inteira
     await capturarTela(page, 'E09', testInfo)
   })
 })
