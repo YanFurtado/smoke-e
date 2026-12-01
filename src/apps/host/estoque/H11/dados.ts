@@ -58,5 +58,7 @@ export async function rastrear(lojaId: string, produtoId: string, de: string, at
     origem_tabela: l.origem_tabela || null,
     origem_id: l.origem_id || null,
     usuario: l.usuario || null,
+    // coluna sequencial do banco (pedida ao pdv-banco); enquanto não vier, undefined e a conferência usa o horário
+    seq: (l as { seq?: number | string | null }).seq != null ? Number((l as { seq?: number | string }).seq) : null,
   }))
 }
