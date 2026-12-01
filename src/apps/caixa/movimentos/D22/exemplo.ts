@@ -47,6 +47,12 @@ export function resumoExemplo(mudar: Partial<ResumoCaixa> = {}): ResumoCaixa {
     movimentos: [],
     vendas_abertas: 0,
     davs_sem_nota: 0,
+    // Um DAV de R$ 45,00 cancelado no caixa; PRAZO: vendido 324,00, abatido 43,65 por devolução, líquido 280,35.
+    davs_cancelados: 1,
+    davs_cancelados_valor: 45,
+    nfce_canceladas: 0,
+    prazo_bruto: 324,
+    prazo_abatido: 43.65,
     agora: AGORA,
     ...mudar,
   }
