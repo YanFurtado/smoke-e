@@ -15,6 +15,7 @@ import type { ProdutoBuscado } from './banco'
 import { BarraVendas, textoItens } from './BarraVendas'
 import { BuscaProduto, type ProdutoBusca } from '@/apps/caixa/venda/D03'
 import { MenuPrincipal } from '@/apps/caixa/venda/D11'
+import { FaixaEstoqueBaixo } from '@/apps/caixa/venda/D04b'
 import { ProdutoSemEstoque, type ProdutoParaAviso } from '@/apps/caixa/venda/D05'
 import { FormasPagamento, imprimirCupom } from '@/apps/caixa/venda/D07'
 import { CancelarD06, type ItemParaCancelar } from './encaixes'
@@ -63,8 +64,8 @@ export default function VendaEmAndamento() {
   const [movimento, setMovimento] = useState<AcaoMovimento | null>(null)
   const desativadasPeloCaixa = useDesativadasPeloCaixa()
   const [ocupado, setOcupado] = useState(0)
-  // P14 (D04b, Onda 2): a faixa "<produto> ficou com N na frente · mínimo M" acima do total usa este texto.
-  const [, setAlertaEstoque] = useState<string | null>(null)
+  // P14 (D04b): a faixa "<produto> ficou com N na frente · mínimo M" acima do total; some na próxima leitura.
+  const [alertaEstoque, setAlertaEstoque] = useState<string | null>(null)
   // foto e marca dos produtos do cupom (venda_detalhe não traz): da busca que lançou, ou relida pelo cadastro
   const [produtos, setProdutos] = useState<Record<string, Pick<ProdutoBusca, 'foto_path' | 'marca'> | null>>({})
   const campo = useRef<HTMLInputElement>(null)
@@ -105,6 +106,7 @@ export default function VendaEmAndamento() {
 
   const lancarProduto = useCallback(
     async (produto: Pick<ProdutoBuscado, 'id' | 'foto_path' | 'marca'>, quantidade: number) => {
+      setAlertaEstoque(null) // a leitura nova apaga a faixa da anterior; só volta se este também ficar no mínimo
       const vendaId = await garantirVenda()
       setProdutos((m) => ({ ...m, [produto.id]: { foto_path: produto.foto_path, marca: produto.marca } }))
       const r = await banco.lancar(vendaId, produto.id, quantidade)
@@ -179,6 +181,7 @@ export default function VendaEmAndamento() {
       enfileirar(async () => {
         const e = interpretarEntrada(bruto)
         if (e.tipo === 'vazia' || e.tipo === 'so_quantidade') return
+        setAlertaEstoque(null)
         if (e.tipo === 'erro') {
           setTexto(bruto)
           mostrarErro(e.mensagem, 'aviso')
@@ -268,6 +271,14 @@ export default function VendaEmAndamento() {
     if (s?.retorno === 'busca') setBusca({ termo: s.produto.codigo_formatado, selecionar: true })
     else focarComTextoSelecionado(campo.current)
   }
+
+  // A faixa é da venda em que o produto foi lido: trocar de venda (F7, F8, barra) a apaga.
+  const vendaDaLeitura = useRef<string | null>(null)
+  useEffect(() => {
+    const id = atual?.id ?? null
+    if (vendaDaLeitura.current && id && id !== vendaDaLeitura.current) setAlertaEstoque(null)
+    if (id) vendaDaLeitura.current = id
+  }, [atual?.id])
 
   const novaVenda = () => {
     if (!vendas) return
@@ -431,7 +442,10 @@ export default function VendaEmAndamento() {
 
       <div className="order-3 flex min-h-0 flex-col gap-4 tablet:col-start-2 tablet:row-start-2">
         <UltimoItem item={ultimoItem} className="shrink-0" />
-        <BlocoTotal total={total} itens={qtdItens} className="mt-auto hidden tablet:flex" />
+        <div className="mt-auto flex flex-col gap-4">
+          <FaixaEstoqueBaixo alerta={alertaEstoque} />
+          <BlocoTotal total={total} itens={qtdItens} className="hidden tablet:flex" />
+        </div>
         <div className="hidden shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-3 tablet:grid computador:grid-cols-[minmax(0,1fr)_196px]">
           <Botao variante="principal" tamanho="venda" tecla="F3" sub="Finalizar a venda" onClick={abrirPagamento} disabled={!atual || atual.qtd_itens === 0}>
             Formas de pagamento
@@ -514,6 +528,7 @@ export default function VendaEmAndamento() {
           aoIdentificarCliente={() => setClienteAberto(true)}
           aoFinalizar={(r) => {
             setPagamentoAberto(false)
+            setAlertaEstoque(null)
             const doc = r.tipo === 'nfce' ? `NFC-e ${r.serie}/${r.numero}` : `DAV ${r.numero}`
             const troco = Number(r.troco) > 0 ? ` · troco ${reais(Number(r.troco))}` : ''
             const msg = r.tipo === 'nfce' ? `${doc} finalizada${troco} · aguardando autorização` : `${doc} finalizado${troco}`
