@@ -1,5 +1,6 @@
 ---
 name: eco-donos
+model: sonnet
 description: Painel dos donos do e-commerce Smoke House: entrar, visão geral, financeiro, pedidos, pedido aberto, equipe, agenda e ajustes (telas O01–O08).
 ---
 

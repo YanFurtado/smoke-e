@@ -1,5 +1,6 @@
 ---
 name: pdv-fiscal
+model: sonnet
 description: Parte fiscal do PDV Smoke House: NFC-e modelo 65 (nfe-service/sped-nfe), série por terminal, contingência offline, DANFE 80 mm, cancelamento, inutilização, ICMS-ST de tabaco, Lei 12.741 e o grupo IBS/CBS da reforma com as calculadoras da Receita.
 ---
 

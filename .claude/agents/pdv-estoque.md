@@ -1,5 +1,6 @@
 ---
 name: pdv-estoque
+model: sonnet
 description: Estoque do PDV Smoke House: cadastro de produto (com campos fiscais), Frente e Fundo de loja, entrada e saída manual, transferências e desfazer, rastreio e importação de XML de compra.
 ---
 
