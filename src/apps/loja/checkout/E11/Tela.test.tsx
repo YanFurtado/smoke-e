@@ -64,7 +64,7 @@ const escolher = (nome: RegExp) => fireEvent.click(screen.getByRole('radio', { n
 const confirmarMaior = () => fireEvent.click(screen.getByRole('checkbox', { name: /Confirmo que tenho 18 anos/ }))
 const confirmar = () => fireEvent.click(screen.getByRole('button', { name: /Confirmar pedido/ }))
 
-const CRIADO = { pedido_id: 'p1', codigo: 'PNZ-1043', total: 98, mensagem_whatsapp: '*Pedido PNZ-1043* · Smoke House PNZ', whatsapp_loja: '5587988257595' }
+const CRIADO = { pedido_id: 'p1', codigo: 'PNZ-1043', total: 98, mensagem_whatsapp: '*Pedido PNZ-1043* · Smoke House PNZ', whatsapp_loja: '5587988257595', criado_em: '2026-11-24T18:00:00-03:00', subtotal: 98, desconto_promocao: 0, desconto_pix: 0, taxa_entrega: 0, itens: [] }
 
 beforeEach(() => {
   localStorage.clear()

@@ -153,7 +153,7 @@ export interface VendaDetalhe {
   origem: 'caixa' | 'site'
   numero: number | null
   serie: number
-  situacao: 'aberta' | 'finalizada' | 'cancelada' | 'importada'
+  situacao: 'aberta' | 'finalizada' | 'aguardando_autorizacao' | 'cancelada' | 'importada'
   cliente_id: Uuid | null
   cpf_na_nota: string | null
   observacao: string | null
