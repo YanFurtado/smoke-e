@@ -119,8 +119,8 @@ describe('D02 · Caixa livre', () => {
     const botaoDicas = screen.getAllByRole('button', { name: 'Dicas' })[0]
     botaoDicas.focus() // como chegaria pelo Tab
     fireEvent.click(botaoDicas)
-    await andar(0)
-    const dicas = screen.getByRole('dialog', { name: 'Dicas' })
+    // a janela do D24 chega por import sob demanda (lazy): espera ela aparecer
+    const dicas = await vi.waitFor(() => screen.getByRole('dialog', { name: 'Dicas' }))
     expect(dicas).toHaveTextContent('Identificar cliente')
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
