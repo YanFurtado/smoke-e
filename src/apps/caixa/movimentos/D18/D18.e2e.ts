@@ -91,6 +91,7 @@ test.describe('D18 · Troca', () => {
         { venda_item_id: 'i1', quantidade: 1 },
         { venda_item_id: 'i2', quantidade: 1 },
       ],
+      p_uuid_local: expect.any(String), // o banco repete a mesma troca sem creditar de novo
     })
     if (testInfo.project.name === 'celular') expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })

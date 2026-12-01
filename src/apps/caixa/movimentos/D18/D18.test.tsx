@@ -6,7 +6,7 @@ import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/ses
 import MolduraCaixa from '@/apps/caixa/_moldura/moldura'
 import { AGORA, detalheExemplo, LISTA } from '../D16/exemplo'
 import DavsEmitidos from '../D16/Tela'
-import { argsDaTroca, IDEMPOTENCIA_NO_BANCO, type ItemTrocavel, type RegrasTroca } from './banco'
+import { argsDaTroca, type ItemTrocavel, type RegrasTroca } from './banco'
 import { JanelaDesfazerTroca } from './JanelaDesfazerTroca'
 import { JanelaTroca, type PropsJanelaTroca } from './JanelaTroca'
 import { creditoDaTroca, descontoDaVenda, numeroDoTicket, temParcelaEmAberto, ticketDoBanco, ticketNaTela, trocaGravada } from './regras'
@@ -609,11 +609,9 @@ describe('D18 · regras · troca gravada e argumentos da RPC', () => {
     expect(trocaGravada(antes, [{ id: 'a', valorCredito: 30.4 }, { id: 'b', valorCredito: 30.4 }], 30.4)).toEqual({ id: 'b', valorCredito: 30.4 })
   })
 
-  it('CX-05 · p_uuid_local só vai quando a flag do banco está ligada (hoje desligada)', () => {
+  it('CX-05 · p_uuid_local vai ao banco em toda tentativa da troca (repetir devolve a troca já feita)', () => {
     const pedido = { origemId: 'o', destinoId: 'd', itens: [{ itemId: 'i', quantidade: 1 }], uuidLocal: 'u-1' }
-    expect(IDEMPOTENCIA_NO_BANCO).toBe(false)
-    expect(argsDaTroca(pedido)).not.toHaveProperty('p_uuid_local')
-    expect(argsDaTroca(pedido, true)).toHaveProperty('p_uuid_local', 'u-1')
-    expect(argsDaTroca({ ...pedido, uuidLocal: undefined }, true)).not.toHaveProperty('p_uuid_local')
+    expect(argsDaTroca(pedido)).toHaveProperty('p_uuid_local', 'u-1')
+    expect(argsDaTroca({ ...pedido, uuidLocal: undefined })).not.toHaveProperty('p_uuid_local')
   })
 })
