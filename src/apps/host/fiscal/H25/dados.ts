@@ -4,6 +4,24 @@ import { agora, configFiscal, ErroRpc, paraErroRpc, salvarConfigFiscal } from '@
 import { supabase } from '@/lib/supabase/cliente'
 import { lerConfig, type ConfigFiscal } from './regras'
 
+export interface VersaoTabelas {
+  versao: string
+  dataVersao: string | null
+  sincronizadoEm: string
+}
+
+/** Versão das tabelas RTC em uso (tabelas_rtc_versoes, 0810). null = ainda não sincronizada. */
+export async function versaoTabelas(): Promise<VersaoTabelas | null> {
+  const { data, error } = await supabase
+    .from('tabelas_rtc_versoes')
+    .select('versao, data_versao_db, sincronizado_em')
+    .order('sincronizado_em', { ascending: false })
+    .limit(1)
+  if (error) throw paraErroRpc(error)
+  const v = data?.[0]
+  return v ? { versao: v.versao, dataVersao: v.data_versao_db, sincronizadoEm: v.sincronizado_em } : null
+}
+
 export async function carregarConfig(lojaId: string): Promise<ConfigFiscal> {
   return lerConfig(lojaId, await configFiscal({ p_loja_id: lojaId }))
 }

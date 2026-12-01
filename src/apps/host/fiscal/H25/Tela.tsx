@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSessao } from '@/lib/sessao'
 import { Abas, Aviso, Botao, Campo, CampoSelecao, Janela, Opcao, Situacao, cx, useTamanho, useTeclas } from '@/ui'
 import * as dados from './dados'
-import { versaoTabelas, type VersaoTabelas } from './stub-rpc'
+import type { VersaoTabelas } from './dados'
 import {
   REGRAS_P5,
   diasRestantes,
@@ -70,7 +70,7 @@ export default function Tela() {
       return
     }
     dados.hojeNoServidor().then(setHoje).catch(() => setHoje(null))
-    versaoTabelas().then(setVersao).catch(() => setVersao(null))
+    dados.versaoTabelas().then(setVersao).catch(() => setVersao(null))
     dados.contingenciaMaisAntiga(lojaId).then(setContingencia).catch(() => undefined)
     dados.ultimaInutilizacao(lojaId).then(setUltimaInut).catch(() => undefined)
   }, [lojaId])
