@@ -22,11 +22,13 @@ import {
   lerRegras,
   lerVenda,
   trocar,
+  trocasAbertasDaVenda,
   type ItemTrocavel,
   type RegrasTroca,
   type VendaDetalhe,
 } from './banco'
 import {
+  CODIGOS_INCERTOS,
   CODIGOS_SENHA,
   creditoDaTroca,
   dataDoServidor,
@@ -36,6 +38,8 @@ import {
   temParcelaEmAberto,
   ticketDoBanco,
   ticketNaTela,
+  trocaGravada,
+  type TrocaDaVenda,
 } from './regras'
 
 export interface ResultadoTroca {
@@ -76,6 +80,11 @@ function Aberta({ vendaId, vendaDestinoId = null, aoFechar, aoConcluir, aoTrocar
   const campoTicket = useRef<HTMLInputElement>(null)
   const campoSenha = useRef<HTMLInputElement>(null)
   const destinoGarantido = useRef<string | null>(vendaDestinoId)
+  // Trava síncrona contra duplo envio (Enter duas vezes, clique + Enter): o estado `enviando` só vale no próximo render.
+  const emVoo = useRef(false)
+  // A mesma troca em todas as tentativas: mesmo uuid (idempotência no banco) e as trocas abertas de antes do primeiro envio.
+  const uuidLocal = useRef<string | null>(null)
+  const trocasDeAntes = useRef<TrocaDaVenda[] | null>(null)
   const lojaId = sessao.loja?.id ?? null
 
   const [regras, setRegras] = useState<RegrasTroca | null>(null)
@@ -89,6 +98,8 @@ function Aberta({ vendaId, vendaDestinoId = null, aoFechar, aoConcluir, aoTrocar
   const [buscando, setBuscando] = useState(false)
   const [passo, setPasso] = useState<1 | 2>(1)
   const [enviando, setEnviando] = useState(false)
+  // Sem resposta do servidor: a troca pode ter sido gravada. O botão só volta depois de conferir.
+  const [incerto, setIncerto] = useState<{ destinoId: string; credito: number } | null>(null)
   const [clienteDestino, setClienteDestino] = useState<{ id: string; nome: string } | null>(null)
   const [f1, setF1] = useState(false)
   const [f2, setF2] = useState<string | null>(null)
@@ -108,6 +119,8 @@ function Aberta({ vendaId, vendaDestinoId = null, aoFechar, aoConcluir, aoTrocar
       setItens(i)
       setQtds({})
       setErro(null)
+      uuidLocal.current = null
+      trocasDeAntes.current = null
     } catch (e) {
       setErro(mensagem(e))
     }
@@ -155,7 +168,7 @@ function Aberta({ vendaId, vendaDestinoId = null, aoFechar, aoConcluir, aoTrocar
   const aPrazo = venda ? temParcelaEmAberto(venda.titulos) : false
   const semCliente = !!venda && !venda.cliente && !clienteDestino && !!regras?.sobraViraCredito
   const quem = venda?.cliente?.nome ?? clienteDestino?.nome ?? null
-  const pronto = !!venda && !!regras && escolhidos.length > 0 && !aPrazo && !enviando
+  const pronto = !!venda && !!regras && escolhidos.length > 0 && !aPrazo && !enviando && !incerto
 
   async function garantirDestino(): Promise<string> {
     if (destinoGarantido.current) return destinoGarantido.current
@@ -164,26 +177,60 @@ function Aberta({ vendaId, vendaDestinoId = null, aoFechar, aoConcluir, aoTrocar
     return destinoGarantido.current
   }
 
+  function concluir(trocaId: string, destinoId: string, valor: number) {
+    aoTrocar?.({ trocaId, valor, vendaDestinoId: destinoId, vendaOrigemNumero: venda?.numero as number })
+    aoConcluir?.(`Troca registrada: crédito de ${reais(valor)} na venda aberta`)
+    aoFechar()
+    if (!vendaDestinoId) navegar(caminhoDaTela('D04'))
+  }
+
+  /** Depois de um erro sem resposta: a troca saiu? Compara as trocas abertas da venda com as de antes do envio. */
+  async function conferirGravacao(destinoId: string, valor: number) {
+    try {
+      const depois = await trocasAbertasDaVenda(destinoId)
+      const achada = trocaGravada(trocasDeAntes.current ?? [], depois, valor)
+      if (achada) {
+        setIncerto(null)
+        concluir(achada.id, destinoId, valor)
+        return
+      }
+      setIncerto(null)
+      setErro('Sem resposta do servidor. A troca não foi registrada: confirme de novo')
+    } catch {
+      setIncerto({ destinoId, credito: valor })
+      setErro('Sem conexão. Ainda não dá para saber se a troca foi registrada')
+    }
+  }
+
   async function executar() {
-    if (!pronto || !venda || !regras) return
+    if (emVoo.current || !pronto || !venda || !regras) return
+    emVoo.current = true
     setErro(null)
     setEnviando(true)
+    let destinoId: string | null = null
+    let enviada = false
     try {
       const r = await sup.conferir(motivoDaSenha(sup.acao, venda.numero as number))
-      if (!r.ok) return
-      const destinoId = await garantirDestino()
+      if (!r.ok) {
+        // A senha é pedida no passo 2: quem voltou ao passo 1 (Esc) com a senha pendente vai para lá de novo.
+        setPasso(2)
+        requestAnimationFrame(() => campoSenha.current?.focus())
+        return
+      }
+      destinoId = await garantirDestino()
+      if (trocasDeAntes.current == null) trocasDeAntes.current = await trocasAbertasDaVenda(destinoId)
+      uuidLocal.current ??= crypto.randomUUID()
       const n = numeroDoTicket(ticket)
+      enviada = true
       const trocaId = await trocar({
         origemId: venda.id,
         destinoId,
         itens: escolhidos.map((i) => ({ itemId: i.itemId, quantidade: qtds[i.itemId] })),
         ticket: n != null ? ticketDoBanco(n) : undefined,
         token: r.token,
+        uuidLocal: uuidLocal.current,
       })
-      aoTrocar?.({ trocaId, valor: credito, vendaDestinoId: destinoId, vendaOrigemNumero: venda.numero as number })
-      aoConcluir?.(`Troca registrada: crédito de ${reais(credito)} na venda aberta`)
-      aoFechar()
-      if (!vendaDestinoId) navegar(caminhoDaTela('D04'))
+      concluir(trocaId, destinoId, credito)
     } catch (e) {
       const codigo = e instanceof ErroRpc ? e.codigo : ''
       if (CODIGOS_SENHA.includes(codigo)) {
@@ -201,10 +248,15 @@ function Aberta({ vendaId, vendaDestinoId = null, aoFechar, aoConcluir, aoTrocar
         setPasso(1)
         setErro(mensagem(e))
         if (venda) void carregar(venda.id)
+      } else if (enviada && destinoId && (!(e instanceof ErroRpc) || CODIGOS_INCERTOS.includes(codigo))) {
+        // Pode ter gravado: o botão fica travado até conferir (a troca duplicada creditaria duas vezes).
+        setIncerto({ destinoId, credito })
+        await conferirGravacao(destinoId, credito)
       } else {
         setErro(mensagem(e))
       }
     } finally {
+      emVoo.current = false
       setEnviando(false)
     }
   }
@@ -233,6 +285,9 @@ function Aberta({ vendaId, vendaDestinoId = null, aoFechar, aoConcluir, aoTrocar
   }
 
   function mudarQtd(item: ItemTrocavel, nova: number) {
+    // Outra lista de itens é outra troca: novo uuid e novo retrato das trocas abertas.
+    uuidLocal.current = null
+    trocasDeAntes.current = null
     setQtds((q) => ({ ...q, [item.itemId]: Math.max(0, Math.min(item.disponivel, nova)) }))
     setErro(null)
   }
@@ -261,6 +316,19 @@ function Aberta({ vendaId, vendaDestinoId = null, aoFechar, aoConcluir, aoTrocar
         <TeclaF1 ativo={passo === 1 && !f1 && f2 == null && semCliente} aoF1={() => setF1(true)} />
         <form id={idForm} onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-5">
           {erro && <Aviso tom="erro" titulo={erro} />}
+          {incerto && (
+            <Aviso
+              tom="aviso"
+              titulo="Conferindo se a troca foi registrada"
+              acao={
+                <Botao tamanho="compacto" onClick={() => void conferirGravacao(incerto.destinoId, incerto.credito)}>
+                  Conferir de novo
+                </Botao>
+              }
+            >
+              O servidor não respondeu. O botão volta quando a venda aberta for conferida: não troque de novo antes disso.
+            </Aviso>
+          )}
           {passo === 2 ? (
             <>
               <div className="rounded-controle bg-campo px-4 py-3">

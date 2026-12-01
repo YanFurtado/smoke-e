@@ -29,6 +29,8 @@ async function preparar(page: Page, o: { semCliente?: boolean; regras?: Partial<
   await page.route('**/rest/v1/configuracoes?**', (r) => r.fulfill({ json: { ...REGRAS, ...o.regras } }))
   // depois de trocar, a janela leva à venda (D04), que lê as vendas abertas do terminal
   await simularRpc(page, 'vendas_abertas', [])
+  // retrato das trocas abertas da venda, tirado antes de enviar (confere se uma resposta perdida gravou ou não)
+  await page.route('**/rest/v1/trocas?**', (r) => r.fulfill({ json: [] }))
   const abrir = await simularRpc(page, 'abrir_venda', 'v-aberta')
   const trocar = await simularRpc(page, 'registrar_troca', 'troca-1')
   await simularRpc(page, 'autorizadores', [{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])

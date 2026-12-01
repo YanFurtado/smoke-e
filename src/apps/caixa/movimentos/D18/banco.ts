@@ -88,14 +88,37 @@ export function colocarClienteNaVenda(vendaId: string, clienteId: string): Promi
   return definirClienteVenda({ p_venda_id: vendaId, p_cliente_id: clienteId })
 }
 
-export function trocar(d: { origemId: string; destinoId: string; itens: { itemId: string; quantidade: number }[]; ticket?: string; token?: string | null }): Promise<string> {
-  return registrarTroca({
+/**
+ * Idempotência no banco: o pdv-banco vai aceitar `p_uuid_local` em registrar_troca (repetir o mesmo uuid devolve a troca
+ * já gravada, sem creditar de novo). Enquanto a RPC não tem o parâmetro, não se manda (a RPC recusaria o nome): vire para
+ * true quando a migração entrar e o `tipos.ts` ganhar `p_uuid_local`.
+ */
+export const IDEMPOTENCIA_NO_BANCO = false
+
+export interface PedidoTroca {
+  origemId: string
+  destinoId: string
+  itens: { itemId: string; quantidade: number }[]
+  ticket?: string
+  token?: string | null
+  /** Mesmo valor em todas as tentativas da mesma troca. */
+  uuidLocal?: string
+}
+
+/** Argumentos de registrar_troca; `p_uuid_local` só quando o banco já aceita. */
+export function argsDaTroca(d: PedidoTroca, comUuid = IDEMPOTENCIA_NO_BANCO) {
+  return {
     p_venda_origem_id: d.origemId,
     p_venda_destino_id: d.destinoId,
     p_itens: d.itens.map((i) => ({ venda_item_id: i.itemId, quantidade: i.quantidade })),
     ...(d.ticket ? { p_ticket: d.ticket } : {}),
     ...(d.token ? { p_token: d.token } : {}),
-  })
+    ...(comUuid && d.uuidLocal ? { p_uuid_local: d.uuidLocal } : {}),
+  }
+}
+
+export function trocar(d: PedidoTroca): Promise<string> {
+  return registrarTroca(argsDaTroca(d) as Parameters<typeof registrarTroca>[0])
 }
 
 export interface TrocaAberta {

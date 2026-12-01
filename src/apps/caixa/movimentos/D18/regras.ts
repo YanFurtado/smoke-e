@@ -53,3 +53,20 @@ export const CODIGOS_SENHA = ['senha_supervisor', 'senha_administrador']
 export function motivoDaSenha(acao: string | undefined, numeroVenda: number): string {
   return acao === 'venda.troca_fora_prazo' ? `Troca fora do prazo (DAV ${String(numeroVenda).padStart(6, '0')})` : `Troca do DAV ${String(numeroVenda).padStart(6, '0')}`
 }
+
+/**
+ * Erros em que não dá para saber se o banco gravou: sem resposta ou erro do servidor depois de enviado. Aqui a troca pode
+ * ter sido registrada (crédito na venda e estoque movido): antes de liberar o botão, relê as trocas da venda aberta.
+ */
+export const CODIGOS_INCERTOS = ['sem_conexao', 'erro_servidor']
+
+export interface TrocaDaVenda {
+  id: string
+  valorCredito: number
+}
+
+/** A troca que uma tentativa sem resposta pode ter gravado: uma troca aberta nova, do mesmo valor, que não existia antes. */
+export function trocaGravada(antes: TrocaDaVenda[], depois: TrocaDaVenda[], credito: number): TrocaDaVenda | null {
+  const ids = new Set(antes.map((t) => t.id))
+  return depois.find((t) => !ids.has(t.id) && arredondar(t.valorCredito) === arredondar(credito)) ?? null
+}
