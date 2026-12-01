@@ -32,6 +32,27 @@ describe('fiscal-cancelar (FS-08)', () => {
     expect(d.chamadas.find((c) => c.nome === 'fiscal_registrar_evento')!.args).toMatchObject({ p_evento_id: EVENTO_ID, p_retorno: { ok: true, cstat: '135' } })
   })
 
+  it('sem resposta do serviço (504): a nota continua autorizada e o código manda consultar a SEFAZ antes de tentar de novo', async () => {
+    const d = duble({ rpc: { fiscal_preparar_evento: PREP_EVENTO, fiscal_segredos_loja: SEGREDOS }, arquivos: PFX })
+    const r = await cancelar(d, { nfce_id: NFCE_ID, justificativa: 'Cliente desistiu da compra no caixa', token_autorizacao: TOKEN })
+    expect(r.status).toBe(504)
+    expect(r.corpo).toMatchObject({ codigo: 'sem_resposta' })
+    expect(d.chamadas.some((c) => c.nome === 'fiscal_registrar_evento')).toBe(false)
+  })
+
+  it('cStat 573 (duplicidade de evento): o serviço confirma que já estava cancelada; registra o evento como feito, sem XML do evento', async () => {
+    const d = duble({
+      rpc: { fiscal_preparar_evento: PREP_EVENTO, fiscal_segredos_loja: SEGREDOS },
+      arquivos: PFX,
+      servico: { '/v1/nfce/cancelar': { status: 200, corpo: { cancelada: true, ja_cancelada: true, tipo_evento: '110111', cstat: '573', motivo: 'Cancelamento de NF-e homologado', protocolo: null, xml_evento_base64: null } } },
+    })
+    const r = await cancelar(d, { nfce_id: NFCE_ID, justificativa: 'Cliente desistiu da compra no caixa', token_autorizacao: TOKEN })
+    expect(r.status).toBe(200)
+    expect(r.corpo).toMatchObject({ cancelada: true, ja_cancelada: true, cstat: '573', xml_evento_path: null })
+    expect(Object.keys(d.gravados)).toHaveLength(0)
+    expect(d.chamadas.find((c) => c.nome === 'fiscal_registrar_evento')!.args).toMatchObject({ p_retorno: { ok: true, cstat: '573' } })
+  })
+
   it('110112 manda a chave substituta', async () => {
     const d = duble({
       rpc: { fiscal_preparar_evento: PREP_EVENTO, fiscal_segredos_loja: SEGREDOS },
@@ -56,6 +77,43 @@ describe('fiscal-cancelar (FS-08)', () => {
 })
 
 describe('fiscal-consultar', () => {
+  it('autorizada com o XML assinado guardado: manda o XML ao serviço e grava o procNFe e o DANFE (xml_path e danfe_path)', async () => {
+    const d = duble({
+      rpc: { fiscal_preparar_evento: { data: { ...PREP_EVENTO.data, evento_id: null }, error: null }, fiscal_segredos_loja: SEGREDOS },
+      arquivos: { ...PFX, [`fiscal/PNZ/pendentes/${CHAVE}-assinado.xml`]: new Uint8Array([60, 78, 70, 101, 62]) },
+      servico: { '/v1/nfce/consultar': { status: 200, corpo: { situacao: 'autorizada', cstat: '100', motivo: 'Autorizado', protocolo: '1', xml_base64: btoa('<nfeProc/>'), danfe_pdf_base64: btoa('%PDF') } } },
+    })
+    const r = await consultar(d, { nfce_id: NFCE_ID })
+    expect(r.status).toBe(200)
+    expect(r.corpo).toMatchObject({ situacao: 'autorizada', xml_path: `PNZ/2026/11/${CHAVE}-nfce.xml`, danfe_path: `PNZ/2026/11/${CHAVE}-danfe.pdf` })
+    expect((d.chamadas.find((c) => c.nome === '/v1/nfce/consultar')!.args as Record<string, unknown>).xml_assinado_base64).toBe(btoa('<NFe>'))
+    expect(d.chamadas.find((c) => c.nome === 'nfce_atualizar')!.args).toMatchObject({ p_situacao: 'autorizada', p_chave: CHAVE, p_xml_path: `PNZ/2026/11/${CHAVE}-nfce.xml`, p_danfe_path: `PNZ/2026/11/${CHAVE}-danfe.pdf` })
+  })
+
+  it('autorizada sem XML guardado: atualiza a nota e avisa que o XML precisa ser recuperado', async () => {
+    const d = duble({
+      rpc: { fiscal_preparar_evento: { data: { ...PREP_EVENTO.data, evento_id: null }, error: null }, fiscal_segredos_loja: SEGREDOS },
+      arquivos: PFX,
+      servico: { '/v1/nfce/consultar': { status: 200, corpo: { situacao: 'autorizada', cstat: '100', motivo: 'Autorizado', protocolo: '1' } } },
+    })
+    const r = await consultar(d, { nfce_id: NFCE_ID })
+    expect((r.corpo as { avisos: string[]; xml_path: string | null }).xml_path).toBeNull()
+    expect((r.corpo as { avisos: string[] }).avisos.join(' ')).toMatch(/XML assinado desta nota não está guardado/)
+    expect((d.chamadas.find((c) => c.nome === 'nfce_atualizar')!.args as Record<string, unknown>).p_xml_path).toBeUndefined()
+  })
+
+  it('não encontrada ou sem resposta não mexe na nota', async () => {
+    for (const situacao of ['nao_encontrada', 'sem_resposta']) {
+      const d = duble({
+        rpc: { fiscal_preparar_evento: { data: { ...PREP_EVENTO.data, evento_id: null }, error: null }, fiscal_segredos_loja: SEGREDOS },
+        arquivos: PFX,
+        servico: { '/v1/nfce/consultar': { status: 200, corpo: { situacao, cstat: '217', motivo: 'x' } } },
+      })
+      expect((await consultar(d, { nfce_id: NFCE_ID })).status).toBe(200)
+      expect(d.chamadas.some((c) => c.nome === 'nfce_atualizar')).toBe(false)
+    }
+  })
+
   it('autorizada na SEFAZ atualiza a nota', async () => {
     const d = duble({
       rpc: { fiscal_preparar_evento: { data: { ...PREP_EVENTO.data, evento_id: null }, error: null }, fiscal_segredos_loja: SEGREDOS },
