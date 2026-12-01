@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Aviso, Botao, Campo, CampoSelecao, Janela, reais } from '@/ui'
 import { lerDinheiro } from '../H09/regras'
 import { cadastrarProduto, procurarProdutos, type ProdutoMov } from './dados'
-import { nomeSugerido, unidadeDoCadastro, type ItemNota } from './regras'
+import { dadosFiscaisDaNota, errosFiscais, nomeSugerido, unidadeDoCadastro, type ItemNota } from './regras'
 
 export function JanelaEscolher({ lojaId, item, aoEscolher, aoFechar }: { lojaId: string; item: ItemNota; aoEscolher: (p: ProdutoMov) => void; aoFechar: () => void }) {
   const [texto, setTexto] = useState(item.gtin ?? '')
@@ -71,6 +71,8 @@ interface FormNovo {
   unidade: string
   custo: string
   venda: string
+  ncm: string
+  cest: string
 }
 
 export function JanelaCadastrar({
@@ -87,12 +89,15 @@ export function JanelaCadastrar({
   aoCadastrar: (id: string, nome: string) => void
   aoFechar: () => void
 }) {
+  const fiscal = dadosFiscaisDaNota(item)
   const [f, setF] = useState<FormNovo>({
     descricao: nomeSugerido(item.descricao),
     codigo_barras: item.gtin ?? '',
     unidade: unidadeDoCadastro(item.unidade),
     custo: item.valor_unitario.toFixed(2).replace('.', ','),
     venda: '',
+    ncm: fiscal.ncm,
+    cest: fiscal.cest,
   })
   const [erros, setErros] = useState<Partial<Record<keyof FormNovo | 'geral', string>>>({})
   const [gravando, setGravando] = useState(false)
@@ -109,12 +114,13 @@ export function JanelaCadastrar({
     if (custo == null || custo <= 0) e.custo = 'O custo precisa ser maior que zero'
     if (venda == null || venda <= 0) e.venda = 'Informe o preço de venda'
     else if (custo != null && venda < custo) e.venda = `O preço não pode ficar abaixo do custo (${reais(custo)})`
+    Object.assign(e, errosFiscais(f.ncm, f.cest))
     setErros(e)
     if (Object.values(e).some(Boolean)) return
     setGravando(true)
     try {
       const id = await executar('produtos.editar', `Cadastrar ${f.descricao.trim()} (nota de compra)`, (token) =>
-        cadastrarProduto(lojaId, { descricao: f.descricao, codigo_barras: f.codigo_barras, unidade: f.unidade, custo: custo!, preco_venda: venda! }, token),
+        cadastrarProduto(lojaId, { descricao: f.descricao, codigo_barras: f.codigo_barras, unidade: f.unidade, custo: custo!, preco_venda: venda!, ncm: f.ncm, cest: f.cest, origem: fiscal.origem }, token),
       )
       aoCadastrar(id, f.descricao.trim())
     } catch (x) {
@@ -152,7 +158,11 @@ export function JanelaCadastrar({
           <Campo rotulo="Custo (da nota)" mono inputMode="decimal" value={f.custo} onChange={(e) => mudar('custo', e.target.value)} erro={erros.custo} autoComplete="off" />
           <Campo rotulo="Preço de venda" mono inputMode="decimal" value={f.venda} onChange={(e) => mudar('venda', e.target.value)} erro={erros.venda} autoComplete="off" />
         </div>
-        <p className="text-meta text-apagado">Os dados fiscais e o resto completam-se depois, no cadastro do produto.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Campo rotulo="NCM (opcional)" mono inputMode="numeric" maxLength={8} value={f.ncm} onChange={(e) => mudar('ncm', e.target.value.replace(/\D/g, ''))} erro={erros.ncm} autoComplete="off" />
+          <Campo rotulo="CEST (opcional)" mono inputMode="numeric" maxLength={7} value={f.cest} onChange={(e) => mudar('cest', e.target.value.replace(/\D/g, ''))} erro={erros.cest} autoComplete="off" />
+        </div>
+        <p className="text-meta text-apagado">O produto nasce fora do site, com os dados fiscais pendentes. CSOSN, CFOP e o resto completam-se no cadastro.</p>
       </div>
     </Janela>
   )

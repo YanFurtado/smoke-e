@@ -56,7 +56,7 @@ export default function Tela() {
   const [enviando, setEnviando] = useState(false)
   const liberar = useRef(false)
   // Um uuid por lista: se a resposta se perde e o usuário toca de novo, a mesma lista vai com o mesmo uuid e o
-  // banco não move o estoque duas vezes. Lista diferente (mudou produto, quantidade, observação ou rota) = uuid novo.
+  // banco não move o estoque duas vezes. Lista diferente (mudou produto, quantidade ou rota) = uuid novo; a observação não conta.
   const tentativa = useRef<{ assinatura: string; uuid: string } | null>(null)
   const pedido = useRef(0)
 
@@ -126,7 +126,7 @@ export default function Tela() {
     setEnviando(true)
     setFalha(null)
     const itens = lista.map((i) => ({ produto_id: i.produto.id, quantidade: qtdValida(i.quantidade)! }))
-    const assinatura = JSON.stringify([origem, destino, itens, observacao.trim()])
+    const assinatura = JSON.stringify([origem, destino, itens]) // a observação não identifica a lista
     if (tentativa.current?.assinatura !== assinatura) tentativa.current = { assinatura, uuid: novoUuid() }
     const uuidLocal = tentativa.current.uuid
     const motivo = `Transferir ${numero(unidades)} un. ${doLocal(origem)} ${paraLocal(destino)}`
