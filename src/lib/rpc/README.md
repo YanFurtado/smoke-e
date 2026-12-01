@@ -82,9 +82,9 @@ canal.subscribe(async (s) => { if (s === 'SUBSCRIBED') await canal.track({ termi
 | `clientes.regras_etiquetas` | Regras das etiquetas | administrador | Administrador, Gerente |
 | `estoque.ver` | Ver estoque (HOST › Estoque) | supervisor | Administrador, Gerente, Supervisor de caixa, Faturista |
 | `produtos.editar` | Cadastrar e editar produto | supervisor | Administrador, Gerente |
-| `estoque.entrada` | Entrada manual de estoque | supervisor | Administrador, Gerente, Faturista |
-| `estoque.saida` | Saída manual de estoque | supervisor | Administrador, Gerente |
-| `estoque.transferir` | Transferir entre Frente e Fundo | supervisor | Administrador, Gerente |
+| `estoque.entrada` | Entrada manual de estoque | supervisor | Administrador, Gerente, Supervisor de caixa, Faturista |
+| `estoque.saida` | Saída manual de estoque | supervisor | Administrador, Gerente, Supervisor de caixa |
+| `estoque.transferir` | Transferir entre Frente e Fundo | supervisor | Administrador, Gerente, Supervisor de caixa |
 | `estoque.desfazer_transferencia` | Desfazer transferência | administrador | Administrador |
 | `estoque.importar_xml` | Importar XML de compra | supervisor | Administrador, Gerente, Faturista |
 | `estoque.rastrear` | Rastrear produto | supervisor | Administrador, Gerente, Supervisor de caixa, Faturista |
