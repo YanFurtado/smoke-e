@@ -4,8 +4,9 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { aplicarEquipamentosDaLoja, formatar } from '@/lib/dispositivos'
 import { ErroRpc } from '@/lib/rpc'
-import { autorizacaoCancelada, fonteAutorizacaoReal, useAutorizacao, useSessao } from '@/lib/sessao'
+import { autorizacaoCancelada, fonteAutorizacaoReal, useAutorizacao, useSessao, type UsoAutorizacao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, CampoSelecao, Chave, cx, Opcao, useTamanho, useTeclas } from '@/ui'
+import { baixarArquivo } from './baixar'
 import { fonteH18, type DadosH18, type PapelTeste } from './fonte'
 import {
   formDe,
@@ -228,7 +229,7 @@ export default function TelaConfiguracoes() {
             </div>
           </Secao>
 
-          <Backup dados={dados} aoAvisar={setMensagem} aoFeito={() => void carregar()} />
+          <Backup dados={dados} aut={aut} aoAvisar={setMensagem} aoFeito={() => void carregar()} />
         </div>
 
         {tamanho === 'computador' && (
@@ -305,7 +306,8 @@ function Regras({ f, e, mudar }: { f: Form; e: Erros; mudar: <K extends keyof Fo
         <LinhaNumero rotulo="Desconto máximo sem senha">
           <Campo aria-label="Desconto máximo sem senha" className="w-32" mono inputMode="decimal" sufixo="%" value={f.desconto_max} onChange={(x) => mudar('desconto_max', x.target.value)} erro={r.desconto_max} />
         </LinhaNumero>
-        <Chave className={linha} rotulo="Cancelar item ou cupom pede senha" ligada={f.cancelar_pede_senha} aoMudar={(v) => mudar('cancelar_pede_senha', v)} />
+        <Chave className={linha} rotulo="Cancelar item pede senha" ligada={f.cancelar_item_pede_senha} aoMudar={(v) => mudar('cancelar_item_pede_senha', v)} />
+        <Chave className={linha} rotulo="Cancelar cupom pede senha" ligada={f.cancelar_cupom_pede_senha} aoMudar={(v) => mudar('cancelar_cupom_pede_senha', v)} />
         <Chave className={linha} rotulo="Importar o DAV no NFC-e ao finalizar" ligada={f.importar_dav} aoMudar={(v) => mudar('importar_dav', v)} />
       </div>
 
@@ -366,14 +368,13 @@ function Impressora({
 }) {
   const idLista = useId()
   const [testando, setTestando] = useState(false)
-  const { sessao } = useSessao()
 
   async function testar() {
     setTestando(true)
     try {
       const equip = { impressora_cupom: f.impressora_cupom.trim() || null, impressora_danfe: f.impressora_danfe.trim() || null, gaveta: f.gaveta || null }
       const gravados = { impressora_cupom: dados.config.impressora_cupom, impressora_danfe: dados.config.impressora_danfe, gaveta: dados.config.gaveta }
-      const r = await fonteH18().imprimirTeste(papel, equip, gravados, sessao?.agoraServidor)
+      const r = await fonteH18().imprimirTeste(papel, equip, gravados)
       aoAvisar({ tom: r.aviso ? 'aviso' : 'positivo', titulo: `Página de teste enviada para a ${nomeDe(rotulo)}`, texto: r.aviso })
     } catch (e) {
       aoAvisar({ tom: 'erro', titulo: `A ${nomeDe(rotulo)} não imprimiu`, texto: e instanceof Error ? e.message : undefined })
@@ -409,16 +410,18 @@ function Impressora({
   )
 }
 
-function Backup({ dados, aoAvisar, aoFeito }: { dados: DadosH18; aoAvisar: (m: { tom: 'positivo' | 'erro' | 'aviso'; titulo: string; texto?: string }) => void; aoFeito: () => void }) {
+function Backup({ dados, aut, aoAvisar, aoFeito }: { dados: DadosH18; aut: UsoAutorizacao; aoAvisar: (m: { tom: 'positivo' | 'erro' | 'aviso'; titulo: string; texto?: string }) => void; aoFeito: () => void }) {
   const [fazendo, setFazendo] = useState(false)
   const b = dados.backup
   async function fazer() {
     setFazendo(true)
     try {
-      await fonteH18().fazerBackup()
-      aoAvisar({ tom: 'positivo', titulo: 'Cópia de segurança gerada', texto: 'Arquivo com os dados, sem as senhas' })
+      const arquivo = await aut.executar('backup.fazer', 'Fazer a cópia de segurança', (t) => fonteH18().fazerBackup(t))
+      baixarArquivo(arquivo)
+      aoAvisar({ tom: 'positivo', titulo: 'Cópia de segurança gerada', texto: `${arquivo.nome} baixado, com os dados e sem as senhas` })
       aoFeito()
     } catch (e) {
+      if (autorizacaoCancelada(e)) return
       const nao = e instanceof ErroRpc && e.codigo === 'nao_implementado'
       aoAvisar({
         tom: 'erro',

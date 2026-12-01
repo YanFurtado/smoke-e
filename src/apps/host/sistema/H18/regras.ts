@@ -50,7 +50,8 @@ export interface Form {
   fechamento_cego: boolean
   fundo_troco: string
   desconto_max: string
-  cancelar_pede_senha: boolean
+  cancelar_item_pede_senha: boolean
+  cancelar_cupom_pede_senha: boolean
   importar_dav: boolean
   venda_prazo: boolean
   vencimento: string
@@ -77,7 +78,8 @@ export function formDe(d: DadosH18): Form {
     fechamento_cego: c.fechamento_cego,
     fundo_troco: dec(c.fundo_troco_sugerido),
     desconto_max: semZeros(c.desconto_max_sem_senha),
-    cancelar_pede_senha: c.cancelar_item_pede_senha || c.cancelar_cupom_pede_senha,
+    cancelar_item_pede_senha: c.cancelar_item_pede_senha,
+    cancelar_cupom_pede_senha: c.cancelar_cupom_pede_senha,
     importar_dav: c.importar_dav_ao_finalizar,
     venda_prazo: c.venda_prazo_ligada,
     vencimento: String(c.prazo_vencimento_dias),
@@ -145,9 +147,9 @@ export function mudancasConfig(f: Form, c: ConfigH18): { regras: Partial<ConfigH
   if (fundo != null) set(regras, 'fundo_troco_sugerido', fundo)
   const desc = lerNumero(f.desconto_max)
   if (desc != null) set(regras, 'desconto_max_sem_senha', desc)
-  // Um interruptor só na tela ("Cancelar item ou cupom pede senha") para as duas colunas.
-  set(regras, 'cancelar_item_pede_senha', f.cancelar_pede_senha)
-  set(regras, 'cancelar_cupom_pede_senha', f.cancelar_pede_senha)
+  // Um interruptor para cada coluna: abrir a tela nunca conta como alteração, e Salvar não liga uma regra que o usuário não mexeu.
+  set(regras, 'cancelar_item_pede_senha', f.cancelar_item_pede_senha)
+  set(regras, 'cancelar_cupom_pede_senha', f.cancelar_cupom_pede_senha)
   set(regras, 'importar_dav_ao_finalizar', f.importar_dav)
   set(regras, 'venda_prazo_ligada', f.venda_prazo)
   if (/^\d+$/.test(f.vencimento.trim())) set(regras, 'prazo_vencimento_dias', Number(f.vencimento))
@@ -164,9 +166,7 @@ export function mudancasConfig(f: Form, c: ConfigH18): { regras: Partial<ConfigH
 
 export function qtdMudancas(f: Form, d: DadosH18): number {
   const m = mudancasConfig(f, d.config)
-  const regras = { ...m.regras }
-  if ('cancelar_cupom_pede_senha' in regras && 'cancelar_item_pede_senha' in regras) delete regras.cancelar_cupom_pede_senha
-  return Object.keys(mudancasEmpresa(f, d.empresa)).length + Object.keys(regras).length + Object.keys(m.equipamentos).length
+  return Object.keys(mudancasEmpresa(f, d.empresa)).length + Object.keys(m.regras).length + Object.keys(m.equipamentos).length
 }
 
 /** Erro do banco → seção e campo. */

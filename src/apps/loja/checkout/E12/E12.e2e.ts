@@ -98,6 +98,27 @@ test.describe('E12 · Pedido enviado', () => {
     await expect(resumo.getByText('R$ 55,00', { exact: true })).toBeVisible()
     await expect(resumo.getByText('R$ 45,00', { exact: true })).toHaveCount(0)
     await expect(resumo.getByText(/3x de R\$\s36,00 sem juros/)).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0) // tela e servidor no mesmo valor: sem aviso
+  })
+
+  test('E12 · servidor com total diferente do da tela: aviso "Confira antes de enviar" com os dois valores', async ({ page }) => {
+    const mensagem = MENSAGEM.replace('R$ 45,00', 'R$ 55,00').replace('Subtotal: R$ 96,00', 'Subtotal: R$ 106,00').replace('Total: R$ 98,00', 'Total: R$ 108,00')
+    await simularRpc(page, 'loja_criar_pedido', [{ ...CRIADO, total: 108, mensagem_whatsapp: mensagem }]) // a tela leu R$ 45 e mostrava R$ 98,00
+    await fazerPedido(page)
+    const aviso = page.getByRole('alert')
+    await expect(aviso).toContainText('Confira antes de enviar')
+    await expect(aviso).toContainText(/O total deste pedido é R\$\s108,00, e a tela de pagamento mostrava R\$\s98,00/)
+  })
+
+  test('E12 · mensagem que não dá para ler: só o total do servidor e a mensagem, sem conta da tela', async ({ page }, testInfo) => {
+    await simularRpc(page, 'loja_criar_pedido', [{ ...CRIADO, mensagem_whatsapp: '*Pedido PNZ-1043* · Smoke House PNZ\n\n*Total: R$ 98,00*' }])
+    await fazerPedido(page)
+    const resumo = page.getByRole('region', { name: 'Resumo do pedido' })
+    await expect(resumo.getByText('R$ 98,00', { exact: true })).toBeVisible()
+    await expect(resumo.getByText(/Os itens e os descontos estão na mensagem do pedido/)).toBeVisible()
+    await expect(resumo.getByText('Promoção 3 por 2')).toHaveCount(0)
+    if (testInfo.project.name === 'celular') await expect(resumo.getByText('Pedido PNZ-1043')).toBeVisible()
+    else await expect(page.getByRole('complementary', { name: 'Mensagem que vai para a loja' }).getByText('Pedido PNZ-1043')).toBeVisible()
   })
 
   test('E12 · toque: guardar os dados só marcando a caixa', async ({ page }, testInfo) => {

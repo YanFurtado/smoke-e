@@ -3,7 +3,7 @@ import { definirSessaoTeste } from '@/lib/sessao/testes'
 import { renderComRoteador } from '../../../../../tests/unit/utilitarios/render'
 import { usarFonteH21 } from './fonte'
 import { criarFonteMemoriaH21, fornecedoresExemplo, type FonteMemoriaH21, type OpcoesMemoriaH21 } from './memoria'
-import { cnpjValido, filtrar, formVazio, mascaraCnpj, mascaraTelefone, paraBanco, validar } from './regras'
+import { cnpjValido, filtrar, formVazio, mascaraCnpj, mascaraTelefone, validar } from './regras'
 import rota from './rota'
 import Tela from './Tela'
 
@@ -15,6 +15,7 @@ async function abrir(o: OpcoesMemoriaH21 = {}) {
   usarFonteH21(fonte)
   renderComRoteador(<Tela />, { url: '/host/fornecedores' })
   await screen.findByText(/fornecedores$/, { selector: 'p' })
+  await within(screen.getByRole('complementary')).findByLabelText('Razão social') // o painel abre no primeiro da lista
 }
 
 const painel = () => screen.getByRole('complementary')
@@ -81,8 +82,44 @@ describe('RT-05 · H21 Fornecedores', () => {
     expect(await screen.findByText('Fornecedor salvo')).toBeInTheDocument()
     expect(chamadas('salvar')).toHaveLength(1)
     expect(chamadas('salvar')[0].args[0]).toBe('f4')
-    expect(paraBanco(chamadas('salvar')[0].args[1] as never)).toMatchObject({ cnpj: '45678901000175', telefone: '87999991450', contato: 'Joelma Souza', uf: 'PE' })
+    // o que a tela entrega à fonte (a máscara e a limpeza para o banco são conferidas em fonteReal.test.tsx)
+    expect(chamadas('salvar')[0].args[1]).toMatchObject({ cnpj: '45.678.901/0001-75', telefone: '(87) 99999-1450', contato: 'Joelma Souza', uf: 'PE' })
     expect(fonte.lista.find((f) => f.id === 'f4')?.contato).toBe('Joelma Souza')
+  })
+
+  it('RT-05 · buscar no meio de uma edição mantém o fornecedor aberto e o que foi digitado', async () => {
+    await abrir()
+    const p = painel()
+    expect(within(p).getByLabelText('Razão social')).toHaveValue('Bem Bolado Acessórios Ltda')
+    fireEvent.change(within(p).getByLabelText('Contato'), { target: { value: 'Thiago Lima' } })
+    fireEvent.change(screen.getByLabelText('Buscar fornecedor'), { target: { value: 'zomo' } })
+    expect(within(screen.getByRole('grid', { name: 'Fornecedores' })).getAllByRole('row')).toHaveLength(2)
+    expect(within(painel()).getByLabelText('Razão social')).toHaveValue('Bem Bolado Acessórios Ltda')
+    expect(within(painel()).getByLabelText('Contato')).toHaveValue('Thiago Lima')
+    fireEvent.change(screen.getByLabelText('Buscar fornecedor'), { target: { value: '' } })
+    expect(within(painel()).getByLabelText('Contato')).toHaveValue('Thiago Lima')
+  })
+
+  it('RT-05 · trocar de fornecedor com algo digitado pergunta antes: Continuar editando mantém, Descartar troca', async () => {
+    await abrir()
+    fireEvent.change(within(painel()).getByLabelText('Contato'), { target: { value: 'Thiago Lima' } })
+    clicarLinha(/Vale Fumo/)
+    const j = await screen.findByRole('dialog', { name: 'Alterações não salvas' })
+    expect(within(j).getByText('Descartar o que foi digitado?')).toBeInTheDocument()
+    fireEvent.click(within(j).getByRole('button', { name: /Continuar editando/ }))
+    expect(within(painel()).getByLabelText('Razão social')).toHaveValue('Bem Bolado Acessórios Ltda')
+    expect(within(painel()).getByLabelText('Contato')).toHaveValue('Thiago Lima')
+    clicarLinha(/Vale Fumo/)
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Alterações não salvas' })).getByRole('button', { name: /Descartar/ }))
+    expect(within(painel()).getByLabelText('Razão social')).toHaveValue('Vale Fumo Distribuidora ME')
+    expect(chamadas('salvar')).toHaveLength(0)
+  })
+
+  it('RT-05 · sem nada digitado, trocar de fornecedor não pergunta', async () => {
+    await abrir()
+    clicarLinha(/Vale Fumo/)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(within(painel()).getByLabelText('Razão social')).toHaveValue('Vale Fumo Distribuidora ME')
   })
 
   it('RT-05 · Novo fornecedor: razão social e CNPJ conferido; cria e passa a aparecer na lista', async () => {

@@ -114,6 +114,28 @@ export function lerMensagemPedido(mensagem: string): PedidoDaMensagem | null {
   return { itens, subtotal: achado.subtotal, promocao: achado.promocao ?? 0, descontoPix: achado.descontoPix ?? 0, taxaEntrega: achado.taxaEntrega ?? 0, total: achado.total }
 }
 
+/** Forma de pagamento que o servidor escreveu na mensagem, comparada com a escolhida na tela. null = não deu para ler. */
+export function pagamentoConfere(mensagem: string, p: PagamentoRascunho): boolean | null {
+  const linha = mensagem
+    .split('\n')
+    .map((l) => l.trim())
+    .find((l) => l.startsWith('*Pagamento:*'))
+  if (!linha) return null
+  const texto = linha.replace('*Pagamento:*', '').trim()
+  switch (p.forma) {
+    case 'pix':
+      return texto === 'Pix'
+    case 'credito':
+      return texto === (p.parcelas > 1 ? `Cartão de crédito em ${p.parcelas}x sem juros` : 'Cartão de crédito')
+    case 'debito':
+      return texto === 'Cartão de débito'
+    case 'carteira':
+      return texto === 'Carteira digital'
+    default:
+      return texto.startsWith('Dinheiro')
+  }
+}
+
 export interface PedidoEnviado {
   versao: 1
   sigla: Sigla
@@ -123,8 +145,14 @@ export interface PedidoEnviado {
   mensagemWhatsApp: string
   /** Só dígitos, com 55: '5587988257595'. */
   whatsappLoja: string
-  itens: ItemEnviado[]
-  totais: Pick<Totais, 'subtotal' | 'promocao' | 'descontoPix' | 'taxaEntrega'>
+  /** Itens e contas lidos do que o servidor devolveu. null = não deu para ler: a E12 mostra só o total e a mensagem. */
+  itens: ItemEnviado[] | null
+  totais: Pick<Totais, 'subtotal' | 'promocao' | 'descontoPix' | 'taxaEntrega'> | null
+  /**
+    O pedido que o servidor devolveu não é o que a tela de pagamento montou (pedido que já existia com o mesmo
+    uuid_local, ou preço que mudou no meio): a E12 avisa a pessoa. null = confere.
+  */
+  conferir: { totalNaTela: number; totalDiferente: boolean; pagamentoDiferente: boolean } | null
   entrega: EntregaRascunho
   pagamento: PagamentoRascunho
   cliente: { nome: string; whatsapp: string; nascimento: string }
