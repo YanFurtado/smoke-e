@@ -11,7 +11,7 @@ import { acharRelatorio, RELATORIO_PADRAO, type RelatorioDoCatalogo } from '../_
 import { FiltroPeriodoOperador } from '../_motor/FiltroPeriodoOperador'
 import { enderecoDoRelatorio, lerEndereco, periodoDoAtalho, validarFiltros, type ErrosFiltro } from '../_motor/filtros'
 import { dataNaLoja } from '../_motor/formatos'
-import { agoraDoServidor, empresaDaLoja, listarOperadores, type Operador } from '../_motor/stub-rpc'
+import { agoraDoServidor, codigoDoErro, empresaDaLoja, listarOperadores, type Operador } from '../_motor/leituras'
 import type { ContextoEmissao, DadosRelatorio, FiltrosRelatorio } from '../_motor/tipos'
 import { PreVisualizacao } from './PreVisualizacao'
 
@@ -20,7 +20,7 @@ export const PERMISSOES_H24 = ['host.acessar', 'relatorios.ver'] as const
 
 type Estado =
   | { fase: 'carregando' }
-  | { fase: 'erro'; mensagem: string; detalhe?: string }
+  | { fase: 'erro'; mensagem: string; detalhe?: string; definitivo?: boolean }
   | { fase: 'invalido'; relatorio: RelatorioDoCatalogo; hoje: string; filtros: FiltrosRelatorio; erros: ErrosFiltro; operadores: Operador[] }
   | { fase: 'pronto'; relatorio: RelatorioDoCatalogo; dados: DadosRelatorio; contexto: ContextoEmissao; filtros: FiltrosRelatorio }
 
@@ -30,13 +30,13 @@ export default function Tela() {
   const local = useLocation()
   if (situacao === 'carregando') return <div data-app="host" className="min-h-dvh bg-fundo" aria-busy="true" />
   if (!sessao) return <Navigate to={caminhoEntrar(local.pathname, local.search, '/host/entrar')} replace />
-  return <TelaComSessao sessao={sessao} liberado={PERMISSOES_H24.every((p) => temPermissao(p))} />
+  return <TelaComSessao sessao={sessao} liberado={PERMISSOES_H24.every((p) => temPermissao(p))} tem={temPermissao} />
 }
 
-function TelaComSessao({ sessao, liberado }: { sessao: Sessao; liberado: boolean }) {
+function TelaComSessao({ sessao, liberado, tem }: { sessao: Sessao; liberado: boolean; tem: (chave?: string | null) => boolean }) {
   const local = useLocation()
   const navegar = useNavigate()
-  const [estado, setEstado] = useState<Estado>(liberado ? { fase: 'carregando' } : { fase: 'erro', mensagem: 'Relatórios não liberados para o seu usuário' })
+  const [estado, setEstado] = useState<Estado>(liberado ? { fase: 'carregando' } : { fase: 'erro', mensagem: 'Relatórios não liberados para o seu usuário', definitivo: true })
   const [tentativa, setTentativa] = useState(0)
   const loja = sessao.loja
   const usuario = sessao.usuario.nome
@@ -55,7 +55,10 @@ function TelaComSessao({ sessao, liberado }: { sessao: Sessao; liberado: boolean
       const params = new URLSearchParams(local.search)
       const { id, filtros: daUrl } = lerEndereco(params)
       const relatorio = acharRelatorio(id ?? RELATORIO_PADRAO)
-      if (!relatorio) return setEstado({ fase: 'erro', mensagem: 'Relatório não encontrado' })
+      if (!relatorio) return setEstado({ fase: 'erro', mensagem: 'Relatório não encontrado', definitivo: true })
+      if (!tem(relatorio.definicao.permissao)) return setEstado({ fase: 'erro', mensagem: 'Relatório não liberado para o seu usuário', definitivo: true })
+      const carregar = relatorio.carregar
+      if (!carregar) return setEstado({ fase: 'erro', mensagem: 'Relatório em preparação', detalhe: relatorio.definicao.titulo, definitivo: true })
 
       let agora: string
       try {
@@ -67,7 +70,7 @@ function TelaComSessao({ sessao, liberado }: { sessao: Sessao; liberado: boolean
       const hoje = dataNaLoja(agora)
       if (!hoje) return vivo && setEstado({ fase: 'erro', mensagem: 'Hora do servidor inválida' })
 
-      const [operadores, empresa] = await Promise.all([listarOperadores(), empresaDaLoja(loja)])
+      const [operadores, empresa] = await Promise.all([listarOperadores().catch(() => [] as Operador[]), empresaDaLoja(loja)])
       if (!vivo) return
       const base: FiltrosRelatorio = daUrl ?? { ...periodoDoAtalho('este-mes', hoje), operadorId: null }
       const op = operadores.find((o) => o.id === base.operadorId)
@@ -79,10 +82,15 @@ function TelaComSessao({ sessao, liberado }: { sessao: Sessao; liberado: boolean
       if (Object.keys(erros).length) return setEstado({ fase: 'invalido', relatorio, hoje, filtros, erros, operadores })
 
       try {
-        const dados = await relatorio.carregar(filtros, { lojaId: loja.id })
+        const dados = await carregar(filtros, { lojaId: loja.id })
         if (vivo) setEstado({ fase: 'pronto', relatorio, dados, contexto: { empresa, usuario, emitidoEm: agora }, filtros })
-      } catch {
-        if (vivo) setEstado({ fase: 'erro', mensagem: 'Não foi possível ler os dados do relatório', detalhe: undefined })
+      } catch (e) {
+        if (!vivo) return
+        const codigo = codigoDoErro(e)
+        // nao_implementado: a consulta do banco ainda não existe para este relatório
+        if (codigo === 'nao_implementado') setEstado({ fase: 'erro', mensagem: 'Relatório em preparação', detalhe: relatorio.definicao.titulo, definitivo: true })
+        // ErroRpc já traz o texto para a tela (ex.: "Você não tem permissão para esta função")
+        else setEstado({ fase: 'erro', mensagem: codigo && e instanceof Error ? e.message : 'Não foi possível ler os dados do relatório' })
       }
     })()
     return () => {
@@ -120,7 +128,7 @@ function TelaComSessao({ sessao, liberado }: { sessao: Sessao; liberado: boolean
             tom="erro"
             titulo={estado.mensagem}
             acao={
-              liberado && estado.mensagem !== 'Relatório não encontrado' ? (
+              !estado.definitivo ? (
                 <Botao tamanho="compacto" onClick={() => setTentativa((n) => n + 1)}>
                   Tentar de novo
                 </Botao>

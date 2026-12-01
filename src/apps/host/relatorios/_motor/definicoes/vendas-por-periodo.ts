@@ -1,8 +1,13 @@
-// Vendas por período: primeira definição no motor (exemplo da H24). A RL-02 liga na consulta real.
+// Vendas por período (RPC relatorio 'vendas_periodo'): as vendas e quanto faturou em cada forma de pagamento.
+//
+// AINDA VAZIAS: as colunas "Forma" (de cada venda) e "Pagamentos" (quantos por forma). A consulta do banco
+// ainda não traz esses dois dados; o pedido foi feito ao pdv-banco. Chegando `forma` em cada linha e
+// `pagamentos` em por_forma, o adaptador abaixo já os usa, sem mudar nada aqui.
 
 import type { Relatorio } from '@/lib/rpc/tipos-retorno'
 import { formatarInteiro } from '../formatos'
-import type { DadosRelatorio, DefinicaoRelatorio } from '../tipos'
+import { lerRelatorio } from '../leituras'
+import type { DadosRelatorio, DefinicaoRelatorio, FiltrosRelatorio } from '../tipos'
 
 export const vendasPorPeriodo: DefinicaoRelatorio = {
   id: 'vendas-por-periodo',
@@ -66,4 +71,8 @@ export function deRelatorioRpc(r: Pick<Relatorio, 'linhas' | 'por_forma'>): Dado
       }
     }),
   }
+}
+
+export async function carregarVendasPorPeriodo(f: FiltrosRelatorio, a: { lojaId: string }): Promise<DadosRelatorio> {
+  return deRelatorioRpc(await lerRelatorio('vendas_periodo', f, a.lojaId))
 }
