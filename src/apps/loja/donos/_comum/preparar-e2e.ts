@@ -1,0 +1,97 @@
+/*
+  Para os testes de ponta a ponta do painel dos donos (O01 a O08). O banco da VPS não recebe escrita: o Auth e as RPCs
+  são simulados aqui. Chame antes do page.goto:
+
+    import { prepararDonos } from '@/apps/loja/donos/_comum/preparar-e2e'
+    test.beforeEach(async ({ page }) => {
+      await fixarHora(page, '2026-11-30T10:00:00-03:00', { parado: true })
+      await prepararDonos(page)                         // já logado como administrador (sessão no aparelho)
+      // await prepararDonos(page, { logado: false })   // anônimo: o login (senha 123456) também é simulado
+      // await prepararDonos(page, { permissoes: ['loja.pedidos'] })
+    })
+
+  A sessão pronta vem do localStorage do supabase-js (chave sb-*-auth-token), sem passar pelo Auth. O token é só no
+  formato: o navegador não confere assinatura e as rotas simuladas respondem por ele.
+*/
+import type { Page } from '@playwright/test'
+import { simularRpc } from '@testes/e2e/utilitarios/teste'
+
+export const AGORA_E2E = '2026-11-30T10:00:00-03:00'
+
+export const LOJAS_E2E = [
+  { id: 'loja-pnz', codigo: 'PNZ', nome: 'Smoke House PNZ', cidade: 'Petrolina', uf: 'PE' },
+  { id: 'loja-lem', codigo: 'LEM', nome: 'Smoke House LEM', cidade: 'Luís Eduardo Magalhães', uf: 'BA' },
+]
+
+export const PERMISSOES_DONOS = ['loja.painel', 'loja.pedidos', 'loja.equipe', 'lojas.todas']
+
+export interface OpcoesDonosE2E {
+  /** Já com a sessão pronta (padrão) ou anônimo, para testar o login. */
+  logado?: boolean
+  permissoes?: string[]
+  nome?: string
+}
+
+function jwtFalso(sub: string) {
+  const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
+  return `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, role: 'authenticated', exp: 4102444800 })}.assinatura`
+}
+
+export function minhaSessaoE2E(permissoes: string[], nome = 'Donos') {
+  return {
+    usuario: { id: 'u-1', nome, login: 'donos', email: 'donos@exemplo.test', principal: false },
+    perfil: { id: 'p-1', codigo: 'administrador', nome: 'Administrador', eh_administrador: true, autoriza_caixa: true, limite_desconto: 100 },
+    loja_id: 'loja-pnz',
+    lojas: LOJAS_E2E.map(({ id, codigo, nome: n, uf }) => ({ id, codigo, nome: n, uf })),
+    terminal_fixo: null,
+    permissoes,
+    agora: AGORA_E2E,
+  }
+}
+
+export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
+  const { logado = true, permissoes = PERMISSOES_DONOS, nome = 'Donos' } = opcoes
+  const acesso = jwtFalso('auth-1')
+  const usuario = { id: 'auth-1', aud: 'authenticated', role: 'authenticated', email: 'donos@exemplo.test', app_metadata: {}, user_metadata: {}, created_at: AGORA_E2E }
+
+  if (logado) {
+    const sessaoAuth = { access_token: acesso, token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: 'r-1', user: usuario }
+    await page.addInitScript((sessao) => {
+      const original = Storage.prototype.getItem
+      const remover = Storage.prototype.removeItem
+      let saiu = false
+      Storage.prototype.getItem = function (chave: string) {
+        if (!saiu && /^sb-.+-auth-token$/.test(chave)) return original.call(this, chave) ?? JSON.stringify(sessao)
+        return original.call(this, chave)
+      }
+      Storage.prototype.removeItem = function (chave: string) {
+        if (/^sb-.+-auth-token$/.test(chave)) saiu = true
+        return remover.call(this, chave)
+      }
+    }, sessaoAuth)
+  }
+
+  await simularRpc(page, 'email_do_login', (corpo) => ((corpo as { p_login?: string })?.p_login?.toLowerCase() === 'donos' ? 'donos@exemplo.test' : null))
+  await page.route(/\/auth\/v1\/token/, async (route) => {
+    const req = route.request()
+    const headers = { 'access-control-allow-origin': req.headers()['origin'] ?? '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': '*' }
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const corpo = req.postDataJSON() as { password?: string }
+    if (corpo.password !== '123456') {
+      return route.fulfill({ status: 400, headers, json: { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' } })
+    }
+    return route.fulfill({
+      status: 200,
+      headers,
+      json: { access_token: acesso, token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: 'r-1', user: usuario },
+    })
+  })
+  await page.route(/\/auth\/v1\/logout/, (route) =>
+    route.fulfill({ status: 204, headers: { 'access-control-allow-origin': route.request().headers()['origin'] ?? '*', 'access-control-allow-headers': '*' } }),
+  )
+  await page.route(/\/rest\/v1\/(lojas|terminais)(\?|$)/, (route) => {
+    const lojas = route.request().url().includes('/lojas')
+    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: lojas ? LOJAS_E2E : [] })
+  })
+  return { sessao: await simularRpc(page, 'minha_sessao', minhaSessaoE2E(permissoes, nome)) }
+}
