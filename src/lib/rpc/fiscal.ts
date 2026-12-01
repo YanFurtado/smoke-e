@@ -54,7 +54,7 @@ export async function fiscalPrepararEmissao(args: Args<'fiscal_preparar_emissao'
   return (await chamar('fiscal_preparar_emissao', args)) as unknown as PreparoEmissao
 }
 
-/** Consulta ou cancelamento (110111/110112): justificativa 15+, prazo da UF pela hora do servidor, token de fiscal.cancelar_nfce. Devolve o pacote para o serviço. A consulta e o cancelamento devolvem cancelamento_prazo_min, cancelamento_prazo_base (emissao ou autorizacao, parametrizável), cancelavel_ate e agora, para o operador ver o prazo sem fiscal.configurar.
+/** Consulta ou cancelamento (110111/110112): justificativa 15+, prazo da UF pela hora do servidor, token de fiscal.cancelar_nfce. Devolve o pacote para o serviço. A consulta e o cancelamento devolvem cancelamento_prazo_min, cancelamento_prazo_base (emissao ou autorizacao, parametrizável), cancelavel_ate e agora, para o operador ver o prazo sem fiscal.configurar. Não cancela quando a venda (ou o DAV e as cópias NFC-e dela) tem devolução ou troca não desfeita: venda_com_devolucao_ou_troca.
  * Telas: N04,N06 · situação: pronta */
 export async function fiscalPrepararEvento(args: Args<'fiscal_preparar_evento'>): Promise<Retorno<'fiscal_preparar_evento'>> {
   return await chamar('fiscal_preparar_evento', args)
@@ -96,7 +96,7 @@ export async function inutilizarNumeracao(args: Args<'inutilizar_numeracao'>): P
   return await chamar('inutilizar_numeracao', args)
 }
 
-/** Só service_role: grava o retorno da SEFAZ. Autorizada ou contingência finaliza a venda (P15); rejeitada deixa aguardando com o mesmo número. Nota autorizada, cancelada, inutilizada ou denegada não é rebaixada por resposta atrasada. cstat e xmotivo valem como vieram (sem coalesce). p_dh_emi e p_dh_recbto são as horas do XML autorizado. Limpa transmitindo_desde.
+/** Só service_role: grava o retorno da SEFAZ. Autorizada ou contingência finaliza a venda (P15); rejeitada deixa aguardando com o mesmo número. Nota autorizada, cancelada, inutilizada ou denegada não é rebaixada por resposta atrasada. cstat e xmotivo valem como vieram (sem coalesce). p_dh_emi e p_dh_recbto são as horas do XML autorizado. Limpa transmitindo_desde. Nota que passa de autorizada para cancelada (consulta à SEFAZ) fecha o evento de cancelamento pendente e estorna a venda com o usuário e o autorizador do evento.
  * Telas: servico-fiscal · situação: pronta · só service_role */
 export async function nfceAtualizar(args: Args<'nfce_atualizar'>): Promise<Retorno<'nfce_atualizar'>> {
   return await chamar('nfce_atualizar', args)

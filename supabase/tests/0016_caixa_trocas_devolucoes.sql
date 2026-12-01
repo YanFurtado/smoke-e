@@ -139,7 +139,7 @@ begin
   -- a repetição vale mesmo com a venda de destino já finalizada (antes das conferências)
   perform public.lancar_item(d, prod, 1);
   perform public.finalizar_venda(d, jsonb_build_array(jsonb_build_object('forma_id', din, 'valor', 2000)));
-  assert public.registrar_troca(o, d, '[]'::jsonb, null, null, ut) = t_a, 'repetição depois de o destino fechar devolve a troca';
+  assert public.registrar_troca(o, d, jsonb_build_array(jsonb_build_object('venda_item_id', pg_temp.item_de(o), 'quantidade', 1)), null, null, ut) = t_a, 'repetição depois de o destino fechar devolve a troca';
   -- outro uuid com a mesma origem em outra troca; mesmo uuid com outra origem recusado
   outra := pg_temp.dav(2);
   assert pg_temp.hint(format('select public.registrar_troca(%L, %L, ''[]''::jsonb, null, null, %L)', outra, d, ut)) = 'uuid_local_em_uso', 'uuid em outra origem';
@@ -156,7 +156,7 @@ begin
      and (select count(*) from public.estoque_movimentos where origem_tabela = 'devolucoes' and origem_id = (dev ->> 'id')::uuid) = n_mov, 'a repetição não devolveu de novo';
   -- a repetição vale antes de conferir o caixa e a quantidade (mesmo sem caixa aberto)
   update public.caixas set fechado_em = aberto_em + interval '1 second' where terminal_id = t1 and fechado_em is null;
-  assert public.registrar_devolucao(o, '[]'::jsonb, 'dinheiro', null, null, null, null, null, ud) ->> 'id' = dev ->> 'id', 'repetição sem caixa aberto';
+  assert public.registrar_devolucao(o, jsonb_build_array(jsonb_build_object('venda_item_id', pg_temp.item_de(o), 'quantidade', 1)), 'dinheiro', null, null, null, null, null, ud) ->> 'id' = dev ->> 'id', 'repetição sem caixa aberto';
   insert into public.caixas (loja_id, terminal_id, usuario_id, aberto_por, fundo_troco, aberto_em)
   select pnz, t1, usuario_fixo_id, usuario_fixo_id, 100, now() from public.terminais where id = t1;
   raise notice 'ok registrar_troca e registrar_devolucao idempotentes: o mesmo uuid devolve o já feito, antes das conferências (destino fechado, caixa fechado)';
