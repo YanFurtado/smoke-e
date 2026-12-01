@@ -69,14 +69,14 @@ const MAPA: Record<string, Modelo> = {
     suporte: true,
   },
   '204': {
-    oQueAconteceu: 'A SEFAZ já recebeu uma nota com este número. Pode ser que ela já esteja autorizada.',
-    oQueCorrigir: ['Emita de novo: o sistema consulta a SEFAZ e recupera a autorização, se houver'],
-    tentarDeNovo: true,
+    oQueAconteceu: 'A SEFAZ já recebeu uma nota com este número. Ela pode já estar autorizada, por isso o sistema não deixa abandonar a venda.',
+    oQueCorrigir: ['Toque em Consultar na SEFAZ: se a nota já foi autorizada, a venda é finalizada com ela', 'Se continuar assim, avise o suporte: o número pode estar autorizado e não pode ser inutilizado'],
+    suporte: true,
   },
   '539': {
-    oQueAconteceu: 'A SEFAZ já recebeu uma nota com este número e outra chave.',
-    oQueCorrigir: ['Emita de novo: o sistema consulta a SEFAZ', 'Se continuar, abandone a venda e lance de novo (o número vai para a inutilização)'],
-    tentarDeNovo: true,
+    oQueAconteceu: 'A SEFAZ já recebeu uma nota com este número e outra chave. Ela pode já estar autorizada, por isso o sistema não deixa abandonar a venda.',
+    oQueCorrigir: ['Toque em Consultar na SEFAZ: se a nota já foi autorizada, a venda é finalizada com ela', 'Se continuar assim, avise o suporte: o número pode estar autorizado e não pode ser inutilizado'],
+    suporte: true,
   },
   '108': {
     oQueAconteceu: 'O serviço da SEFAZ está parado no momento.',
@@ -103,6 +103,42 @@ const GENERICA: Modelo = {
     'Se não souber o que fazer, avise o suporte',
   ],
 }
+
+const MOTIVO_DENEGACAO: Record<string, string> = {
+  '301': 'irregularidade fiscal da loja (o emitente)',
+  '302': 'irregularidade fiscal do cliente identificado na nota (o destinatário)',
+  '303': 'destinatário não habilitado a operar neste estado',
+}
+
+/** Denegação (cStat 110, 301, 302, 303): a SEFAZ negou o uso da nota por problema do emitente ou do destinatário.
+ * Não se corrige no cadastro do produto e emitir de novo não resolve: é caso de suporte e do contador. */
+export function explicarDenegada(cstat: string | null): Explicacao {
+  const motivo = (cstat && MOTIVO_DENEGACAO[cstat]) || 'situação irregular da loja ou do cliente'
+  return {
+    oQueAconteceu: `A SEFAZ negou o uso desta NFC-e por ${motivo}. Isso não se corrige no cadastro do produto, e emitir de novo não resolve.`,
+    oQueCorrigir: ['Avise o suporte e o contador com o número da nota e o código da SEFAZ', 'A venda continua aguardando e o caixa não fecha até o suporte resolver'],
+    suporte: true,
+  }
+}
+
+/** NFC-e 'pendente': a SEFAZ não respondeu (ou o serviço fiscal caiu). Pode ter sido autorizada: não se abandona nem se inutiliza. */
+export function explicarSemResposta(temChave: boolean): Explicacao {
+  return temChave
+    ? {
+        oQueAconteceu: 'A SEFAZ não respondeu a tempo. A nota pode ter sido autorizada mesmo assim, por isso o sistema não deixa abandonar a venda.',
+        oQueCorrigir: ['Toque em Consultar na SEFAZ: se ela já autorizou, a venda é finalizada', 'Se a SEFAZ responder que não conhece a nota, aparece o Emitir de novo: a venda mantém o mesmo número'],
+        tentarDeNovo: true,
+      }
+    : {
+        oQueAconteceu: 'A nota ainda não foi confirmada pela SEFAZ (o serviço fiscal não respondeu ou a transmissão está desligada). Por isso o sistema não deixa abandonar a venda.',
+        oQueCorrigir: ['Emita de novo: a venda mantém o mesmo número', 'Se continuar sem resposta, avise o suporte'],
+        tentarDeNovo: true,
+      }
+}
+
+/** cStat de duplicidade: a SEFAZ já tem uma nota com este número, que pode estar autorizada. Nunca se abandona nem se inutiliza. */
+export const DUPLICIDADE = ['204', '539']
+export const ehDuplicidade = (cstat: string | null | undefined) => !!cstat && DUPLICIDADE.includes(cstat)
 
 export function explicar(cstat: string | null, codigoProduto: string | null): Explicacao {
   const m = (cstat && MAPA[cstat]) || GENERICA
