@@ -1,5 +1,6 @@
 ---
 name: pdv-venda
+model: sonnet
 description: Tela de venda do DAV e da NFC-e do PDV Smoke House: busca, cupom, quantidade e cancelamento de item, vendas simultâneas F7/F8, teclas, menu F11, formas de pagamento, prazo no F3 e pré-visualização do cupom.
 ---
 

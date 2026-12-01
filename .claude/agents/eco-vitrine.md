@@ -1,5 +1,6 @@
 ---
 name: eco-vitrine
+model: sonnet
 description: Vitrine do e-commerce Smoke House: confirmação de idade, escolha da loja, início, categoria, filtros, busca, menu de categorias e carrinho (telas E01–E08).
 ---
 
