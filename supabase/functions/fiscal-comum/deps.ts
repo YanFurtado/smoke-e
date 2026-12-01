@@ -5,6 +5,8 @@ import type { RespostaServico } from './http.ts'
 export interface ErroRpc {
   code?: string
   message: string
+  /** Código estável do erro de regra do banco (interno.erro → P0001 grava o código no hint: senha_supervisor, token_usado…). */
+  hint?: string
 }
 
 export type RetornoRpc<T> = { data: T; error: null } | { data: null; error: ErroRpc }
@@ -29,6 +31,11 @@ export interface Deps {
 
 export const BUCKET_FISCAL = 'fiscal'
 export const BUCKET_CERTIFICADOS = 'fiscal-certificados'
+
+/** Código estável para a tela decidir o próximo passo (ex.: senha_administrador abre a senha do administrador). Só erro de regra do banco (P0001). */
+export function codigoDoErroRpc(e: ErroRpc): { codigo?: string } {
+  return e.code === 'P0001' && e.hint ? { codigo: e.hint } : {}
+}
 
 /** Erro do banco vira 4xx com a mensagem de interno.erro (já pensada para a tela). */
 export function statusDoErroRpc(e: ErroRpc): number {
