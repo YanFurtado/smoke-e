@@ -1,6 +1,6 @@
 // N07 · leitura da NFC-e rejeitada (RLS por loja), reemissão pela função fiscal-emitir (P15: mesmo número)
 // e abandono pela RPC abandonar_nfce_rejeitada (senha do supervisor: autorizadores + autorizar).
-import { abandonarNfceRejeitada, autorizadores, autorizar, ErroRpc, paraErroRpc } from '@/lib/rpc'
+import { abandonarNfceRejeitada, autorizadores, autorizar, ErroRpc, paraErroRpc, tratarNfceDenegada } from '@/lib/rpc'
 import { supabase } from '@/lib/supabase/cliente'
 
 export interface ItemRejeicao {
@@ -143,4 +143,20 @@ export async function listarAutorizadores(lojaId: string) {
 
 export function pedirToken(autorizadorId: string, senha: string, motivo: string): Promise<string> {
   return autorizar({ p_acao: ACAO_ABANDONAR, p_autorizador_id: autorizadorId, p_senha: senha, p_motivo: motivo })
+}
+
+// NFC-e denegada (cStat 110, 301, 302, 303): saída PROVISÓRIA (aguarda o contador), senha do administrador (fiscal.tratar_denegada).
+// tratar_nfce_denegada cancela a venda (estoque e crédito voltam), registra a denegação e NÃO inutiliza o número (usado pela SEFAZ).
+export const ACAO_DENEGADA = 'fiscal.tratar_denegada'
+
+export async function tratarDenegada(vendaId: string, motivo: string, token: string | null): Promise<void> {
+  await tratarNfceDenegada({ p_venda_id: vendaId, p_motivo: motivo, p_token: token ?? undefined })
+}
+
+export async function listarAdministradores(lojaId: string) {
+  return (await autorizadores({ p_acao: ACAO_DENEGADA, p_loja_id: lojaId })) ?? []
+}
+
+export function pedirTokenAdministrador(autorizadorId: string, senha: string, motivo: string): Promise<string> {
+  return autorizar({ p_acao: ACAO_DENEGADA, p_autorizador_id: autorizadorId, p_senha: senha, p_motivo: motivo })
 }

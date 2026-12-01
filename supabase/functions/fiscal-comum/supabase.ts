@@ -3,7 +3,7 @@
 //
 // Segredos das functions (nunca no repositório): SUPABASE_URL, SUPABASE_ANON_KEY,
 // SUPABASE_SERVICE_ROLE_KEY, NFE_SERVICE_URL (http://nfe-service:8100), NFE_SERVICE_TOKEN,
-// NFE_SERVICE_TIMEOUT_MS, CALC_RTC_URL (http://calculadora-rtc:8080/api), FISCAL_CRON_SEGREDO,
+// NFE_SERVICE_TIMEOUT_MS (≥ 2 × NFE_TIMEOUT_SEFAZ + 2 s + folga; padrão 60000 com os 20 s do serviço), CALC_RTC_URL (http://calculadora-rtc:8080/api), FISCAL_CRON_SEGREDO,
 // FISCAL_ORIGENS (origens do navegador, separadas por vírgula; vazio = '*').
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 import type { Deps, RetornoRpc } from './deps.ts'
@@ -35,7 +35,7 @@ export function criarDeps(req: Request): Deps {
   const cfgServico = {
     url: env('NFE_SERVICE_URL'),
     token: env('NFE_SERVICE_TOKEN'),
-    timeoutMs: Number(env('NFE_SERVICE_TIMEOUT_MS', false) || 45000),
+    timeoutMs: Number(env('NFE_SERVICE_TIMEOUT_MS', false) || 60000),
   }
   return {
     async usuario() {
@@ -55,7 +55,9 @@ export function criarDeps(req: Request): Deps {
     async lerComoUsuario<T>(tabela: string, colunas: string, filtro: Record<string, string>) {
       let q = comoUsuario.from(tabela).select(colunas)
       for (const [k, v] of Object.entries(filtro)) q = q.eq(k, v)
-      const { data } = await q.maybeSingle()
+      const { data, error } = await q.maybeSingle()
+      // Erro de leitura não vira "não achou": quem chamou decide com a informação certa (ex.: a chave anterior da nota).
+      if (error) throw new Error(`falha ao ler ${tabela}`)
       return (data ?? null) as T | null
     },
     async baixar(bucket: string, caminho: string) {
@@ -66,6 +68,22 @@ export function criarDeps(req: Request): Deps {
       const { error } = await admin.storage.from(bucket).upload(caminho, bytes, { contentType: tipo, upsert: true })
       if (error) console.error(`fiscal: falha ao gravar ${bucket}/${caminho}`)
       return !error
+    },
+    async listar(bucket: string, pasta: string) {
+      const { data, error } = await admin.storage.from(bucket).list(pasta, { limit: 1000 })
+      if (error) throw new Error(`falha ao listar ${bucket}/${pasta}`)
+      return (data ?? []).map((f) => `${pasta}/${f.name}`)
+    },
+    async eventoDeCancelamento(nfceId: string) {
+      const { data, error } = await admin
+        .from('eventos_fiscais')
+        .select('id, situacao')
+        .eq('nfce_id', nfceId)
+        .in('tipo', ['cancelamento', 'cancelamento_substituicao'])
+        .order('criado_em', { ascending: false })
+        .limit(1)
+      if (error) throw new Error('falha ao ler eventos_fiscais')
+      return ((data ?? [])[0] ?? null) as { id: string; situacao: string } | null
     },
     async urlAssinada(bucket: string, caminho: string, segundos: number) {
       const { data, error } = await admin.storage.from(bucket).createSignedUrl(caminho, segundos)

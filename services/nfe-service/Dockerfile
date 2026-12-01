@@ -37,6 +37,8 @@ COPY src/ ./src/
 COPY public/ ./public/
 COPY tests/ ./tests/
 COPY phpunit.xml.dist ./
+# Sintaxe de todo o PHP antes dos testes: o PHP não roda fora do contêiner, então é aqui que um erro de digitação aparece primeiro.
+RUN find src public tests -name '*.php' -print0 | xargs -0 -n1 php -l
 RUN vendor/bin/phpunit
 
 # ---------------------------------------------------------------------------- imagem final

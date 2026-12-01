@@ -94,6 +94,8 @@ final class Payload
             'serie' => (int) ($no['serie'] ?? 0),
             'numero' => (int) ($no['numero'] ?? 0),
             'dh_emi' => isset($no['dh_emi']) && $no['dh_emi'] !== '' ? (string) $no['dh_emi'] : null,
+            // Reemissão do mesmo número: o cNF da chave anterior (posições 36 a 43), para a chave não mudar a cada tentativa.
+            'cnf' => isset($no['cnf']) && $no['cnf'] !== '' ? (string) $no['cnf'] : null,
             'natureza' => self::texto($no['natureza'] ?? '') ?: 'VENDA AO CONSUMIDOR',
             'contingencia' => null,
             'informacoes_complementares' => self::texto($no['informacoes_complementares'] ?? '') ?: null,
@@ -107,6 +109,9 @@ final class Payload
         }
         if ($nota['dh_emi'] !== null && !self::dataHoraComFuso($nota['dh_emi'])) {
             $e[] = 'nota.dh_emi no formato AAAA-MM-DDThh:mm:ss-03:00 (hora do servidor)';
+        }
+        if ($nota['cnf'] !== null && (!preg_match('/^\d{8}$/', $nota['cnf']) || (int) $nota['cnf'] === $nota['numero'])) {
+            $e[] = 'nota.cnf com 8 dígitos e diferente do número da nota (é o cNF da chave anterior)';
         }
         if (mb_strlen($nota['natureza']) > 60) {
             $e[] = 'nota.natureza com até 60 caracteres';

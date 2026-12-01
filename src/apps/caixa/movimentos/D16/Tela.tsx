@@ -15,7 +15,7 @@ import { JanelaAlterarPagamento } from './JanelaAlterarPagamento'
 import { JanelaWhatsapp } from './JanelaWhatsapp'
 import { MenuAcoes } from './MenuAcoes'
 import { BotaoPeriodo, type ValorPeriodo } from './Periodo'
-import { acoesDoDav, cupomDoDetalhe, FILTROS, passaNoFiltro, situacaoDoDav, type AcaoDav, type Filtro } from './regras'
+import { acoesDoDav, cupomDoDetalhe, FILTROS, passaNoFiltro, semFormaParaTrocar, situacaoDoDav, type AcaoDav, type Filtro } from './regras'
 import { montarTicketTroca } from './ticket'
 import type { PropsJanelaVenda } from './tipos'
 
@@ -329,7 +329,7 @@ export default function DavsEmitidos() {
       {menu && (
         <MenuAcoes
           rotulo={`Ações do DAV ${numero6(menu.dav.numero)}`}
-          itens={acoesDoDav(menu.dav, TELAS)}
+          itens={acoesDoDav(menu.dav, TELAS, { semFormaParaTrocar: detalhe?.id === menu.dav.id && semFormaParaTrocar(detalhe) })}
           ponto={menu.ponto}
           aoEscolher={(acao) => void escolherAcao(acao, menu.dav)}
           aoFechar={() => setMenu(null)}

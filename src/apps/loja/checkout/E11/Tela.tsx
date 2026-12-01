@@ -3,9 +3,11 @@
   Pix (com o desconto da loja), cartão de crédito em até 3x sem juros, débito, carteira digital e dinheiro com
   troco. Sem boleto (P7). O Pix com QR depende da API PIX: por enquanto a loja combina o pagamento pelo WhatsApp.
   "Confirmar pedido" cria o pedido em loja_criar_pedido com o uuid_local do rascunho, guarda para a E12 o que o
-  servidor devolveu, esvazia o carrinho e abre /loja/<sigla>/pedido/<código>.
-  uuid_local: depois de falha de rede ou de servidor o uuid fica (se o pedido chegou, o servidor devolve o mesmo e
-  não reserva duas vezes; a E12 avisa se o total veio diferente); só depois de recusa de regra, com algo mudado, é novo.
+  servidor devolveu (itens, totais, criado_em), esvazia o carrinho e abre /loja/<sigla>/pedido/<código>.
+  Pedido em dobro: depois de falha de rede ou de servidor, antes de enviar de novo a tela pergunta
+  loja_pedido_por_uuid; se o pedido já chegou, segue para a E12 com ele. Se o servidor recusar com
+  uuid_local_em_uso (mesmo uuid com outros itens, forma ou entrega), faz a mesma pergunta; sem pedido, uuid novo.
+  Troco recusado (troco_insuficiente) aparece no campo do troco.
   Preço: vale o do loja_catalogo (useItensDoResumo), não o guardado no carrinho; o botão só libera com ele lido.
 */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -13,7 +15,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { Icone, useTamanho, useTeclas } from '@/ui'
 import { reais } from '@/ui/formato'
 import { BotaoLoja, CampoLoja, TituloPincel } from '@/ui/loja'
-import { lojaCriarPedido, ErroRpc } from '@/lib/rpc'
+import { lojaCriarPedido, lojaPedidoPorUuid, ErroRpc, type PedidoCriado } from '@/lib/rpc'
 import { caminhoLoja } from '@/apps/loja/_moldura/caminhos'
 import { useLojaAtual } from '@/apps/loja/_moldura/contexto'
 import { IconeWhatsApp } from '@/apps/loja/_moldura/Icones'
@@ -21,13 +23,28 @@ import { caminhoCheckout } from '../_comum/caminhos'
 import { EtapaFeita, Etapas, MigalhasCheckout } from '../_comum/Etapas'
 import { useItensDoResumo } from '../_comum/itens'
 import { FORMAS_PAGAMENTO, lerValor, rotuloPagamento } from '../_comum/pagamento'
-import { assinaturaPedido, gravarPedidoEnviado, lerMensagemPedido, montarPedido, pagamentoConfere } from '../_comum/pedido'
-import { apagarRascunho, falhaIncerta, gravarRascunho, lerRascunho, marcarRecusada, prepararTentativa, type FormaPagamento, type PagamentoRascunho, type RascunhoPedido } from '../_comum/rascunho'
+import { gravarPedidoEnviado, montarPedido, montarPedidoEnviado } from '../_comum/pedido'
+import { apagarRascunho, comUuidNovo, falhaIncerta, gravarRascunho, lerRascunho, type FormaPagamento, type PagamentoRascunho, type RascunhoPedido } from '../_comum/rascunho'
 import { ResumoLateral, ResumoRecolhido } from '../_comum/Resumo'
 import { calcularTotais, parcelasMaximas } from '../_comum/totais'
 
 type Erros = Partial<Record<'troco' | 'maioridade', string>>
 const ERROS_DE_CARRINHO = new Set(['sem_estoque', 'produto_indisponivel', 'carrinho_vazio', 'quantidade_invalida'])
+const ERROS_DE_TROCO = new Set(['troco_insuficiente', 'troco_invalido'])
+
+/**
+  O pedido que já está no servidor com este uuid_local (últimas 24 h) ou null. Sem rede ou com erro do servidor
+  a pergunta falha junto (não dá para saber); qualquer outro erro conta como "não achei" e o envio segue, porque
+  o loja_criar_pedido recusa com uuid_local_em_uso se houver um pedido diferente com o mesmo uuid.
+*/
+async function pedidoJaCriado(uuidLocal: string): Promise<PedidoCriado | null> {
+  try {
+    return await lojaPedidoPorUuid({ p_uuid_local: uuidLocal })
+  } catch (erro) {
+    if (erro instanceof ErroRpc && falhaIncerta(erro.codigo)) throw erro
+    return null
+  }
+}
 
 export default function CheckoutPagamento() {
   const { loja, sigla, carrinho, colaborador, painel, abrirPainel } = useLojaAtual()
@@ -103,44 +120,32 @@ export default function CheckoutPagamento() {
     if (e.maioridade) return refMaior.current?.focus()
     setFalha(null)
     setEnviando(true)
-    // uuid_local: ver prepararTentativa (só troca depois de recusa de regra)
-    const base: RascunhoPedido = { ...r, pagamento, observacao, etapas: { ...r.etapas, pagamento: true } }
-    const final = gravarRascunho(prepararTentativa(base, assinaturaPedido(montarPedido(base, carrinho.itens, observacao))))
-    rascunho.current = final
-    try {
-      const criado = await lojaCriarPedido({ p_loja: loja.codigo, p_pedido: montarPedido(final, carrinho.itens, observacao) })
-      const totalServidor = Number(criado.total)
-      // itens e contas só do que o servidor devolveu (da mensagem dele); sem ler, ou lendo um total que não bate com o dele, nada de contas da tela
-      const lido = lerMensagemPedido(criado.mensagem_whatsapp)
-      const doServidor = lido && Math.abs(lido.total - totalServidor) < 0.005 ? lido : null
-      const totalDiferente = Math.abs(totalServidor - totais.total) >= 0.005
-      const pagamentoDiferente = pagamentoConfere(criado.mensagem_whatsapp, pagamento) === false
-      gravarPedidoEnviado({
-        versao: 1,
-        sigla,
-        codigo: criado.codigo,
-        total: totalServidor,
-        mensagemWhatsApp: criado.mensagem_whatsapp,
-        whatsappLoja: (criado.whatsapp_loja || loja.whatsapp).replace(/\D/g, ''),
-        itens: doServidor?.itens ?? null,
-        totais: doServidor
-          ? { subtotal: doServidor.subtotal, promocao: doServidor.promocao, descontoPix: doServidor.descontoPix, taxaEntrega: doServidor.taxaEntrega }
-          : null,
-        conferir: totalDiferente || pagamentoDiferente ? { totalNaTela: totais.total, totalDiferente, pagamentoDiferente } : null,
-        entrega: final.entrega!,
-        pagamento,
-        cliente: { nome: final.cliente!.nome, whatsapp: final.cliente!.whatsapp, nascimento: final.cliente!.nascimento },
-        prazoEntrega: loja.prazoEntrega,
-      })
+    const salvar = (novo: RascunhoPedido) => (rascunho.current = gravarRascunho(novo))
+    let atual = salvar({ ...r, pagamento, observacao, etapas: { ...r.etapas, pagamento: true } })
+
+    /** O servidor devolveu o pedido (novo, repetido ou achado pelo uuid): guarda para a E12, esvazia o carrinho e vai para ela. */
+    const concluir = (criado: PedidoCriado, chegouAntes: boolean) => {
+      gravarPedidoEnviado(
+        montarPedidoEnviado(criado, {
+          sigla,
+          whatsappLoja: loja.whatsapp,
+          entrega: atual.entrega!,
+          pagamento,
+          cliente: { nome: atual.cliente!.nome, whatsapp: atual.cliente!.whatsapp, nascimento: atual.cliente!.nascimento },
+          prazoEntrega: loja.prazoEntrega,
+          carrinho: carrinho.itens,
+          totalNaTela: totais.total,
+          chegouAntes,
+        }),
+      )
       // primeiro sai da tela, depois esvazia: com o carrinho vazio esta tela mandaria de volta para a E09
       enviado.current = true
       navegar(caminhoCheckout.enviado(sigla, criado.codigo), { replace: true })
       apagarRascunho(sigla)
       carrinho.limpar()
-    } catch (erro) {
-      const er = erro instanceof ErroRpc ? erro : null
-      // recusa de regra: o servidor desfez tudo; o próximo envio, se mudar algo, leva uuid novo
-      if (!falhaIncerta(er?.codigo)) rascunho.current = gravarRascunho(marcarRecusada(rascunho.current ?? final))
+    }
+
+    const mostrarFalha = (er: ErroRpc | null) => {
       setFalha({
         mensagem:
           er?.codigo === 'sem_conexao'
@@ -151,6 +156,38 @@ export default function CheckoutPagamento() {
         carrinho: !!er && ERROS_DE_CARRINHO.has(er.codigo),
       })
       setEnviando(false)
+    }
+
+    try {
+      // houve envio sem resposta certa: o pedido pode ter chegado, então pergunta antes de criar outro
+      if (atual.envioIncerto) {
+        const jaCriado = await pedidoJaCriado(atual.uuidLocal)
+        if (jaCriado) return concluir(jaCriado, true)
+      }
+      atual = salvar({ ...atual, envioIncerto: true }) // vale como incerto até o servidor responder
+      concluir(await lojaCriarPedido({ p_loja: loja.codigo, p_pedido: montarPedido(atual, carrinho.itens, observacao) }), false)
+    } catch (erro) {
+      const er = erro instanceof ErroRpc ? erro : null
+      if (er?.codigo === 'uuid_local_em_uso') {
+        // este uuid já tem um pedido diferente: se ele existe, é o que vale; senão, uuid novo e a pessoa confirma de novo
+        try {
+          const jaCriado = await lojaPedidoPorUuid({ p_uuid_local: atual.uuidLocal })
+          if (jaCriado) return concluir(jaCriado, true)
+        } catch (falhaConsulta) {
+          return mostrarFalha(falhaConsulta instanceof ErroRpc ? falhaConsulta : null)
+        }
+        salvar(comUuidNovo(atual))
+        setFalha({ mensagem: 'Não encontramos o seu pedido anterior. Confira o pedido e toque em Confirmar de novo.', carrinho: false })
+        return setEnviando(false)
+      }
+      if (!falhaIncerta(er?.codigo)) salvar({ ...atual, envioIncerto: false }) // recusa de regra: o servidor desfez tudo
+      if (er && ERROS_DE_TROCO.has(er.codigo)) {
+        setErros((x) => ({ ...x, troco: er.message }))
+        setEnviando(false)
+        setTimeout(() => refTroco.current?.focus(), 0) // o campo estava desligado enquanto enviava
+        return
+      }
+      mostrarFalha(er)
     }
   }
 

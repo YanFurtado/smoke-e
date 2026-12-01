@@ -58,8 +58,36 @@ O executor manda cada arquivo para `ssh smokehousevps` → `docker exec apps_sup
 - Variáveis: `PDV_SSH`, `PDV_DB_CONTAINER`, `PDV_DB` (para apontar um banco de teste), `PDV_DB_USER`, `PDV_RPC_TEMPO` (segundos por comando, 60), `PDV_SSH_MUX=0`.
 
 Cuidados:
-- `nextval()` **não volta** no rollback. RPC que numera com sequence gasta número de verdade a cada teste. Numerar com tabela de contador (`update ... returning`) volta no rollback.
+- `nextval()` **não volta** no rollback. RPC que numera com sequence gasta número de verdade a cada teste. Numerar com tabela de contador (`update ... returning`) volta no rollback. Por isso os testes de dinheiro **não criam produto** (`produtos.codigo` usa sequence): usam produtos do BD-08 com preço e estoque ajustados dentro da transação.
 - O teste segura bloqueios de linha até o rollback (menos de 1 s por arquivo). Arquivos rodam um de cada vez.
+
+### Testes de dinheiro e estoque (QA-02)
+
+Cada arquivo é autossuficiente (o executor não deixa `\i`): o bloco "preâmbulo comum" no começo define, em `pg_temp`, `como(login)` (JWT simulado), `tenta(sql)` (devolve `ok` ou `mensagem [código estável]`, para conferir o texto da especificação e o `hint` de `interno.erro`), `vender(...)` e `forma(loja, tipo)`. Cada teste troca a senha dos usuários de teste dentro da transação, abre um caixa novo no Terminal 01 da PNZ e fixa o relógio com `set local app.agora`.
+
+| Arquivo | Cartão | O que prova |
+|---|---|---|
+| `caixa/CX-03-cancelar-venda.sql` | CX-03 | prévia e cancelamento: estoque volta à Frente, crédito e PIX estornados, `cancelamentos`, token do supervisor, bloqueios (prazo com parcela paga, devolução, importado, caixa fechado), resumo do caixa |
+| `caixa/CX-05-troca.sql` | CX-05 · P11 | crédito de troca pelo valor pago de fato, crédito na venda aberta, desfazer, sobra, ticket, senha, prazo de 7 dias, volta ao estoque |
+| `caixa/CX-05-devolucao.sql` | CX-05 · P10 | devolução em dinheiro, crédito e outra forma; a prazo abate a parcela mais nova primeiro e só o excedente volta; desfazer baixa depois de devolução |
+| `prazo/BD-06-baixa-duas-parcelas.sql` | BD-06 | as duas parcelas do desenho H15 (hoje 24/11/2026): devido 318,76, pago 300,00, resta 18,76; encargos antes do principal; desfazer só no mesmo dia; recibo que substitui |
+| `estoque/ES-04-transferencia.sql` | ES-04 | transferir e desfazer, saldo nunca negativo, reservado da Frente, uuid_local, período sem futuro |
+| `loja/ECO-01-pedido-site.sql` | ECO-01 | `loja_criar_pedido`: 3 por 2, Pix sobre (subtotal − promoção), taxa, uuid_local, sem boleto, 18+, reserva da Frente |
+| `vendas/VE-05-finalizar-venda.sql` | VE-05 | o que a D07 assume: pagamento misto com troco, forma sem troco, crédito do cliente, desconto e token, sobra de troca, NFC-e aguardando, finalizar duas vezes |
+
+Um teste que revela bug **falha de propósito** (o texto esperado é o da especificação). Aparecem no relatório do `pdv-qa` com RPC, cenário, esperado e obtido, e passam sozinhos quando o `pdv-banco` corrige.
+
+### Concorrência (várias sessões, `pdv_teste`)
+
+`npm run test:rpc:concorrente` (script `tests/rpc/banco/BD-04-numeracao-concorrente.ts`) não passa pelo executor: precisa de várias conexões ao mesmo tempo e de `commit` de verdade. Por isso **só roda no banco `pdv_teste`** (recusa `postgres`) e deixa as vendas do teste lá; `scripts/db/recriar-teste.sh` recomeça do zero. As sessões largam juntas por um advisory lock (barreira) e o script confere a sobreposição.
+
+| Argumento | Cenário |
+|---|---|
+| `numeracao` | BD-04: 200 finalizações (DAV e NFC-e) em 8 sessões, 4 terminais: sem número repetido, sem buraco, `numeracoes.ultimo` fecha, um pagamento por venda |
+| `estoque` | ES-04 e BD-03: quatro sessões transferem o último saldo do Fundo, dois terminais vendem o último da Frente: nunca negativo, nada a mais que o estoque |
+| `corridas` | duas sessões com o mesmo `p_uuid_local` em `registrar_troca` e `dar_baixa`; `finalizar_venda` duas vezes na mesma venda; troca e devolução do mesmo item |
+
+`--total 400` muda o total da numeração, `--rodadas 8` repete mais as corridas, `--estrito` reprova se não houver `pdv_teste`. Os mesmos arquivos `.sql` também rodam no `pdv_teste`: `PDV_DB=pdv_teste npm run test:rpc`.
 
 ## Relógio do servidor
 
@@ -170,5 +198,5 @@ Tudo dentro da pasta da tela (`src/apps/<app>/<área>/<código>/`), menos as cap
 
 ## Limitações conhecidas
 
-- **Um banco só.** Cada arquivo SQL vê exatamente o estado gravado (esquema + BD-08) e desfaz o que fez. Isso cumpre "banco recriado a cada rodada" para testes de uma sessão. Testes com **duas sessões no banco ao mesmo tempo** precisam de dados confirmados (commit) que as duas enxerguem e ficam **não testáveis** até existir um banco de teste isolado: as 200 finalizações concorrentes do BD-04, a reserva entre terminais no banco, o tempo real do BD-07. Proposta: um banco `pdv_teste` no mesmo Postgres, recriado a cada rodada pelas migrações + BD-08 (o executor já aceita `PDV_DB=pdv_teste`). Precisa de decisão do orquestrador e do `pdv-banco`.
+- **Duas sessões só no `pdv_teste`.** Cada arquivo SQL roda numa transação desfeita no fim (banco `postgres` intacto). O que precisa de duas conexões com `commit` (numeração concorrente, corridas por estoque e por `uuid_local`) roda pelo script de concorrência, só no `pdv_teste`. Ainda sem teste: o tempo real do BD-07 (o `pdv_teste` não tem o servidor Realtime ligado).
 - **Ponta a ponta contra a VPS** só lê. O que grava é simulado (`simularRpc`) até existir o banco isolado com um PostgREST apontando para ele.

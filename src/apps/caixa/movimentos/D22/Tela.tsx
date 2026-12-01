@@ -324,8 +324,8 @@ export default function FechamentoDeCaixa() {
               {/* No tablet os quatro quadros dividem 780 px: o número desce para 24 para caber "R$ 6.727,05". */}
               <div className="grid grid-cols-2 gap-3 tablet:grid-cols-4 tablet:max-computador:[&_.numeros]:text-[24px]">
                 <Quadro rotulo="Total recebido" valor={reais(resumo.total_recebido)} nota="Já sem as devoluções" />
-                <Quadro rotulo="Vendido no DAV" valor={reais(resumo.vendido_dav)} nota={contagem(resumo.qtd_vendas_dav, 'venda', 'vendas', resumo.davs_sem_nota)} />
-                <Quadro rotulo="Vendido no NFC-e" valor={reais(resumo.vendido_nfce)} nota={contagem(resumo.qtd_vendas_nfce, 'nota', 'notas')} />
+                <Quadro rotulo="Vendido no DAV" valor={reais(resumo.vendido_dav)} nota={notaDav(resumo)} />
+                <Quadro rotulo="Vendido no NFC-e" valor={reais(resumo.vendido_nfce)} nota={notaNfce(resumo)} />
                 <Quadro rotulo="Dinheiro na gaveta" valor={reais(resumo.dinheiro_gaveta)} nota="Com o fundo de troco" />
               </div>
 
@@ -335,7 +335,13 @@ export default function FechamentoDeCaixa() {
                     linhas={[
                       ...resumo.por_forma.flatMap((f): Linha[] => [
                         [nomeDaForma(f), f.total],
-                        ...(f.tipo === 'prazo' && (resumo.prazo_abatido ?? 0) > 0 ? [['Vendido a prazo', resumo.prazo_bruto ?? f.total + (resumo.prazo_abatido ?? 0), 'sub'] as Linha] : []),
+                        // PRAZO líquido = vendido − abatido por devolução/troca: a conta fica embaixo da própria linha do PRAZO.
+                        ...(f.tipo === 'prazo' && (resumo.prazo_abatido ?? 0) > 0
+                          ? [
+                              ['Vendido a prazo', resumo.prazo_bruto ?? f.total + (resumo.prazo_abatido ?? 0), 'sub'] as Linha,
+                              ['Abatido', -(resumo.prazo_abatido ?? 0), 'sub'] as Linha,
+                            ]
+                          : []),
                       ]),
                       ...(resumo.devolucoes > 0 ? [['Devoluções', -resumo.devolucoes] as [string, number]] : []),
                     ]}
@@ -351,9 +357,6 @@ export default function FechamentoDeCaixa() {
                       ['Recebido de clientes', resumo.recebido_clientes],
                       ['Devoluções em dinheiro', -resumo.devolucoes_dinheiro],
                       ...(resumo.cancelamentos_dinheiro > 0 ? [['Cancelamentos em dinheiro', -resumo.cancelamentos_dinheiro] as Linha] : []),
-                      ...((resumo.prazo_abatido ?? 0) > 0 ? [['Abatido no PRAZO', -(resumo.prazo_abatido ?? 0)] as Linha] : []),
-                      ...((resumo.davs_cancelados ?? 0) > 0 ? [[`DAVs cancelados (${resumo.davs_cancelados})`, resumo.davs_cancelados_valor ?? 0] as Linha] : []),
-                      ...((resumo.nfce_canceladas ?? 0) > 0 ? [['NFC-e canceladas', String(resumo.nfce_canceladas)] as Linha] : []),
                     ]}
                     total={['Dinheiro na gaveta', resumo.dinheiro_gaveta]}
                   />
@@ -399,9 +402,25 @@ export default function FechamentoDeCaixa() {
   )
 }
 
-function contagem(n: number, um: string, varios: string, semNota = 0): string {
-  const base = `${n} ${n === 1 ? um : varios}`
-  return semNota > 0 ? `${base} · ${semNota} sem NFC-e` : base
+function contagem(n: number, um: string, varios: string): string {
+  return `${n} ${n === 1 ? um : varios}`
+}
+
+/** "38 vendas · 2 sem NFC-e · 1 cancelado (R$ 45,00)": os cancelados saem do vendido e ficam à vista no quadro. */
+function notaDav(r: ResumoCaixa): string {
+  const partes = [contagem(r.qtd_vendas_dav, 'venda', 'vendas')]
+  if (r.davs_sem_nota > 0) partes.push(`${r.davs_sem_nota} sem NFC-e`)
+  const c = r.davs_cancelados ?? 0
+  if (c > 0) partes.push(`${c} ${c === 1 ? 'cancelado' : 'cancelados'} (${reais(r.davs_cancelados_valor ?? 0)})`)
+  return partes.join(' · ')
+}
+
+/** "14 notas · 2 canceladas". */
+function notaNfce(r: ResumoCaixa): string {
+  const partes = [contagem(r.qtd_vendas_nfce, 'nota', 'notas')]
+  const c = r.nfce_canceladas ?? 0
+  if (c > 0) partes.push(`${c} ${c === 1 ? 'cancelada' : 'canceladas'}`)
+  return partes.join(' · ')
 }
 
 function Pagina({ children, celularComBarra = false }: { children: ReactNode; celularComBarra?: boolean }) {

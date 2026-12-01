@@ -27,8 +27,10 @@ describe('N04 · regras', () => {
     expect(horaLocal('2026-11-24T20:42:00Z')).toBe('17:42')
   })
 
-  test('FS-08 · ações: DANFE e XML só quando guardados; cancelar desligado até a N06', () => {
-    expect(acoes(NOTAS[0])).toEqual({ danfe: true, xml: true, consultar: true, cancelar: false })
-    expect(acoes(NOTAS[6])).toMatchObject({ danfe: false, xml: false })
+  test('FS-08 · ações: DANFE e XML só quando guardados; cancelar só em NFC-e autorizada', () => {
+    expect(acoes(NOTAS[0])).toEqual({ danfe: true, xml: true, consultar: true, cancelar: true })
+    expect(acoes(NOTAS[6])).toMatchObject({ danfe: false, xml: false, cancelar: false }) // rejeitada
+    expect(acoes(NOTAS[5]).cancelar).toBe(false) // já cancelada
+    expect(acoes(NOTAS[3]).cancelar).toBe(false) // em contingência: ainda sem protocolo
   })
 })

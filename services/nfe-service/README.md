@@ -25,6 +25,19 @@ No primeiro build, gere e versione o `composer.lock` (`docker run --rm -v "$PWD"
 
 Variáveis: [.env.example](.env.example). Exemplo de serviço (não aplicado): [docker-compose.exemplo.yml](docker-compose.exemplo.yml).
 
+## Primeira subida (o PHP não roda fora do contêiner)
+
+Este código foi escrito sem PHP instalado na máquina de desenvolvimento: nenhum `php -l` nem PHPUnit rodou ainda. Antes de ligar a transmissão:
+
+```bash
+# 1) sintaxe (php -l em todo src, public e tests) + PHPUnit, tudo no build do alvo "teste"
+docker build --target teste -t smokehouse/nfe-service:teste services/nfe-service
+# 2) só se o 1 passar: a imagem de verdade
+docker build -t smokehouse/nfe-service services/nfe-service
+```
+
+Se o passo 1 falhar, o erro vem com arquivo e linha. Os testes que mais dependem de suposições sobre a sped-nfe, a conferir primeiro: `tests/AutorizarRespostaTest.php` (usa `createMock(Tools::class)` e respostas XML escritas à mão), `tests/ReemissaoDuplicidadeTest.php` (cNF reaproveitado) e o `Complements::toAuthorize` com a resposta da consulta (`retConsSitNFe`). O roteiro de homologação fica em [docs/](docs/).
+
 ## Rotas
 
 Todas `POST` com JSON, exceto `GET /healthz`. Erros: `401` sem token, `404` rota, `422 {erro, erros: [..]}` dados recusados (a lista inteira, para o HOST mostrar de uma vez), `500 {erro, id}` falha interna sem detalhe.
@@ -33,7 +46,8 @@ Todas `POST` com JSON, exceto `GET /healthz`. Erros: `401` sem token, `404` rota
 |---|---|---|
 | `/v1/nfce/montar` | Confere, calcula e monta o XML. Com `certificado`, também assina e valida no XSD (QR Code incluso). Para testes e pré-visualização | Não |
 | `/v1/nfce/emitir` | Monta, assina e transmite (autorização síncrona). Com `nota.contingencia`, devolve o XML tpEmis 9 assinado e o DANFE sem transmitir | Sim (guarda) |
-| `/v1/nfce/consultar` | Situação pela chave | Sim (guarda) |
+| `/v1/nfce/transmitir` | Segunda etapa da emissão: transmite o XML que `/v1/nfce/montar` (com `para_transmitir: true`) assinou e a Edge Function já guardou. Corpo: `{loja, ambiente, emitente, xml_assinado_base64, certificado, csc?}`. Mesma resposta do `emitir` (sem os itens e o IBS/CBS, que vieram da etapa 1) | Sim (guarda) |
+| `/v1/nfce/consultar` | Situação pela chave. Com `xmls_assinados_base64` (todos os XMLs que a loja guardou nas tentativas) e a nota autorizada, devolve também o procNFe (`xml_base64`), o DANFE e o `dh_emi` do XML que casou: é como se recupera nota autorizada cuja resposta se perdeu. Nota cancelada: devolve o procEventoNFe do cancelamento (`xml_evento_base64`) e o protocolo do evento | Sim (guarda) |
 | `/v1/nfce/cancelar` | Evento 110111, ou 110112 com `chave_substituta` | Sim (guarda) |
 | `/v1/nfce/inutilizar` | Inutiliza faixa da série | Sim (guarda) |
 | `/v1/sefaz/status` | Status do serviço da SEFAZ | Sim (guarda) |
@@ -53,6 +67,7 @@ Montado pelo banco (RPC proposta em `pdv/pedidos-banco/fiscal-0800.sql`). Dinhei
                 "endereco": { "logradouro": "", "numero": "", "bairro": "", "codigo_municipio": "2611101", "municipio": "", "cep": "", "fone": "" } },
   "nota": { "serie": 1, "numero": 123,                   // série do terminal (1 = Terminal 01, 2 = Terminal 02)
             "dh_emi": "2026-11-30T10:00:00-03:00",       // hora do servidor (agora() do banco)
+            "cnf": "12345678",                           // opcional: reemissão do mesmo número reusa o cNF da chave anterior (posições 36 a 43)
             "natureza": "VENDA AO CONSUMIDOR",
             "contingencia": null,                        // ou { "desde": "<dhCont>", "motivo": "15 a 256 caracteres" }
             "informacoes_complementares": "Venda 123 - Terminal 01" },
@@ -83,7 +98,7 @@ Montado pelo banco (RPC proposta em `pdv/pedidos-banco/fiscal-0800.sql`). Dinhei
 Resposta (200):
 
 ```jsonc
-{ "situacao": "montada" | "assinada" | "autorizada" | "rejeitada" | "denegada" | "contingencia" | "sem_resposta",
+{ "situacao": "montada" | "assinada" | "autorizada" | "rejeitada" | "denegada" | "contingencia" | "sem_resposta" | "ja_autorizada",
   "chave": "44 dígitos", "numero": 123, "serie": 1, "tp_emis": 1, "valor_total": "19.50",
   "cstat": "100", "motivo": "...", "protocolo": "...", "data_autorizacao": "...",
   "xml_base64": "...",              // autorizado (com protNFe), assinado ou só montado
@@ -94,6 +109,10 @@ Resposta (200):
   "itens": [{ "n_item": 1, "codigo": "000123", "base": "12.50", "ibscbs": {...}, "tributos_aprox": {...} }],
   "avisos": ["item 3: NCM 24022000 costuma ter ST ..."] }
 ```
+
+Quando a resposta vira `rejeitada` e quando não (revisão do N07): `rejeitada` só se a SEFAZ devolveu o protocolo da nota (`protNFe`) com um cStat de rejeição. Lote sem protocolo da nota (103 recebido, 105 em processamento, 106 não localizado, serviço parado, falha do lote), resposta que não deu para ler e qualquer exceção depois de transmitir voltam **200 `sem_resposta`**, com a chave e o `xml_assinado_base64`, nunca 422 nem 500: a nota pode estar autorizada, e a Edge Function só a recupera (consulta e procNFe) se receber a chave e o XML. Erros que ainda são 422 são os de antes de transmitir (dados, certificado, schema, transmissão desligada).
+
+Duplicidade (cStat 204 e 539): a SEFAZ já tem uma nota com este número, que pode estar autorizada. O serviço consulta a chave que a SEFAZ conhece (no 539 ela vem no xMotivo, `[chNFe:...]`, e é a da tentativa anterior). Autorizada e com o mesmo XML: `autorizada`. Autorizada com outro XML (outra chave ou outro digest): `ja_autorizada`, com `chave_autorizada` e `protocolo`; o XML que vale é o assinado na tentativa anterior, que a Edge Function guarda e devolve em `/v1/nfce/consultar`. Qualquer outra resposta da consulta (não encontrada, cancelada, denegada, outra, sem resposta) e 539 sem chave: `sem_resposta` com `duplicidade: {chave, situacao, cstat, motivo}`, nunca `rejeitada`, para ninguém abandonar a venda e inutilizar um número autorizado. Cancelamento com cStat 573 (duplicidade de evento) consulta a chave: se a SEFAZ diz cancelada, volta `cancelada: true` com `ja_cancelada: true`.
 
 `sem_resposta` não vira contingência sozinho: quem decide é o caixa/banco (FS-06), que chama `emitir` de novo com `nota.contingencia`.
 

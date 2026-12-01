@@ -31,6 +31,12 @@ export interface Movimento {
   origem_tabela: string | null
   origem_id: string | null
   usuario: string | null
+  /**
+   * Ordem em que o banco gravou o movimento no local (coluna sequencial de `estoque_movimentos`, pedida ao
+   * pdv-banco; nome provisório `seq`). `criado_em` é a hora do início da transação, e duas transações
+   * simultâneas gravam a corrente fora de ordem. Com a sequência em todas as linhas, a conferência é exata.
+   */
+  seq?: number | null
 }
 
 export const ROTULO_TIPO: Record<string, string> = {
@@ -197,8 +203,9 @@ export interface OpcoesConferencia {
 /**
  * Confere os movimentos de cada local entre si e com o saldo atual:
  * - cada linha: saldo depois − saldo antes = quantidade;
- * - a corrente fecha, na ordem do horário: o saldo depois de um movimento é o saldo antes do seguinte, sem
- *   movimento faltando. Só movimentos do mesmo horário podem trocar de lugar para fechar a corrente;
+ * - a corrente fecha, na ordem em que o banco gravou (`seq`, quando vem) ou na do horário: o saldo depois de um
+ *   movimento é o saldo antes do seguinte, sem movimento faltando. Sem `seq`, só movimentos a até 5 segundos uns
+ *   dos outros (grupo) podem trocar de lugar, e a ordem do grupo vem do encadeamento dos saldos;
  * - a soma das quantidades leva do saldo inicial ao final;
  * - período a partir do cadastro: o saldo inicial é zero (sem movimento, o saldo atual também);
  * - período até hoje: o saldo final é o saldo atual do local (sem movimento, vale o que o período antes deixou,
@@ -215,27 +222,58 @@ export function instanteEmMicros(iso: string): number {
   return Date.parse(semFracao) * 1000 + Number(fracao.padEnd(6, '0').slice(0, 6))
 }
 
-/** Ordem que encadeia os movimentos do mesmo horário a partir do saldo corrente (null = livre); null se não há. */
-function encadear(restantes: Movimento[], corrente: number | null, ate: Movimento[] = []): Movimento[] | null {
-  if (restantes.length === 0) return ate
-  for (let i = 0; i < restantes.length; i++) {
-    const m = restantes[i]
-    if (corrente !== null && m.saldo_antes !== corrente) continue
-    const r = encadear([...restantes.slice(0, i), ...restantes.slice(i + 1)], m.saldo_depois, [...ate, m])
-    if (r) return r
-  }
-  return null
-}
+/**
+ * Inversão que a conferência aceita entre movimentos de horários próximos (sem a sequência do banco): `criado_em`
+ * é a hora do início da transação, e quem espera a trava grava depois de quem começou mais tarde. 5 segundos
+ * cobrem espera de trava e transação demorada; mais que isso é movimento faltando de verdade.
+ */
+export const JANELA_INVERSAO_MICROS = 5_000_000
 
-/** Grupo grande demais para tentar todas as ordens: só vale na ordem em que veio. */
-function naOrdemDada(g: Movimento[], corrente: number | null): Movimento[] | null {
-  let c = corrente
-  for (const m of g) {
-    if (c !== null && m.saldo_antes !== c) return null
+/**
+ * Ordem que encadeia os movimentos (arestas saldo antes → saldo depois) a partir do saldo corrente, ou null se não
+ * há (corrente null = livre: o início é o único saldo com saída a mais que entrada). É o caminho euleriano do grafo
+ * de saldos (Hierholzer, sem tentar ordens), então serve para qualquer quantidade de movimentos no mesmo instante.
+ * `movs` vem do mais antigo ao mais novo: entre ordens possíveis, a do horário é a preferida.
+ */
+export function encadear(movs: Movimento[], corrente: number | null): Movimento[] | null {
+  if (movs.length === 0) return []
+  const saem = new Map<number, Movimento[]>()
+  const saldo = new Map<number, number>() // saídas − entradas de cada saldo
+  for (const m of [...movs].reverse()) {
+    const lista = saem.get(m.saldo_antes) ?? []
+    lista.push(m) // o mais antigo fica por último: sai primeiro
+    saem.set(m.saldo_antes, lista)
+    saldo.set(m.saldo_antes, (saldo.get(m.saldo_antes) ?? 0) + 1)
+    saldo.set(m.saldo_depois, (saldo.get(m.saldo_depois) ?? 0) - 1)
+  }
+  let inicio = corrente
+  if (inicio === null) {
+    const cabecas = [...saldo].filter(([, n]) => n === 1)
+    if (cabecas.length > 1) return null
+    inicio = cabecas[0]?.[0] ?? movs[0].saldo_antes
+  }
+  const pilha: { no: number; via?: Movimento }[] = [{ no: inicio }]
+  const feito: Movimento[] = []
+  while (pilha.length > 0) {
+    const topo = pilha[pilha.length - 1]
+    const proximo = saem.get(topo.no)?.pop()
+    if (proximo) pilha.push({ no: proximo.saldo_depois, via: proximo })
+    else {
+      pilha.pop()
+      if (topo.via) feito.push(topo.via)
+    }
+  }
+  const ordem = feito.reverse()
+  if (ordem.length !== movs.length) return null
+  let c = inicio
+  for (const m of ordem) {
+    if (m.saldo_antes !== c) return null
     c = m.saldo_depois
   }
-  return g
+  return ordem
 }
+
+const hora = (iso: string) => iso.slice(0, 16).replace('T', ' ')
 
 function conferirLocal(local: LocalEstoque, linhas: Movimento[], saldoAtual: number, o: OpcoesConferencia): ConferenciaLocal {
   const atual = o.ateHoje ? saldoAtual : null
@@ -251,27 +289,40 @@ function conferirLocal(local: LocalEstoque, linhas: Movimento[], saldoAtual: num
   const ruim = linhas.find((m) => m.saldo_depois - m.saldo_antes !== m.quantidade)
   if (ruim) return falha(`O movimento de ${ruim.criado_em.slice(0, 10)} não fecha: ${ruim.saldo_antes} ${ruim.quantidade > 0 ? '+' : '−'} ${Math.abs(ruim.quantidade)} não dá ${ruim.saldo_depois}`)
 
-  // Do mais velho ao mais novo (a RPC devolve do mais novo ao mais velho). Grupos de mesmo horário podem se reordenar.
+  // Do mais velho ao mais novo (a RPC devolve do mais novo ao mais velho).
   const ordenadas = linhas
     .map((m, i) => ({ m, i, t: instanteEmMicros(m.criado_em) }))
     .sort((a, b) => a.t - b.t || b.i - a.i)
+  const comSeq = linhas.every((m) => m.seq != null)
+  // Com a sequência do banco a ordem é exata (um movimento por vez); sem ela, movimentos a poucos segundos uns dos
+  // outros formam um grupo e podem se reordenar para fechar a corrente.
   const grupos: Movimento[][] = []
-  let ultimoT: number | null = null
-  for (const { m, t } of ordenadas) {
-    if (t === ultimoT) grupos[grupos.length - 1].push(m)
-    else grupos.push([m])
-    ultimoT = t
+  if (comSeq) for (const m of [...linhas].sort((a, b) => Number(a.seq) - Number(b.seq))) grupos.push([m])
+  else {
+    let ultimoT: number | null = null
+    for (const { m, t } of ordenadas) {
+      if (ultimoT !== null && t - ultimoT <= JANELA_INVERSAO_MICROS) grupos[grupos.length - 1].push(m)
+      else grupos.push([m])
+      ultimoT = t
+    }
   }
+
   const cadeia: Movimento[] = []
-  let corrente: number | null = null
+  // Desde o cadastro a corrente parte de zero; senão, o primeiro grupo define de onde parte.
+  let corrente: number | null = o.desdeCadastro ? 0 : null
   for (const g of grupos) {
-    const ordem: Movimento[] | null = g.length <= 8 ? encadear(g, corrente) : naOrdemDada(g, corrente)
+    const ordem = encadear(g, corrente)
     if (!ordem) {
-      const p = g[0]
+      const p = g.find((m) => m.saldo_antes !== corrente) ?? g[0]
+      if (corrente === 0 && cadeia.length === 0 && o.desdeCadastro) {
+        // o primeiro grupo não parte de zero: diz de onde ele parte
+        const solto = encadear(g, null)
+        if (solto) return falha(`O primeiro movimento parte de ${solto[0].saldo_antes}, não de zero: falta movimento antes dele`, solto[0].saldo_antes, null)
+      }
       return falha(
         corrente === null
-          ? `Os movimentos de ${p.criado_em.slice(0, 16).replace('T', ' ')} não se encadeiam`
-          : `Falta movimento na linha do tempo: depois de ${corrente} vem um movimento que parte de ${p.saldo_antes} (${p.criado_em.slice(0, 16).replace('T', ' ')})`,
+          ? `Os movimentos de ${hora(p.criado_em)} não se encadeiam`
+          : `Falta movimento na linha do tempo: depois de ${corrente} vem um movimento que parte de ${p.saldo_antes} (${hora(p.criado_em)})`,
       )
     }
     cadeia.push(...ordem)
