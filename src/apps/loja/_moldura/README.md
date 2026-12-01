@@ -11,7 +11,7 @@ O tipo sai do `codigo` do `rota.tsx`:
 | `E01` | Só a tela (tela cheia, preta) |
 | `E02` | Só a tela, depois do 18+ |
 | `E03` a `E14` e a página não encontrada (`LOJA-404`) | 18+ obrigatório, loja válida na URL, **topo, faixa do colaborador (E15), barra de baixo no celular, rodapé, WhatsApp e painéis** |
-| `E09`, `E10`, `E11` (checkout) | No **celular**, modo checkout: **topo reduzido** (voltar, logo, "Finalizar pedido", sigla da loja; sem faixa de avisos nem busca), **sem** barra de baixo, rodapé e WhatsApp. A tela põe a própria barra fixa embaixo (total e Continuar). No tablet e no computador, tudo igual às outras telas da vitrine |
+| `E09`, `E10`, `E11` (checkout) | No **celular**, modo checkout: **topo reduzido** (voltar, logo, "Finalizar pedido", sigla da loja; sem faixa de avisos nem busca; o voltar leva à etapa anterior e, da E09, ao carrinho), **sem** barra de baixo, rodapé e WhatsApp. A tela põe a própria barra fixa embaixo (total e Continuar). No tablet e no computador, tudo igual às outras telas da vitrine |
 | `E12` (pedido enviado) | No **celular**, topo normal da loja, mas **sem** barra de baixo, rodapé e WhatsApp (a tela põe a barra fixa "Enviar pelo WhatsApp"). Tablet e computador: normal |
 | `E15` (link do colaborador) e prévias de teste (código terminando em `-previa`) | Passam direto: a E15 só confere, grava e manda para `/loja/<sigla>`, que pede a idade |
 | `C..` e `O..` (colaborador, donos) | Só o contexto (`useLoja`), sem topo e sem pedir idade |
@@ -92,14 +92,14 @@ export default painel
 | `categorias` | E07 | "Todas categorias" e "Categorias" da barra de baixo | idem. A E07 (`vitrine/E07/`) é o painel: caixa larga embaixo da barra de categorias (tablet e computador, com véu) ou tela cheia entre o topo e a barra de baixo (celular). Os stickers das categorias vêm de `stickerDaCategoria(slug)` em `./marca` |
 | `carrinho` | E08 | "Carrinho" do topo e da barra de baixo | idem |
 
-O painel recebe `fechar()` e cuida do próprio véu e do Esc (use `Sobreposicao`, `FolhaDeBaixoLoja` e `useTeclas` de `src/ui`). `--loja-topo` é a distância do alto da janela até o fim do topo fixo, em px, atualizada na rolagem. Os campos e botões do topo já têm `aria-expanded` e `aria-controls` (`loja-painel-busca`, `loja-painel-categorias`): use esses `id` no painel.
+O painel recebe `fechar()` e cuida do próprio véu e do Esc (use `Sobreposicao`, `FolhaDeBaixoLoja` e `useTeclas` de `src/ui`). `--loja-topo` é a distância do alto da janela até o fim do topo fixo, em px, atualizada na rolagem. `--loja-base` é a altura medida da barra de baixo do celular (com a área segura), e `0px` sem ela (tablet, computador e modo checkout): painéis e avisos usam `bottom: var(--loja-base)` em vez de supor 64 px. Os campos e botões do topo já têm `aria-expanded` e `aria-controls` (`loja-painel-busca`, `loja-painel-categorias`): use esses `id` no painel. O campo de busca é um `combobox` (`aria-autocomplete="list"`, `aria-controls="loja-painel-busca"`): a E06 põe esse `id` no `listbox` das sugestões (opções `role="option"`, `aria-selected` e `aria-activedescendant` no campo).
 
 ## Dados do banco
 
 Tudo pelos wrappers de `@/lib/rpc` (ECO-01), e só depois do 18+ (antes disso o site não consulta o banco).
 
 - `./dados.ts`: `vitrineLojas()` e `vitrineCategorias(sigla)` (de `lojaLojas()` e `lojaCategorias()`) montam `LojaPublica` e `CategoriaVitrine`. O que `loja_lojas()` ainda não devolve (nota e avaliações do Google, descrição curta, link do mapa, CNPJ) fica num complemento local até o `pdv-banco` acrescentar.
-- `./produtos.ts`: `useCatalogo(loja, { p_categoria_id, p_busca, p_ids, p_limite })` lê `lojaCatalogo()` (disponível na Frente, P6) e devolve `ProdutoVitrine` com `precoPix` (desconto Pix da loja) e `parcelas` (3x sem juros a partir de R$ 60, parcela mínima R$ 30). `paraProdutoVitrine`, `precoNoPix` e `parcelasDe` para quem lê de outro jeito.
+- `./produtos.ts`: `useCatalogo(loja, { p_categoria_id, p_busca, p_ids, p_limite })` lê `lojaCatalogo()` (disponível na Frente, P6) e devolve `ProdutoVitrine` com `precoPix` (desconto Pix da loja) e `parcelas` (3x sem juros a partir de R$ 60, parcela mínima R$ 30). `paraProdutoVitrine`, `precoNoPix` (em centavos inteiros, igual ao banco) e `parcelasDe` para quem lê de outro jeito. Para buscar: `useBuscaNoCatalogo(loja, texto)` de `vitrine/E06/catalogo.ts` (catálogo completo em cache de 1 minuto, completado pelo servidor acima de 1000 produtos).
 - `./CartaoDaVitrine.tsx`: `CartaoProduto` de `src/ui/loja` ligado ao carrinho (limite do disponível, selo "3 por 2", aviso "no carrinho"). Use nas prateleiras e listas (E03, E04, busca).
 - `./totais.ts`: `calcularTotais(itens, { promo3por2, descontoPixPct }, { pix, taxaEntrega })` e `parcelasMaximas`: as contas do carrinho e do checkout (3 por 2, Pix, taxa), iguais às de `loja_criar_pedido`. Um lugar só para E08 a E12; a cópia em `checkout/E09/totais.ts` pode virar `export * from '@/apps/loja/_moldura/totais'`.
 - `./exemplos-rpc.ts`: respostas de exemplo (iguais aos dados de teste do banco) para os testes:

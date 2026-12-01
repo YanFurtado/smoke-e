@@ -65,6 +65,7 @@ describe('E07 · Menu de categorias (tablet e computador)', () => {
     fireEvent.click(botao)
     const m = await menu()
     await waitFor(() => expect(within(m).getByRole('link', { name: /Sedas/ })).toHaveFocus())
+    expect(document.activeElement!.closest('nav')).toHaveAttribute('aria-label', 'Categorias da loja')
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Todas as categorias' })).toBeNull())
     expect(botao).toHaveFocus()
@@ -108,6 +109,16 @@ describe('E07 · Menu de categorias (tablet e computador)', () => {
 })
 
 describe('E07 · Menu de categorias (celular)', () => {
+  test('E07 · no celular o foco vai para a primeira categoria da lista, não para "Ver ofertas" do cartão que vem antes', async () => {
+    simularCelular()
+    renderApp('/loja/pnz/x')
+    const barra = await screen.findByRole('navigation', { name: 'Navegação da loja' })
+    fireEvent.click(within(barra).getByRole('button', { name: 'Categorias' }))
+    const tela = await screen.findByRole('region', { name: 'Categorias' })
+    await waitFor(() => expect(within(tela).getByRole('link', { name: /Sedas/ })).toHaveFocus())
+    expect(within(tela).getByRole('link', { name: 'Ver ofertas' })).not.toHaveFocus()
+  })
+
   test('E07 · "Categorias" da barra de baixo abre a tela: título, ofertas, lista com chevron e "Mais vendidos"', async () => {
     simularCelular()
     renderApp('/loja/pnz/x')
