@@ -3,14 +3,16 @@
 // número: corrigido o produto no HOST, "Emitir de novo" reemite com ele. "Abandonar a venda" pede a senha
 // do supervisor, cancela a venda (estoque e crédito voltam) e o número vai para a inutilização, e só vale com a
 // NFC-e 'rejeitada' (a SEFAZ respondeu que não). 'pendente' (sem resposta) pode estar autorizada: pede "Consultar
-// na SEFAZ". 'denegada' não se corrige no cadastro: mensagem de suporte, sem emitir nem abandonar.
+// na SEFAZ" e só deixa "Emitir de novo" depois que a SEFAZ disser que não conhece a nota (cada reemissão com chave
+// nova daria 539 e a nota pode estar autorizada). cStat 204 e 539 (duplicidade) também não abandonam: o número pode
+// estar autorizado. 'denegada' não se corrige no cadastro: mensagem de suporte, sem emitir nem abandonar.
 
 import { useEffect, useRef, useState } from 'react'
 import { ErroRpc } from '@/lib/rpc'
 import { useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, Icone, Janela, SenhaSupervisor, cx, useTamanho, useTeclas } from '@/ui'
 import * as dados from './dados'
-import { AVISO_CAMPO, ROTULO_CAMPO, explicar, explicarDenegada, explicarSemResposta, formatarCampo, itemDoMotivo, motivoLimpo } from './explicacao'
+import { AVISO_CAMPO, ROTULO_CAMPO, ehDuplicidade, explicar, explicarDenegada, explicarSemResposta, formatarCampo, itemDoMotivo, motivoLimpo } from './explicacao'
 
 export interface JanelaRejeicaoProps {
   aberta: boolean
@@ -22,6 +24,8 @@ export interface JanelaRejeicaoProps {
   aoFechar: () => void
   /** A SEFAZ autorizou na reemissão: o caixa imprime o DANFE (danfe_path) e segue. */
   aoAutorizada?: (r: dados.RespostaEmissao) => void
+  /** Por que a emissão não saiu (ex.: sem certificado, transmissão desligada, sem permissão): aparece no alto da janela. */
+  motivoInicial?: string
   /** Venda abandonada: o número fica para inutilizar. */
   aoAbandonada?: (nota: { serie: number; numero: number }) => void
 }
@@ -37,7 +41,7 @@ export function JanelaRejeicao(props: JanelaRejeicaoProps) {
   return <JanelaAberta {...props} nfceId={props.nfceId} />
 }
 
-function JanelaAberta({ nfceId, recusaLocal, aoFechar, aoAutorizada, aoAbandonada }: JanelaRejeicaoProps & { nfceId: string }) {
+function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutorizada, aoAbandonada }: JanelaRejeicaoProps & { nfceId: string }) {
   const { sessao } = useSessao()
   const celular = useTamanho() === 'celular'
   const [nota, setNota] = useState<dados.NotaRejeitada | null>(null)
@@ -52,6 +56,8 @@ function JanelaAberta({ nfceId, recusaLocal, aoFechar, aoAutorizada, aoAbandonad
   const [erroSenha, setErroSenha] = useState<string>()
   const [conferindo, setConferindo] = useState(false)
   const [consultando, setConsultando] = useState(false)
+  // Nota pendente com chave: só depois de a SEFAZ responder "não encontrada" o "Emitir de novo" aparece.
+  const [naoExisteNaSefaz, setNaoExisteNaSefaz] = useState(false)
   const botaoEmitir = useRef<HTMLButtonElement>(null)
 
   const carregar = async () => {
@@ -67,7 +73,7 @@ function JanelaAberta({ nfceId, recusaLocal, aoFechar, aoAutorizada, aoAbandonad
   }, [nfceId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const emitir = async () => {
-    if (!nota || enviando) return
+    if (!nota || enviando || !podeEmitir) return
     setEnviando(true)
     setAviso(null)
     try {
@@ -112,7 +118,10 @@ function JanelaAberta({ nfceId, recusaLocal, aoFechar, aoAutorizada, aoAbandonad
       }
       if (r.status === 200 && r.situacao === 'denegada') setAviso({ tom: 'erro', texto: 'A SEFAZ negou o uso da NFC-e (denegada)' })
       else if (r.status === 200 && r.situacao === 'cancelada') setAviso({ tom: 'erro', texto: 'A SEFAZ informa que esta NFC-e está cancelada. Avise o suporte' })
-      else if (r.status === 200 && r.situacao === 'nao_encontrada') setAviso({ tom: 'info', texto: 'A SEFAZ não conhece esta NFC-e: pode emitir de novo, com o mesmo número' })
+      else if (r.status === 200 && r.situacao === 'nao_encontrada') {
+        setNaoExisteNaSefaz(true)
+        setAviso({ tom: 'info', texto: 'A SEFAZ não conhece esta NFC-e: pode emitir de novo, com o mesmo número' })
+      }
       else if (r.status === 200 && r.situacao !== 'sem_resposta') setAviso({ tom: 'info', texto: `SEFAZ: ${[r.cstat, r.motivo].filter(Boolean).join(' ')}`.trim() })
       else if (r.status === 200 || r.status === 504 || r.status === 0) setAviso({ tom: 'aviso', texto: 'A SEFAZ não respondeu. Tente de novo em instantes' })
       else setAviso({ tom: 'erro', texto: [r.erro, ...(r.erros ?? [])].filter(Boolean).join(': ') || 'Consulta indisponível. Tente de novo' })
@@ -132,7 +141,7 @@ function JanelaAberta({ nfceId, recusaLocal, aoFechar, aoAutorizada, aoAbandonad
   }
 
   const confirmarAbandono = async () => {
-    if (nota?.situacao !== 'rejeitada') return // só a SEFAZ ter respondido "não" libera abandonar
+    if (nota?.situacao !== 'rejeitada' || ehDuplicidade(nota.cstat)) return // só a SEFAZ ter respondido "não" libera abandonar
     if (!motivo.trim()) return setErroMotivo('Informe o motivo')
     setErroMotivo(undefined)
     setEnviando(true)
@@ -167,8 +176,11 @@ function JanelaAberta({ nfceId, recusaLocal, aoFechar, aoAutorizada, aoAbandonad
   const situacao = nota?.situacao
   const denegada = situacao === 'denegada'
   const semResposta = situacao === 'pendente'
-  const podeAbandonar = situacao === 'rejeitada'
-  const podeConsultar = semResposta && !!nota?.chave
+  const duplicidade = situacao === 'rejeitada' && ehDuplicidade(nota?.cstat)
+  const podeAbandonar = situacao === 'rejeitada' && !duplicidade
+  const podeConsultar = (semResposta || duplicidade) && !!nota?.chave
+  // Pendente com chave: a SEFAZ pode ter autorizado. Emitir de novo só depois de ela dizer que não conhece a nota.
+  const podeEmitir = !denegada && !(semResposta && !!nota?.chave && !naoExisteNaSefaz)
   const nItem = podeAbandonar ? itemDoMotivo(nota?.xmotivo ?? null) : null
   const item = nota?.itens.find((i) => i.nItem === nItem) ?? null
   const exp = denegada ? explicarDenegada(nota?.cstat ?? null) : semResposta ? explicarSemResposta(!!nota?.chave) : explicar(locais.length ? null : (nota?.cstat ?? null), item?.codigo ?? null)
@@ -192,7 +204,7 @@ function JanelaAberta({ nfceId, recusaLocal, aoFechar, aoAutorizada, aoAbandonad
         <Botao tecla="Esc" onClick={aoFechar}>
           Voltar à venda
         </Botao>
-        {!denegada && (
+        {podeEmitir && (
           <Botao ref={botaoEmitir} variante="principal" tecla="Enter" onClick={() => void emitir()} disabled={enviando || !nota}>
             {enviando && !consultando ? 'Enviando' : 'Emitir de novo'}
           </Botao>
@@ -216,7 +228,7 @@ function JanelaAberta({ nfceId, recusaLocal, aoFechar, aoAutorizada, aoAbandonad
   return (
     <>
       <Janela aberta titulo={titulo} aoFechar={aoFechar} largura={640} rodape={rodape} focoInicial={botaoEmitir}>
-        <Atalhos etapa={etapa} aoEmitir={() => void emitir()} aoAbandonar={() => void confirmarAbandono()} aoEntendi={aoFechar} ativo={!senha && !denegada} />
+        <Atalhos etapa={etapa} aoEmitir={() => void emitir()} aoAbandonar={() => void confirmarAbandono()} aoEntendi={aoFechar} ativo={!senha && (podeEmitir || etapa !== 'rejeicao')} />
         {erroCarga && <Aviso tom="erro" titulo={erroCarga} />}
         {!nota && !erroCarga && <p className="text-celula text-apagado">Carregando…</p>}
         {nota && etapa === 'abandonada' && (
@@ -229,6 +241,7 @@ function JanelaAberta({ nfceId, recusaLocal, aoFechar, aoAutorizada, aoAbandonad
         )}
         {nota && etapa !== 'abandonada' && (
           <div className="flex flex-col gap-5 text-corpo" data-testid="n07">
+            {motivoInicial && !aviso && <Aviso tom="erro" titulo={motivoInicial} />}
             {aviso && <Aviso tom={aviso.tom} titulo={aviso.texto} />}
             <div className="flex gap-3 rounded-cartao border border-erro/35 border-l-4 border-l-erro px-4 py-3">
               <Icone nome="aviso" className="mt-0.5 shrink-0 text-erro" />

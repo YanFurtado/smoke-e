@@ -101,7 +101,9 @@ final class MontadorNfce
         // ide --------------------------------------------------------------------------
         $ide = new stdClass();
         $ide->cUF = Payload::CUF[$emit['uf']];
-        $ide->cNF = null; // a lib sorteia 8 dígitos válidos
+        // Nota nova: a lib sorteia 8 dígitos válidos. Reemissão do mesmo número: o cNF da chave anterior (a chave não pode
+        // mudar a cada tentativa: a SEFAZ responde 539 e a nota pode já estar autorizada com a chave anterior).
+        $ide->cNF = $nota['cnf'];
         $ide->natOp = mb_substr($nota['natureza'], 0, 60);
         $ide->mod = 65;
         $ide->serie = $nota['serie'];
