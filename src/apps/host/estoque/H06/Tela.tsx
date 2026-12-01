@@ -102,6 +102,7 @@ export default function Tela() {
   const abrir = (l: LinhaEstoque) => navegar(urlProduto(l.id, local))
 
   // Ações do estoque aberto (as telas são achadas pelo código; a que ainda não existe fica desativada).
+  // Entrada, Saída e Transferir aparecem para todos: sem a permissão, o banco pede a senha do supervisor (D09).
   const produtoSel = selecionada ?? undefined
   const urlEntrada = urlDaTela('H09', { tipo: 'entrada', local, produto: produtoSel })
   const urlSaida = urlDaTela('H09', { tipo: 'saida', local, produto: produtoSel })
@@ -164,21 +165,15 @@ export default function Tela() {
   const acoes = (
     <div className="grid grid-cols-3 gap-2 tablet:flex tablet:items-center tablet:gap-3">
       <span className="hidden text-meta text-apagado computador:inline">Estoque aberto: {NOME_LOCAL[local]}</span>
-      {temPermissao('estoque.entrada') && (
         <Botao icone="mais" disabled={!urlEntrada} onClick={() => urlEntrada && navegar(urlEntrada)} title={urlEntrada ? `Entrada no ${NOME_LOCAL[local]}` : 'Entrada manual ainda não disponível'}>
           Entrada
         </Botao>
-      )}
-      {temPermissao('estoque.saida') && (
         <Botao icone="menos" disabled={!urlSaida} onClick={() => urlSaida && navegar(urlSaida)} title={urlSaida ? `Saída do ${NOME_LOCAL[local]}` : 'Saída manual ainda não disponível'}>
           Saída
         </Botao>
-      )}
-      {temPermissao('estoque.transferir') && (
         <Botao icone="transferir" disabled={!urlTransferir} onClick={() => urlTransferir && navegar(urlTransferir)} title={urlTransferir ? undefined : 'Transferir ainda não disponível'}>
           Transferir
         </Botao>
-      )}
     </div>
   )
 

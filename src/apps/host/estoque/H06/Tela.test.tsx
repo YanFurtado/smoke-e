@@ -144,10 +144,12 @@ describe('H06 · Estoque', () => {
     }
   })
 
-  test('ES-01 · sem permissão não mostra Novo produto, Entrada, Saída nem Transferir', async () => {
+  test('ES-01 · sem produtos.editar não mostra Novo produto; Entrada e Saída ficam (o banco pede a senha do supervisor)', async () => {
     definirSessaoTeste({ perfil: 'supervisor_caixa', permissoes: ['host.acessar', 'estoque.ver'] })
     abrir()
     await screen.findByText('Seda Zomo King Size Brown')
-    for (const n of ['Novo produto', 'Entrada', 'Saída', 'Transferir']) expect(screen.queryByRole('button', { name: n })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Novo produto' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Entrada' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Saída' })).toBeEnabled()
   })
 })
