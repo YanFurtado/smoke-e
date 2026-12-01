@@ -6,7 +6,7 @@ const rota: RotaTela = {
   app: 'caixa',
   caminho: 'nfce/notas', // /caixa/nfce/notas (aba "Notas emitidas" do Cupom fiscal)
   titulo: 'Notas emitidas',
-  permissao: 'nfce.vender',
+  permissao: 'venda.ver_emitidas',
   Componente: lazy(() => import('./Tela')),
 }
 export default rota
