@@ -1,15 +1,17 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '@/apps/loja/_moldura/armazenamento'
 import * as rpc from '@/lib/rpc'
-import { gravarRascunho, lerRascunho, novoRascunho } from '../E09/rascunho'
-import { horariosRetirada, MENSAGENS_ENTREGA, validarEntrega } from './entrega'
+import { LOJAS_EXEMPLO, rpcLojaExemplo } from '@/apps/loja/_moldura/exemplos-rpc'
+import { gravarRascunho, lerRascunho, novoRascunho } from '../_comum/rascunho'
+import { horariosRetirada, MENSAGENS_ENTREGA, useBairros, validarEntrega } from './entrega'
 import rota from './rota'
 
 vi.mock('@/lib/rpc', async (original) => {
   const real = await original<typeof import('@/lib/rpc')>()
-  return { ...real, lojaCatalogo: vi.fn(), lojaLojas: vi.fn() }
+  // dados completos da moldura (lojas, categorias, catálogo); o teste só troca o que precisa
+  return { ...real, ...(await import('@/apps/loja/_moldura/exemplos-rpc')).rpcLojaExemplo, lojaCatalogo: vi.fn(), lojaLojas: vi.fn() }
 })
 
 const CARRINHO = [
@@ -28,10 +30,8 @@ function preparar({ comDados = true, bairrosPnz = BAIRROS } = {}) {
   localStorage.setItem(CHAVES.cookies, JSON.stringify('essenciais'))
   localStorage.setItem(CHAVES.carrinho('pnz'), JSON.stringify(CARRINHO))
   localStorage.setItem(CHAVES.carrinho('lem'), JSON.stringify(CARRINHO))
-  vi.mocked(rpc.lojaLojas).mockResolvedValue([
-    { codigo: 'LEM', bairros: [] },
-    { codigo: 'PNZ', bairros: bairrosPnz },
-  ] as unknown as Lojas)
+  // linhas completas da moldura; só os bairros da PNZ mudam por teste
+  vi.mocked(rpc.lojaLojas).mockResolvedValue(LOJAS_EXEMPLO.map((l) => (l.codigo === 'PNZ' ? { ...l, bairros: bairrosPnz } : { ...l })) as Lojas)
   if (comDados)
     for (const s of ['pnz', 'lem'] as const)
       gravarRascunho({
@@ -51,8 +51,8 @@ const receberEmCasa = () => fireEvent.click(screen.getByRole('radio', { name: /R
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
-  vi.mocked(rpc.lojaCatalogo).mockReset().mockResolvedValue([])
-  vi.mocked(rpc.lojaLojas).mockReset()
+  vi.mocked(rpc.lojaCatalogo).mockReset().mockImplementation(async (a) => (a.p_ids?.includes('zomo') ? [] : rpcLojaExemplo.lojaCatalogo(a)))
+  vi.mocked(rpc.lojaLojas).mockReset().mockImplementation(rpcLojaExemplo.lojaLojas)
 })
 
 describe('E10 · regras da entrega', () => {
@@ -78,6 +78,20 @@ describe('E10 · regras da entrega', () => {
       numero: MENSAGENS_ENTREGA.numero,
     })
     expect(validarEntrega({ tipo: 'entrega', bairro: 'Centro', rua: 'R. A', numero: '1', taxa: 5 }, BAIRROS)).toEqual({})
+  })
+
+  // Na tela, se loja_lojas falha a moldura mostra a E02 com erro; o "Tentar de novo" dos bairros fica testado no hook
+  test('E10 · bairros sem resposta: estado de erro e "tentar de novo" carrega a lista', async () => {
+    vi.mocked(rpc.lojaLojas).mockRejectedValueOnce(new Error('rede'))
+    const { result } = renderHook(() => useBairros('PNZ'))
+    await waitFor(() => expect(result.current.estado).toBe('erro'))
+    expect(result.current.bairros).toEqual([])
+    result.current.tentarDeNovo()
+    await waitFor(() => expect(result.current.estado).toBe('pronto'))
+    expect(result.current.bairros).toEqual([
+      { nome: 'Centro', taxa: 5 },
+      { nome: 'Areia Branca', taxa: 7 },
+    ])
   })
 
   test('E10 · retirada só pede o horário', () => {
@@ -196,16 +210,6 @@ describe('E10 · Checkout · entrega', () => {
     await waitFor(() => expect(casa).toBeDisabled())
     expect(screen.getByText('Combine a entrega pelo WhatsApp da loja')).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /Retirar na loja/ })).toBeChecked()
-  })
-
-  test('E10 · bairros sem resposta: aviso e "Tentar de novo"', async () => {
-    preparar()
-    vi.mocked(rpc.lojaLojas).mockRejectedValueOnce(new Error('rede'))
-    await abrir()
-    receberEmCasa()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Não conseguimos carregar os bairros.')
-    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
-    await waitFor(() => expect(within(screen.getByLabelText('Bairro')).getByRole('option', { name: /Centro · R\$\s5,00/ })).toBeInTheDocument())
   })
 
   test('E10 · Esc volta para a loja', async () => {

@@ -81,6 +81,39 @@ describe('FI-01 · H13 Contas a receber', () => {
     expect(rpc.contasReceberLista).toHaveBeenCalledWith({ p_loja_id: LOJA_PNZ.id, p_filtro: 'todos', p_busca: 'tabacaria' })
   })
 
+  test('FI-01 · digitar e apagar a busca: a resposta atrasada da busca antiga não volta com a caixa vazia', async () => {
+    // a busca "tabacaria" fica pendurada até a gente liberar
+    let liberar: () => void = () => {}
+    const atrasada = new Promise<void>((r) => (liberar = r))
+    rpc.contasReceberLista.mockImplementation(async (a: unknown) => {
+      if ((a as { p_busca?: string }).p_busca === 'tabacaria') await atrasada
+      return respostaLista(a)
+    })
+    const { rotaAtual } = abrir()
+    const tabela = await screen.findByRole('grid', { name: 'Clientes a prazo' })
+    await waitFor(() => expect(within(tabela).getAllByRole('row')).toHaveLength(11)) // cabeçalho + 10
+    const caixa = screen.getByRole('searchbox', { name: 'Buscar cliente' })
+
+    fireEvent.change(caixa, { target: { value: 'tabacaria' } })
+    await waitFor(() => expect(rpc.contasReceberLista).toHaveBeenCalledWith({ p_loja_id: LOJA_PNZ.id, p_filtro: 'todos', p_busca: 'tabacaria' }))
+    expect(rotaAtual()).toContain('q=tabacaria')
+    fireEvent.change(caixa, { target: { value: '' } })
+    // a espera da busca passa e a busca vazia vira a lista completa (sem ir ao banco) ...
+    await waitFor(() => expect(rotaAtual()).not.toContain('q='))
+
+    // ... e a resposta que chega depois não pode sobrescrevê-la
+    await act(async () => {
+      liberar()
+      await atrasada
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(caixa).toHaveValue('')
+    expect(within(screen.getByRole('grid', { name: 'Clientes a prazo' })).getAllByRole('row')).toHaveLength(11)
+    expect(within(screen.getByRole('grid', { name: 'Clientes a prazo' })).getByText('Rafael Coelho Nunes')).toBeInTheDocument()
+  })
+
   test('FI-01 · ↑ ↓ escolhe o cliente e Enter abre a ficha', async () => {
     const { rotaAtual } = abrir()
     const tabela = await screen.findByRole('grid', { name: 'Clientes a prazo' })

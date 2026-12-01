@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { calcularTotais, parcelasMaximas } from './totais'
+import { calcularTotais, parcelasMaximas } from '../_comum/totais'
 import { dataISO, idade, mascararData, mascararWhatsApp, MENSAGENS, validarCliente } from './validacao'
 
 const hoje = new Date(2026, 11, 1, 10, 0) // 01/12/2026
