@@ -88,7 +88,9 @@ export const totalDispensado = (s: SimulacaoBaixa) => centavos(s.parcelas.reduce
 // ── URL: /host/financeiro/receber/<cliente>/baixa?p=<id>,<id> ───────────────────────────────
 
 export const caminhoFicha = (clienteId: string) => `/host/financeiro/receber/${clienteId}`
-export const caminhoBaixa = (clienteId: string, tituloIds: string[]) => `${caminhoFicha(clienteId)}/baixa?p=${tituloIds.join(',')}`
+/** substituiReciboId: a baixa certa depois de desfazer uma errada; o recibo novo diz "SUBSTITUI O RECIBO Nº X". */
+export const caminhoBaixa = (clienteId: string, tituloIds: string[], substituiReciboId?: string | null) =>
+  `${caminhoFicha(clienteId)}/baixa?p=${tituloIds.join(',')}${substituiReciboId ? `&substitui=${encodeURIComponent(substituiReciboId)}` : ''}`
 export const idsDaUrl = (p: string | null): string[] => [...new Set((p ?? '').split(',').map((x) => x.trim()).filter(Boolean))].sort()
 
 // ── Formas (dividir o pagamento) ────────────────────────────────────────────────────────────

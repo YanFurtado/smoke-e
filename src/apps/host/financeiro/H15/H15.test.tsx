@@ -364,6 +364,7 @@ describe('FI-02 · regras de apresentação da H15', () => {
     expect(formasDaBaixa(FORMAS_EXEMPLO).map((x) => x.nome)).toEqual(['Dinheiro', 'PIX', 'Débito', 'Crédito'])
     expect([entraEm('dinheiro'), entraEm('pix'), entraEm('debito'), entraEm('credito')]).toEqual(['Caixa da loja', 'Conta PIX', 'Banco', 'Banco'])
     expect(caminhoBaixa('c1', ['b', 'a'])).toBe('/host/financeiro/receber/c1/baixa?p=b,a')
+    expect(caminhoBaixa('c1', ['b', 'a'], 'r7')).toBe('/host/financeiro/receber/c1/baixa?p=b,a&substitui=r7')
     expect(idsDaUrl('b, a,,b')).toEqual(['a', 'b'])
     expect(idsDaUrl(null)).toEqual([])
   })
@@ -609,6 +610,26 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
     expect(d).toMatchObject({ p_dispensar_multa_juros: true, p_desconto: 20, p_valor_pago: 290, p_token_dispensa: 'tok-dispensa', p_token_desconto: 'tok-desconto' })
     expect(d).not.toHaveProperty('p_token') // o p_token antigo não vai mais
     for (const x of [b, c, d]) expect(x.p_uuid_local).toBe(a.p_uuid_local)
+  })
+
+  test('FI-03 · baixa certa depois de desfazer: avisa que substitui o recibo desfeito e manda p_substitui_recibo_id', async () => {
+    rpc.recibo.mockImplementation(async (a: { p_recibo_id: string }) => (a.p_recibo_id === 'r142' ? { numero: 142 } : { numero: NUMERO_RECIBO_EXEMPLO }))
+    abrir([`/host/financeiro/receber/${CLIENTE_ID}`, caminhoBaixa(CLIENTE_ID, IDS_VENCIDAS, 'r142')])
+    await esperarBaixa()
+    expect(await screen.findByText('Esta baixa substitui o recibo Nº 0142 (desfeito)')).toBeInTheDocument()
+    fireEvent.click(confirmar())
+    await screen.findByRole('heading', { name: 'Ficha aberta' })
+    expect(rpc.darBaixa.mock.calls[0][0]).toMatchObject({ p_titulo_ids: IDS_VENCIDAS, p_substitui_recibo_id: 'r142' })
+    expect(rpc.recibo).toHaveBeenCalledWith({ p_recibo_id: 'r142' })
+  })
+
+  test('FI-03 · baixa comum não leva p_substitui_recibo_id nem o aviso', async () => {
+    abrir()
+    await esperarBaixa()
+    expect(screen.queryByText(/substitui o recibo/)).toBeNull()
+    fireEvent.click(confirmar())
+    await screen.findByRole('heading', { name: 'Ficha aberta' })
+    expect(rpc.darBaixa.mock.calls[0][0]).not.toHaveProperty('p_substitui_recibo_id')
   })
 
   test('FI-02 · só desconto acima do limite: um token, no p_token_desconto', async () => {
