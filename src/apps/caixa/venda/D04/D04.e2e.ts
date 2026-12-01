@@ -2,136 +2,10 @@
 // telas de verdade, sessão falsa de Arthur na PNZ). O banco é um servidor em memória no processo do teste
 // (servidor-falso.ts) atrás das RPCs simuladas, e o tempo real é um Realtime falso no WebSocket do Supabase:
 // os dois terminais dividem o mesmo estado, como no banco. Nada vai ao Supabase da VPS.
-import type { Page, WebSocketRoute } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { test, expect, capturarTela, fixarHora } from '../../../../../tests/e2e/utilitarios/teste'
-import { criarServidorFalso, ErroFalso, type ServidorFalso } from './servidor-falso'
-import { buscaFalsa, fichaDe } from '@/apps/caixa/clientes/D13/dados-teste'
-
-const SERVIDOR = '2026-12-01T10:12:00-03:00'
-const vitrine = (url: string, terminal = 1) =>
-  `/src/apps/caixa/_moldura/vitrine/index.html?caixa=aberto&terminal=${terminal}&url=${encodeURIComponent(url)}`
-const termId = (n: number) => `term-pnz-${String(n).padStart(2, '0')}`
-
-type Corpo = Record<string, unknown>
-
-/** Liga a página ao servidor em memória: RPCs de venda (recusa de regra = 400 do PostgREST) e o Realtime. */
-async function ligarServidor(page: Page, srv: ServidorFalso) {
-  const tratadores = new Map<string, (c: Corpo) => unknown>()
-  const rpc = async (nome: string, fn: (c: Corpo) => unknown) => void tratadores.set(nome, fn)
-  await page.route(
-    (url) => {
-      const m = /\/rest\/v1\/rpc\/([^/?#]+)/.exec(url.pathname)
-      return !!m && tratadores.has(m[1])
-    },
-    async (route) => {
-      const req = route.request()
-      const h = req.headers()
-      const cors = {
-        'access-control-allow-origin': h['origin'] ?? '*',
-        'access-control-allow-credentials': 'true',
-        'access-control-allow-methods': 'POST,OPTIONS',
-        'access-control-allow-headers': h['access-control-request-headers'] ?? '*',
-      }
-      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
-      const nome = /\/rest\/v1\/rpc\/([^/?#]+)/.exec(new URL(req.url()).pathname)![1]
-      let corpo: Corpo = {}
-      try {
-        corpo = (req.postDataJSON() ?? {}) as Corpo
-      } catch {
-        /* sem corpo */
-      }
-      try {
-        const r = tratadores.get(nome)!(corpo)
-        return route.fulfill({ status: 200, headers: cors, json: r === undefined ? null : r })
-      } catch (e) {
-        if (!(e instanceof ErroFalso)) throw e
-        return route.fulfill({ status: 400, headers: cors, json: { code: 'P0001', message: e.message, hint: e.codigo, details: null } })
-      }
-    },
-  )
-  await rpc('vendas_abertas', (c) => srv.vendasAbertas(String(c.p_terminal_id), c.p_tipo as 'dav'))
-  await rpc('venda_detalhe', (c) => srv.detalhe(String(c.p_venda_id)))
-  await rpc('abrir_venda', (c) => srv.abrirVenda(String(c.p_terminal_id), c.p_tipo as 'dav'))
-  await rpc('buscar_produtos', (c) => srv.buscar(String(c.p_texto)))
-  await rpc('lancar_item', (c) => [srv.lancar(String(c.p_venda_id), String(c.p_produto_id), Number(c.p_quantidade ?? 1))])
-  await rpc('cancelar_item', (c) => srv.cancelarItem(String(c.p_item_id)))
-  await rpc('cancelar_venda_aberta', (c) => srv.cancelarCupom(String(c.p_venda_id)))
-  // D20 (Sangria e Suprimento pelo F11): caixa aberto do terminal e o dinheiro na gaveta
-  await rpc('terminal_info', (c) => ({
-    terminal: { id: String(c.p_terminal_id), numero: 1, nome: 'Terminal 01', serie_nfce: 1, ativo: true },
-    loja: { id: 'loja-pnz', codigo: 'PNZ', nome: 'Smoke House PNZ', nome_fantasia: 'Smoke House', uf: 'PE' },
-    usuario_fixo: { id: 'u-arthur', nome: 'Arthur', ativo: true },
-    caixa: { id: 'cx-1', aberto_em: '2026-12-01T07:58:00-03:00', usuario_id: 'u-arthur', usuario_nome: 'Arthur', fundo_troco: 200 },
-    fundo_troco_sugerido: 200,
-    aviso_meia_noite: false,
-    agora: SERVIDOR,
-  }))
-  await rpc('resumo_caixa', () => ({ dinheiro_gaveta: 300 }))
-  await rpc('buscar_clientes', (c) => buscaFalsa(String(c.p_texto ?? '')))
-  await rpc('ficha_cliente', (c) => fichaDe(String(c.p_cliente_id)))
-  await rpc('definir_cliente_venda', (c) => {
-    const ficha = c.p_cliente_id ? fichaDe(String(c.p_cliente_id)) : null
-    srv.definirCliente(String(c.p_venda_id), ficha ? { id: ficha.id, nome: ficha.nome, documento: ficha.documento } : null)
-  })
-  await realtimeFalso(page, srv)
-}
-
-/** Realtime do Supabase (protocolo Phoenix 2.0.0: [join_ref, ref, topic, event, payload]) com as mudanças do servidor em memória. */
-async function realtimeFalso(page: Page, srv: ServidorFalso) {
-  await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws: WebSocketRoute) => {
-    const canais = new Map<string, { joinRef: string; bindings: { id: number; table: string }[] }>()
-    let seq = 1
-    const enviar = (m: unknown[]) => ws.send(JSON.stringify(m))
-    ws.onMessage((bruto) => {
-      const [joinRef, ref, topic, event, payload] = JSON.parse(String(bruto)) as [string, string, string, string, Corpo]
-      if (event === 'phx_join') {
-        const pedidos = ((payload.config as Corpo)?.postgres_changes as Corpo[]) ?? []
-        const bindings = pedidos.map((p) => ({ ...p, id: seq++ }) as Corpo & { id: number })
-        canais.set(topic, { joinRef, bindings: bindings.map((b) => ({ id: b.id, table: String(b.table) })) })
-        enviar([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: { postgres_changes: bindings } }])
-        return
-      }
-      if (event === 'phx_leave') canais.delete(topic)
-      if (ref) enviar([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: {} }])
-    })
-    const desligar = srv.assinar((m) => {
-      for (const [topic, canal] of canais) {
-        const ids = canal.bindings.filter((b) => b.table === m.tabela).map((b) => b.id)
-        if (!ids.length) continue
-        const record = m.tabela === 'vendas' ? m.venda : { venda_id: m.venda.id, loja_id: m.venda.loja_id }
-        const columns = Object.keys(record).map((name) => ({ name, type: 'text' }))
-        enviar([canal.joinRef, null, topic, 'postgres_changes', {
-          ids,
-          data: { type: 'UPDATE', schema: 'public', table: m.tabela, commit_timestamp: new Date().toISOString(), columns, record, old_record: record, errors: null },
-        }])
-      }
-    })
-    ws.onClose(() => desligar())
-  })
-}
-
-/** Venda do terminal com os itens dados ([produto, quantidade]). */
-function vendaCom(srv: ServidorFalso, itens: [string, number][], terminal = 1) {
-  const id = srv.abrirVenda(termId(terminal))
-  for (const [p, q] of itens) srv.lancar(id, p, q)
-  return id
-}
-
-/** As duas vendas das prévias do FigCraft: Venda 1 · Mariana (7 itens, R$ 100,00) e Venda 2 (2 itens, R$ 23,00). */
-function vendasDaPrevia(srv: ServidorFalso) {
-  const v1 = vendaCom(srv, [
-    ['p-6264', 2],
-    ['p-4120', 1],
-    ['p-2210', 1],
-    ['p-5514', 2],
-    ['p-7702', 1],
-  ])
-  srv.definirCliente(v1, { id: 'c1', nome: 'Mariana Albuquerque', documento: '123.456.789-09' })
-  vendaCom(srv, [
-    ['p-6264', 1],
-    ['p-5514', 1],
-  ])
-}
+import { criarServidorFalso } from './servidor-falso'
+import { ligarServidor, SERVIDOR, termId, vendaCom, vendasDaPrevia, vitrine } from './ligar-servidor'
 
 const barra = (page: Page) => page.getByRole('tablist', { name: 'Vendas abertas' })
 const cupom = (page: Page) => page.getByRole('region', { name: 'Cupom' })
@@ -283,7 +157,10 @@ test.describe('D04 · Venda em andamento', () => {
     await expect(cupom(b.pagina)).toContainText('Isqueiro')
     await expect(cupom(b.pagina)).not.toContainText('Narguilé')
     await lancarPelaBusca(b.pagina, '9001')
-    await expect(b.pagina.getByText('Sem estoque na frente de loja. Há 3 no fundo de loja: peça a reposição')).toBeVisible()
+    const aviso = b.pagina.getByRole('dialog', { name: 'Produto sem estoque' })
+    await expect(aviso).toContainText('Sem estoque na frente de loja')
+    await expect(aviso).toContainText('Há 3 no fundo de loja: peça a reposição')
+    await b.pagina.keyboard.press('Escape')
     await expect(cupom(b.pagina).getByRole('listitem')).toHaveCount(1)
   })
 
