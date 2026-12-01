@@ -2024,6 +2024,7 @@ export type Database = {
           ambiente: number
           atualizado_em: string
           atualizado_por: string | null
+          cancelamento_prazo_base: string
           cancelamento_prazo_min: number
           cativsn: string
           certificado_titular: string | null
@@ -2039,11 +2040,13 @@ export type Database = {
           producao_liberada_por: string | null
           rtc_versao: string | null
           simples_com_gibscbs: boolean
+          transmissao_expira_seg: number
         }
         Insert: {
           ambiente?: number
           atualizado_em?: string
           atualizado_por?: string | null
+          cancelamento_prazo_base?: string
           cancelamento_prazo_min?: number
           cativsn?: string
           certificado_titular?: string | null
@@ -2059,11 +2062,13 @@ export type Database = {
           producao_liberada_por?: string | null
           rtc_versao?: string | null
           simples_com_gibscbs?: boolean
+          transmissao_expira_seg?: number
         }
         Update: {
           ambiente?: number
           atualizado_em?: string
           atualizado_por?: string | null
+          cancelamento_prazo_base?: string
           cancelamento_prazo_min?: number
           cativsn?: string
           certificado_titular?: string | null
@@ -2079,6 +2084,7 @@ export type Database = {
           producao_liberada_por?: string | null
           rtc_versao?: string | null
           simples_com_gibscbs?: boolean
+          transmissao_expira_seg?: number
         }
         Relationships: [
           {
@@ -2790,6 +2796,7 @@ export type Database = {
           danfe_path: string | null
           dh_cont: string | null
           dh_emi: string | null
+          dh_recbto: string | null
           ibscbs_modo: string | null
           id: string
           loja_id: string
@@ -2802,6 +2809,7 @@ export type Database = {
           tentativas: number
           terminal_id: string | null
           tp_emis: number
+          transmitindo_desde: string | null
           tributos_aprox: number | null
           valor_total: number
           venda_id: string
@@ -2817,6 +2825,7 @@ export type Database = {
           danfe_path?: string | null
           dh_cont?: string | null
           dh_emi?: string | null
+          dh_recbto?: string | null
           ibscbs_modo?: string | null
           id?: string
           loja_id: string
@@ -2829,6 +2838,7 @@ export type Database = {
           tentativas?: number
           terminal_id?: string | null
           tp_emis?: number
+          transmitindo_desde?: string | null
           tributos_aprox?: number | null
           valor_total: number
           venda_id: string
@@ -2844,6 +2854,7 @@ export type Database = {
           danfe_path?: string | null
           dh_cont?: string | null
           dh_emi?: string | null
+          dh_recbto?: string | null
           ibscbs_modo?: string | null
           id?: string
           loja_id?: string
@@ -2856,6 +2867,7 @@ export type Database = {
           tentativas?: number
           terminal_id?: string | null
           tp_emis?: number
+          transmitindo_desde?: string | null
           tributos_aprox?: number | null
           valor_total?: number
           venda_id?: string
@@ -5192,8 +5204,18 @@ export type Database = {
         Args: { p_acao: string; p_loja_id: string; p_token?: string }
         Returns: undefined
       }
+      fiscal_conferir_segredos: {
+        Args: { p_acao: string; p_loja_id: string; p_token?: string }
+        Returns: Json
+      }
       fiscal_gravar_segredos: {
-        Args: { p_dados: Json; p_loja_id: string }
+        Args: {
+          p_acao?: string
+          p_dados: Json
+          p_loja_id: string
+          p_token?: string
+          p_usuario_id?: string
+        }
         Returns: undefined
       }
       fiscal_gravar_tabelas_rtc: {
@@ -5473,6 +5495,8 @@ export type Database = {
           p_chave?: string
           p_cstat?: string
           p_danfe_path?: string
+          p_dh_emi?: string
+          p_dh_recbto?: string
           p_nfce_id: string
           p_protocolo?: string
           p_situacao: string
@@ -5494,6 +5518,7 @@ export type Database = {
           danfe_path: string | null
           dh_cont: string | null
           dh_emi: string | null
+          dh_recbto: string | null
           ibscbs_modo: string | null
           id: string
           loja_id: string
@@ -5506,6 +5531,7 @@ export type Database = {
           tentativas: number
           terminal_id: string | null
           tp_emis: number
+          transmitindo_desde: string | null
           tributos_aprox: number | null
           valor_total: number
           venda_id: string
@@ -5850,6 +5876,10 @@ export type Database = {
       transferencias_resumo: {
         Args: { p_ate: string; p_de: string; p_loja_id: string }
         Returns: Json
+      }
+      tratar_nfce_denegada: {
+        Args: { p_motivo: string; p_token?: string; p_venda_id: string }
+        Returns: undefined
       }
       usuarios_admin_ligar_conta: {
         Args: { p_auth_id: string; p_email: string; p_usuario_id: string }

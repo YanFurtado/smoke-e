@@ -6,7 +6,7 @@ import type { PreparoEmissao } from './tipos-retorno'
 void ErroRpc
 void primeira
 
-/** P15: desiste da NFC-e rejeitada (senha do supervisor): a venda é cancelada (estoque e crédito voltam; DAV importado volta a finalizado) e o número fica para inutilizar (fiscal_preparar_inutilizacao). Só vale com a nota rejeitada: pendente é recusada (nfce_pendente, "Consulte a nota na SEFAZ antes de abandonar"), porque a SEFAZ pode ter autorizado sem a resposta chegar.
+/** P15: desiste da NFC-e rejeitada (senha do supervisor): a venda é cancelada (estoque e crédito voltam; DAV importado volta a finalizado) e o número fica para inutilizar (fiscal_preparar_inutilizacao). Só vale com a nota rejeitada: pendente é recusada (nfce_pendente, "Consulte a nota na SEFAZ antes de abandonar"), porque a SEFAZ pode ter autorizado sem a resposta chegar. Recusa também rejeição por duplicidade (cStat 204 ou 539: nfce_duplicidade) e nota denegada (nfce_denegada).
  * Telas: N07 · situação: pronta */
 export async function abandonarNfceRejeitada(args: Args<'abandonar_nfce_rejeitada'>): Promise<Retorno<'abandonar_nfce_rejeitada'>> {
   return await chamar('abandonar_nfce_rejeitada', args)
@@ -30,7 +30,13 @@ export async function fiscalAutorizarSegredos(args: Args<'fiscal_autorizar_segre
   return await chamar('fiscal_autorizar_segredos', args)
 }
 
-/** Só service_role: grava certificado e CSC já cifrados (v1:); validade e titular do certificado vão para fiscal_config.
+/** Confere (sem gastar o token e sem gravar) se quem está logado pode trocar o CSC ou o certificado: fiscal.configurar direto ou token válido. Devolve {ok, via, usuario_id} para a função de borda repassar a fiscal_gravar_segredos.
+ * Telas: H25,fiscal-segredos · situação: pronta */
+export async function fiscalConferirSegredos(args: Args<'fiscal_conferir_segredos'>): Promise<Retorno<'fiscal_conferir_segredos'>> {
+  return await chamar('fiscal_conferir_segredos', args)
+}
+
+/** Só service_role: grava certificado e CSC já cifrados (v1:); validade e titular do certificado vão para fiscal_config. Com p_usuario_id, p_acao (csc ou certificado) e p_token, registra a autorização de quem trocou na mesma transação da gravação (sem permissão nem token válido, não grava nada); sem p_usuario_id segue como antes.
  * Telas: H25,servico-fiscal · situação: pronta · só service_role */
 export async function fiscalGravarSegredos(args: Args<'fiscal_gravar_segredos'>): Promise<Retorno<'fiscal_gravar_segredos'>> {
   return await chamar('fiscal_gravar_segredos', args)
@@ -42,25 +48,25 @@ export async function fiscalGravarTabelasRtc(args: Args<'fiscal_gravar_tabelas_r
   return await chamar('fiscal_gravar_tabelas_rtc', args)
 }
 
-/** Payload da NFC-e para o nfe-service (sem segredos), com IBS/CBS por item e hora do servidor.
+/** Payload da NFC-e para o nfe-service (sem segredos), com IBS/CBS por item e hora do servidor. Marca transmitindo_desde e recusa (nfce_transmitindo) uma segunda emissão enquanto a primeira não responde, até fiscal_config.transmissao_expira_seg.
  * Telas: N01,N02,N05,N07 · situação: pronta */
 export async function fiscalPrepararEmissao(args: Args<'fiscal_preparar_emissao'>): Promise<PreparoEmissao> {
   return (await chamar('fiscal_preparar_emissao', args)) as unknown as PreparoEmissao
 }
 
-/** Consulta ou cancelamento (110111/110112): justificativa 15+, prazo da UF pela hora do servidor, token de fiscal.cancelar_nfce. Devolve o pacote para o serviço.
+/** Consulta ou cancelamento (110111/110112): justificativa 15+, prazo da UF pela hora do servidor, token de fiscal.cancelar_nfce. Devolve o pacote para o serviço. A consulta e o cancelamento devolvem cancelamento_prazo_min, cancelamento_prazo_base (emissao ou autorizacao, parametrizável), cancelavel_ate e agora, para o operador ver o prazo sem fiscal.configurar.
  * Telas: N04,N06 · situação: pronta */
 export async function fiscalPrepararEvento(args: Args<'fiscal_preparar_evento'>): Promise<Retorno<'fiscal_preparar_evento'>> {
   return await chamar('fiscal_preparar_evento', args)
 }
 
-/** Inutilização de faixa já tirada da série, sem nota autorizada, pendente ou em contingência; token de fiscal.inutilizar.
+/** Inutilização de faixa já tirada da série, sem nota autorizada, pendente ou em contingência; token de fiscal.inutilizar. Recusa número cuja venda ainda está aguardando autorização (faixa_aguardando).
  * Telas: N07,H25 · situação: pronta */
 export async function fiscalPrepararInutilizacao(args: Args<'fiscal_preparar_inutilizacao'>): Promise<Retorno<'fiscal_preparar_inutilizacao'>> {
   return await chamar('fiscal_preparar_inutilizacao', args)
 }
 
-/** Só service_role: retorno do evento; cancelamento registrado marca a NFC-e cancelada.
+/** Só service_role: retorno do evento; cancelamento registrado marca a NFC-e cancelada. Cancelamento registrado marca a NFC-e cancelada e cancela a venda ligada na mesma transação (estoque volta à Frente, crédito volta, parcelas a prazo cancelam, registro em cancelamentos; sem caixa aberto também), com o usuário e o autorizador do evento. Repetir a resposta não faz de novo.
  * Telas: servico-fiscal · situação: pronta · só service_role */
 export async function fiscalRegistrarEvento(args: Args<'fiscal_registrar_evento'>): Promise<Retorno<'fiscal_registrar_evento'>> {
   return await chamar('fiscal_registrar_evento', args)
@@ -90,7 +96,7 @@ export async function inutilizarNumeracao(args: Args<'inutilizar_numeracao'>): P
   return await chamar('inutilizar_numeracao', args)
 }
 
-/** Só service_role: grava o retorno da SEFAZ. Autorizada ou contingência finaliza a venda (P15); rejeitada deixa aguardando com o mesmo número.
+/** Só service_role: grava o retorno da SEFAZ. Autorizada ou contingência finaliza a venda (P15); rejeitada deixa aguardando com o mesmo número. Nota autorizada, cancelada, inutilizada ou denegada não é rebaixada por resposta atrasada. cstat e xmotivo valem como vieram (sem coalesce). p_dh_emi e p_dh_recbto são as horas do XML autorizado. Limpa transmitindo_desde.
  * Telas: servico-fiscal · situação: pronta · só service_role */
 export async function nfceAtualizar(args: Args<'nfce_atualizar'>): Promise<Retorno<'nfce_atualizar'>> {
   return await chamar('nfce_atualizar', args)
@@ -114,8 +120,14 @@ export async function salvarAliquotaSn(args: Args<'salvar_aliquota_sn'>): Promis
   return await chamar('salvar_aliquota_sn', args)
 }
 
-/** Ambiente (produção só depois de liberar_producao pelo administrador), id do CSC, opção IBS/CBS, CRT, cAtivSN, datas e chaves do IBS/CBS, ST retido, prazo de cancelamento. CSC e certificado não passam por aqui (fiscal_gravar_segredos, cifrado v1:).
+/** Ambiente (produção só depois de liberar_producao pelo administrador), id do CSC, opção IBS/CBS, CRT, cAtivSN, datas e chaves do IBS/CBS, ST retido, prazo de cancelamento. CSC e certificado não passam por aqui (fiscal_gravar_segredos, cifrado v1:). Também cancelamento_prazo_base (emissao ou autorizacao) e transmissao_expira_seg (30 a 900).
  * Telas: H25 · situação: pronta */
 export async function salvarConfigFiscal(args: Args<'salvar_config_fiscal'>): Promise<Retorno<'salvar_config_fiscal'>> {
   return await chamar('salvar_config_fiscal', args)
+}
+
+/** PROVISÓRIO (aguarda o contador): NFC-e denegada deixava a venda aguardando e o caixa sem fechar. Senha do administrador (fiscal.tratar_denegada): cancela a venda (estoque e crédito voltam), registra a denegação em eventos_fiscais e NÃO inutiliza o número (usado pela SEFAZ).
+ * Telas: N07,N04 · situação: parcial */
+export async function tratarNfceDenegada(args: Args<'tratar_nfce_denegada'>): Promise<Retorno<'tratar_nfce_denegada'>> {
+  return await chamar('tratar_nfce_denegada', args)
 }
