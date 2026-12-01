@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { definirSessaoTeste } from '@/lib/sessao/testes'
 import * as dados from './dados'
-import { AGORA_DENTRO_DO_PRAZO, AGORA_FORA_DO_PRAZO, MOTIVO, NFCE_ID, NOTA } from './exemplo'
+import { AGORA_DENTRO_DO_PRAZO, AGORA_FORA_DO_PRAZO, MOTIVO, NFCE_ID, NOTA, PRAZO_DA_NOTA } from './exemplo'
 import { JanelaCancelarNfce } from './JanelaCancelarNfce'
 
 vi.mock('./dados', async (orig) => ({
@@ -12,7 +12,7 @@ vi.mock('./dados', async (orig) => ({
   pedirToken: vi.fn(),
   cancelar: vi.fn(),
   consultarNaSefaz: vi.fn(),
-  prazoDaLoja: vi.fn(),
+  prazoDaNota: vi.fn(),
 }))
 const m = vi.mocked(dados)
 
@@ -23,7 +23,7 @@ beforeEach(() => {
   m.agoraServidor.mockResolvedValue(AGORA_DENTRO_DO_PRAZO)
   m.listarAutorizadores.mockResolvedValue([{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
   m.pedirToken.mockResolvedValue(TOKEN)
-  m.prazoDaLoja.mockResolvedValue(30)
+  m.prazoDaNota.mockResolvedValue({ ...PRAZO_DA_NOTA })
   m.cancelar.mockResolvedValue({ status: 200, cancelada: true, tipo_evento: '110111', cstat: '135', motivo: 'Evento registrado e vinculado a NFC-e', protocolo: '126260019999999' })
 })
 afterEach(() => vi.clearAllMocks())
@@ -45,21 +45,36 @@ describe('N06 · Cancelar NFC-e', () => {
     expect(screen.getByText('R$ 95,00')).toBeInTheDocument()
     expect(screen.getByText(/protocolo 126260019482317/)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('n06-prazo')).toHaveTextContent('0 h 13 min'))
-    expect(m.agoraServidor).toHaveBeenCalled()
+    expect(m.prazoDaNota).toHaveBeenCalledWith(NFCE_ID)
     expect(screen.getByText(/Evento de cancelamento \(110111\) enviado à SEFAZ-PE/)).toBeInTheDocument()
   })
 
-  test('FS-08 · o prazo é o da loja (60 min), não 30 fixo: faltam 43 min dos 60', async () => {
-    m.prazoDaLoja.mockResolvedValue(60)
+  test('FS-08 · o prazo vem do banco (fiscal_preparar_evento), com a hora do servidor da mesma resposta: 60 min da loja, faltam 43', async () => {
+    m.prazoDaNota.mockResolvedValue({ cancelavelAte: '2026-11-24T18:42:51-03:00', agora: AGORA_DENTRO_DO_PRAZO, prazoMin: 60, base: 'emissao' })
     abrir()
     await waitFor(() => expect(screen.getByTestId('n06-prazo')).toHaveTextContent('0 h 43 min'))
-    expect(m.prazoDaLoja).toHaveBeenCalledWith('loja-pnz')
+    expect(m.prazoDaNota).toHaveBeenCalledWith(NFCE_ID)
   })
 
-  test('FS-08 · prazo da loja indisponível: segue com o provisório de 30 min', async () => {
-    m.prazoDaLoja.mockRejectedValue(new Error('sem conexão'))
+  test('FS-08 · prazo contado da autorização (base da loja): o banco já diz até quando; a janela só mostra o que resta', async () => {
+    m.prazoDaNota.mockResolvedValue({ cancelavelAte: '2026-11-24T18:20:00-03:00', agora: AGORA_DENTRO_DO_PRAZO, prazoMin: 30, base: 'autorizacao' })
+    abrir()
+    await waitFor(() => expect(screen.getByTestId('n06-prazo')).toHaveTextContent('0 h 20 min')) // 18:20:00 - 17:59:51 = 20:09
+  })
+
+  test('FS-08 · o banco não devolveu o prazo (leitura falhou): cai para a emissão + 30 min provisórios, com a hora do servidor', async () => {
+    m.prazoDaNota.mockRejectedValue(new Error('sem conexão'))
     abrir()
     await waitFor(() => expect(screen.getByTestId('n06-prazo')).toHaveTextContent('0 h 13 min'))
+    expect(m.agoraServidor).toHaveBeenCalled() // caiu para a hora do servidor + 30 min provisórios
+  })
+
+  test('FS-08 · prazo que o banco diz vencido: trava (hora do servidor depois do cancelavel_ate)', async () => {
+    m.prazoDaNota.mockResolvedValue({ ...PRAZO_DA_NOTA, agora: AGORA_FORA_DO_PRAZO })
+    definirSessaoTeste({ perfil: 'gerente', permissoes: ['nfce.vender', 'fiscal.cancelar_nfce'] })
+    abrir()
+    expect(await screen.findByText('Prazo de cancelamento encerrado')).toBeInTheDocument()
+    expect(botaoCancelar()).toBeDisabled()
   })
 
   test('FS-08 · avisa que o cancelamento da nota não estorna a venda (estoque e caixa): cancelar a venda em DAVs emitidos', async () => {
@@ -128,7 +143,7 @@ describe('N06 · Cancelar NFC-e', () => {
   })
 
   test('FS-08 · prazo encerrado pela hora do servidor: avisa, trava o motivo e o botão', async () => {
-    m.agoraServidor.mockResolvedValue(AGORA_FORA_DO_PRAZO)
+    m.prazoDaNota.mockResolvedValue({ ...PRAZO_DA_NOTA, agora: AGORA_FORA_DO_PRAZO })
     definirSessaoTeste({ perfil: 'gerente', permissoes: ['nfce.vender', 'fiscal.cancelar_nfce'] })
     abrir()
     expect(await screen.findByText('Prazo de cancelamento encerrado')).toBeInTheDocument()

@@ -27,6 +27,9 @@ vi.mock('../N07/dados', async (orig) => ({
   abandonar: vi.fn(),
   listarAutorizadores: vi.fn(),
   pedirToken: vi.fn(),
+  tratarDenegada: vi.fn(),
+  listarAdministradores: vi.fn(),
+  pedirTokenAdministrador: vi.fn(),
 }))
 const m = vi.mocked(dados)
 const m07 = vi.mocked(n07)
@@ -219,6 +222,23 @@ describe('N08 · Importar DAV no NFC-e', () => {
     fireEvent.click(screen.getByRole('button', { name: /Entendi/ }))
     expect(aoFechar).toHaveBeenCalled()
     expect(aoConcluir).toHaveBeenCalled()
+  })
+
+  test('P15 · denegada (200 denegada): a N07 abre com a saída do administrador; tratada, a lista de trás relê e a janela fecha no Entendi', async () => {
+    m.emitir.mockResolvedValue({ status: 200, situacao: 'denegada', cstat: '301' })
+    m07.carregarNota.mockResolvedValue({ ...structuredClone(NOTA_REJEITADA), situacao: 'denegada', cstat: '301', xmotivo: 'Uso Denegado: Irregularidade fiscal do emitente' })
+    m07.tratarDenegada.mockResolvedValue()
+    const { aoFechar, aoConcluir, aoImportada } = abrir()
+    await waitFor(() => expect(emitirNfce()).toBeEnabled())
+    fireEvent.click(emitirNfce())
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar a venda (administrador)' }))
+    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'Denegada, suporte avisado' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Cancelar a venda$/ }))
+    expect(await screen.findByTestId('n07-denegada-tratada')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Entendi/ }))
+    expect(aoFechar).toHaveBeenCalled()
+    expect(aoConcluir).toHaveBeenCalled()
+    expect(aoImportada).not.toHaveBeenCalled()
   })
 
   test('P1 · sem certificado, transmissão desligada ou 403: a N07 abre com o motivo no alto (a NFC-e criada nunca fica sem caminho)', async () => {

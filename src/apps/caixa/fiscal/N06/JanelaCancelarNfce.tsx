@@ -8,7 +8,7 @@ import { useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, CampoSelecao, Icone, Janela, reais, useTamanho, useTeclas } from '@/ui'
 import { CampoTexto } from './CampoTexto'
 import * as dados from './dados'
-import { AVISO_ANTES_DE_CANCELAR, JUSTIFICATIVA_MIN, PRAZO_PROVISORIO_MIN, erroJustificativa, formatarPrazo, normalizarJustificativa, prazoRestante } from './regras'
+import { AVISO_ANTES_DE_CANCELAR, JUSTIFICATIVA_MIN, PRAZO_PROVISORIO_MIN, erroJustificativa, formatarPrazo, normalizarJustificativa } from './regras'
 
 export interface NotaParaCancelar {
   id: string
@@ -54,45 +54,48 @@ function JanelaAberta({ nota, aoFechar, aoCancelada }: JanelaCancelarNfceProps &
   const [restante, setRestante] = useState<number | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  // O prazo vem da loja (por UF); enquanto o banco não expõe a leitura, o provisório de 30 min.
-  const [prazoMin, setPrazoMin] = useState(PRAZO_PROVISORIO_MIN)
   // Sem resposta da SEFAZ (504): o evento pode ter sido registrado. Consultar antes de tentar de novo.
   const [semResposta, setSemResposta] = useState(false)
   const [consultando, setConsultando] = useState(false)
   const campoMotivo = useRef<HTMLTextAreaElement>(null)
   const campoSenha = useRef<HTMLInputElement>(null)
 
+  // Prazo: o da própria nota, pela regra da loja (fiscal_preparar_evento, 'consulta'): cancelavel_ate e a hora do servidor. A contagem
+  // anda com o relógio local a partir dela (só para mostrar; o banco confere de novo ao cancelar). Sem a resposta do banco, cai para a
+  // emissão + o provisório de 30 min com a hora do servidor.
   useEffect(() => {
     let vivo = true
-    dados
-      .prazoDaLoja(sessao?.loja.id ?? '')
-      .then((min) => vivo && Number.isFinite(min) && min > 0 && setPrazoMin(min))
-      .catch(() => undefined)
-    return () => {
-      vivo = false
-    }
-  }, [sessao?.loja.id])
-
-  // Hora do servidor uma vez; a contagem anda com o relógio local a partir dela (só para mostrar).
-  useEffect(() => {
-    if (!nota.dhEmi) return
+    let fim: number | null = null
     let deslocamento = 0
-    let vivo = true
-    dados
-      .agoraServidor()
-      .then((iso) => {
-        deslocamento = new Date(iso).getTime() - Date.now()
-        if (vivo) setRestante(prazoRestante(nota.dhEmi!, new Date(Date.now() + deslocamento).toISOString(), prazoMin))
-      })
-      .catch(() => undefined)
-    const t = setInterval(() => {
-      if (deslocamento) setRestante(prazoRestante(nota.dhEmi!, new Date(Date.now() + deslocamento).toISOString(), prazoMin))
-    }, 15_000)
+    const atualizar = () => {
+      if (fim !== null) setRestante(fim - (Date.now() + deslocamento))
+    }
+    const t = setInterval(atualizar, 15_000)
+    void (async () => {
+      try {
+        const p = await dados.prazoDaNota(nota.id)
+        if (p) {
+          fim = new Date(p.cancelavelAte).getTime()
+          deslocamento = new Date(p.agora).getTime() - Date.now()
+        }
+      } catch {
+        // cai para o provisório
+      }
+      if (fim === null && nota.dhEmi) {
+        try {
+          deslocamento = new Date(await dados.agoraServidor()).getTime() - Date.now()
+          fim = new Date(nota.dhEmi).getTime() + PRAZO_PROVISORIO_MIN * 60_000
+        } catch {
+          // sem hora do servidor: o banco decide ao cancelar
+        }
+      }
+      if (vivo) atualizar()
+    })()
     return () => {
       vivo = false
       clearInterval(t)
     }
-  }, [nota.dhEmi, prazoMin])
+  }, [nota.id, nota.dhEmi])
 
   useEffect(() => {
     if (!precisaSenha) return

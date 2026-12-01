@@ -28,20 +28,25 @@ export interface JanelaRejeicaoProps {
   motivoInicial?: string
   /** Venda abandonada: o número fica para inutilizar. */
   aoAbandonada?: (nota: { serie: number; numero: number }) => void
+  /** NFC-e denegada tratada pelo administrador (provisório): a venda foi cancelada e o número NÃO vai para a inutilização. */
+  aoDenegadaTratada?: (nota: { serie: number; numero: number }) => void
 }
 
 const numero = (n: number) => n.toLocaleString('pt-BR')
 const hora = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Recife', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(iso)) : ''
 
-type Etapa = 'rejeicao' | 'abandonar' | 'abandonada'
+type Etapa = 'rejeicao' | 'abandonar' | 'abandonada' | 'tratar_denegada' | 'denegada_tratada'
+
+/** Códigos do banco que dizem que a nota não está mais como a tela achava: relê a nota e mostra a mensagem dele. */
+const CODIGOS_DE_ESTADO = ['nfce_duplicidade', 'nfce_pendente', 'nfce_denegada', 'nfce_situacao', 'nfce_transmitindo', 'nao_se_aplica']
 
 export function JanelaRejeicao(props: JanelaRejeicaoProps) {
   if (!props.aberta || !props.nfceId) return null
   return <JanelaAberta {...props} nfceId={props.nfceId} />
 }
 
-function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutorizada, aoAbandonada }: JanelaRejeicaoProps & { nfceId: string }) {
+function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutorizada, aoAbandonada, aoDenegadaTratada }: JanelaRejeicaoProps & { nfceId: string }) {
   const { sessao } = useSessao()
   const celular = useTamanho() === 'celular'
   const [nota, setNota] = useState<dados.NotaRejeitada | null>(null)
@@ -53,6 +58,8 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
   const [motivo, setMotivo] = useState('')
   const [erroMotivo, setErroMotivo] = useState<string>()
   const [senha, setSenha] = useState<{ id: string; nome: string; perfil: string }[] | null>(null)
+  // A senha que a janela de senha está pedindo: do supervisor (abandonar) ou do administrador (denegada).
+  const [senhaPara, setSenhaPara] = useState<'abandonar' | 'denegada'>('abandonar')
   const [erroSenha, setErroSenha] = useState<string>()
   const [conferindo, setConferindo] = useState(false)
   const [consultando, setConsultando] = useState(false)
@@ -83,7 +90,10 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
         aoFechar()
         return
       }
-      if (r.status === 422 && r.erros?.length) {
+      if (r.codigo && CODIGOS_DE_ESTADO.includes(r.codigo)) {
+        // nfce_transmitindo: outra emissão desta nota está em andamento. Os outros: a nota mudou de estado desde que a tela leu.
+        setAviso({ tom: 'aviso', texto: r.erro ?? 'A nota está em outro estado: leia de novo' })
+      } else if (r.status === 422 && r.erros?.length) {
         setLocais(r.erros)
         setAviso({ tom: 'erro', texto: 'Ainda não dá para emitir: o cadastro continua com problema' })
       } else if (r.status === 504 || r.situacao === 'sem_resposta') {
@@ -151,7 +161,13 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
     } catch (e) {
       if (e instanceof ErroRpc && (e.codigo === 'senha_supervisor' || e.codigo === 'senha_administrador')) {
         setErroSenha(undefined)
+        setSenhaPara('abandonar')
         setSenha(await dados.listarAutorizadores(sessao?.loja.id ?? '').catch(() => []))
+      } else if (e instanceof ErroRpc && CODIGOS_DE_ESTADO.includes(e.codigo)) {
+        // O banco recusou abandonar (duplicidade, pendente, denegada…): a nota não é o que a tela achava. Mostra o texto dele e relê.
+        setEtapa('rejeicao')
+        setAviso({ tom: 'erro', texto: e.message })
+        await carregar()
       } else {
         setAviso({ tom: 'erro', texto: e instanceof Error ? e.message : 'Não foi possível abandonar' })
       }
@@ -173,20 +189,67 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
     }
   }
 
+  const tratarCom = async (token: string | null) => {
+    if (!nota) return
+    await dados.tratarDenegada(nota.vendaId, motivo.trim(), token)
+    setSenha(null)
+    setEtapa('denegada_tratada')
+    aoDenegadaTratada?.({ serie: nota.serie, numero: nota.numero })
+  }
+
+  const confirmarTratarDenegada = async () => {
+    if (nota?.situacao !== 'denegada') return
+    if (motivo.trim().length < 5) return setErroMotivo('Informe o motivo (pelo menos 5 caracteres)')
+    setErroMotivo(undefined)
+    setEnviando(true)
+    setAviso(null)
+    try {
+      await tratarCom(null)
+    } catch (e) {
+      if (e instanceof ErroRpc && (e.codigo === 'senha_administrador' || e.codigo === 'senha_supervisor')) {
+        setErroSenha(undefined)
+        setSenhaPara('denegada')
+        setSenha(await dados.listarAdministradores(sessao?.loja.id ?? '').catch(() => []))
+      } else if (e instanceof ErroRpc && CODIGOS_DE_ESTADO.includes(e.codigo)) {
+        setEtapa('rejeicao')
+        setAviso({ tom: 'erro', texto: e.message })
+        await carregar()
+      } else {
+        setAviso({ tom: 'erro', texto: e instanceof Error ? e.message : 'Não foi possível cancelar a venda' })
+      }
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  const autorizarETratar = async (autorizadorId: string, senhaDigitada: string) => {
+    if (!nota) return
+    setConferindo(true)
+    try {
+      const token = await dados.pedirTokenAdministrador(autorizadorId, senhaDigitada, `NFC-e ${nota.numero} denegada · ${motivo.trim()}`)
+      await tratarCom(token)
+    } catch (e) {
+      setErroSenha(e instanceof Error ? e.message : 'Senha incorreta')
+    } finally {
+      setConferindo(false)
+    }
+  }
+
   const situacao = nota?.situacao
   const denegada = situacao === 'denegada'
   const semResposta = situacao === 'pendente'
-  const duplicidade = situacao === 'rejeitada' && ehDuplicidade(nota?.cstat)
+  // 204/539: a SEFAZ já tem uma nota com este número. Chega como rejeitada (versões antigas) ou como pendente (o serviço nunca devolve rejeitada).
+  const duplicidade = (situacao === 'rejeitada' || situacao === 'pendente') && ehDuplicidade(nota?.cstat)
   const podeAbandonar = situacao === 'rejeitada' && !duplicidade
   const podeConsultar = (semResposta || duplicidade) && !!nota?.chave
   // Pendente com chave: a SEFAZ pode ter autorizado. Emitir de novo só depois de ela dizer que não conhece a nota.
   const podeEmitir = !denegada && !(semResposta && !!nota?.chave && !naoExisteNaSefaz)
   const nItem = podeAbandonar ? itemDoMotivo(nota?.xmotivo ?? null) : null
   const item = nota?.itens.find((i) => i.nItem === nItem) ?? null
-  const exp = denegada ? explicarDenegada(nota?.cstat ?? null) : semResposta ? explicarSemResposta(!!nota?.chave) : explicar(locais.length ? null : (nota?.cstat ?? null), item?.codigo ?? null)
+  const exp = denegada ? explicarDenegada(nota?.cstat ?? null) : duplicidade ? explicar(nota?.cstat ?? null, null) : semResposta ? explicarSemResposta(!!nota?.chave) : explicar(locais.length ? null : (nota?.cstat ?? null), item?.codigo ?? null)
   const valorCampo = item && exp.campo && exp.campo !== 'ibscbs' && exp.campo !== 'preco' ? item[exp.campo] : null
   const reservado = nota ? `O número ${numero(nota.numero)} da série ${nota.serie} ficou reservado.` : ''
-  const titulo = etapa === 'abandonada' ? 'Venda abandonada' : denegada ? 'A SEFAZ negou o uso da NFC-e' : semResposta ? 'NFC-e sem resposta da SEFAZ' : 'A SEFAZ rejeitou a NFC-e'
+  const titulo = etapa === 'abandonada' ? 'Venda abandonada' : etapa === 'denegada_tratada' ? 'Venda cancelada' : etapa === 'tratar_denegada' ? 'Cancelar a venda da NFC-e denegada' : duplicidade ? 'A SEFAZ já tem uma nota com este número' : denegada ? 'A SEFAZ negou o uso da NFC-e' : semResposta ? 'NFC-e sem resposta da SEFAZ' : 'A SEFAZ rejeitou a NFC-e'
 
   const rodape =
     etapa === 'rejeicao' ? (
@@ -199,6 +262,11 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
         {podeConsultar && (
           <Botao onClick={() => void consultar()} disabled={enviando} className={cx(!celular && 'mr-auto')}>
             {consultando ? 'Consultando' : 'Consultar na SEFAZ'}
+          </Botao>
+        )}
+        {denegada && (
+          <Botao variante="perigo" onClick={() => setEtapa('tratar_denegada')} disabled={!nota || enviando} className={cx(!celular && 'mr-auto')}>
+            Cancelar a venda (administrador)
           </Botao>
         )}
         <Botao tecla="Esc" onClick={aoFechar}>
@@ -219,6 +287,15 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
           {enviando ? 'Cancelando' : 'Abandonar e cancelar a venda'}
         </Botao>
       </>
+    ) : etapa === 'tratar_denegada' ? (
+      <>
+        <Botao onClick={() => setEtapa('rejeicao')} disabled={enviando}>
+          Voltar
+        </Botao>
+        <Botao variante="perigo" tecla="Enter" onClick={() => void confirmarTratarDenegada()} disabled={enviando}>
+          {enviando ? 'Cancelando' : 'Cancelar a venda'}
+        </Botao>
+      </>
     ) : (
       <Botao variante="principal" tecla="Enter" onClick={aoFechar}>
         Entendi
@@ -228,7 +305,7 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
   return (
     <>
       <Janela aberta titulo={titulo} aoFechar={aoFechar} largura={640} rodape={rodape} focoInicial={botaoEmitir}>
-        <Atalhos etapa={etapa} aoEmitir={() => void emitir()} aoAbandonar={() => void confirmarAbandono()} aoEntendi={aoFechar} ativo={!senha && (podeEmitir || etapa !== 'rejeicao')} />
+        <Atalhos etapa={etapa} aoEmitir={() => void emitir()} aoAbandonar={() => void confirmarAbandono()} aoTratar={() => void confirmarTratarDenegada()} aoEntendi={aoFechar} ativo={!senha && (podeEmitir || etapa !== 'rejeicao')} />
         {erroCarga && <Aviso tom="erro" titulo={erroCarga} />}
         {!nota && !erroCarga && <p className="text-celula text-apagado">Carregando…</p>}
         {nota && etapa === 'abandonada' && (
@@ -239,7 +316,15 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
             </p>
           </div>
         )}
-        {nota && etapa !== 'abandonada' && (
+        {nota && etapa === 'denegada_tratada' && (
+          <div className="flex flex-col gap-3 text-corpo" data-testid="n07-denegada-tratada">
+            <Aviso tom="positivo" titulo="Venda cancelada: o estoque e o crédito voltaram" />
+            <p className="text-tinta">
+              O número {numero(nota.numero)} da série {nota.serie} foi usado pela SEFAZ nesta nota: não vai para a inutilização. Esta saída é provisória e aguarda o contador.
+            </p>
+          </div>
+        )}
+        {nota && etapa !== 'abandonada' && etapa !== 'denegada_tratada' && (
           <div className="flex flex-col gap-5 text-corpo" data-testid="n07">
             {motivoInicial && !aviso && <Aviso tom="erro" titulo={motivoInicial} />}
             {aviso && <Aviso tom={aviso.tom} titulo={aviso.texto} />}
@@ -247,12 +332,14 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
               <Icone nome="aviso" className="mt-0.5 shrink-0 text-erro" />
               <div className="min-w-0">
                 <p className="text-tinta" data-testid="n07-codigo">
-                  {semResposta && !locais.length ? 'Sem resposta da SEFAZ' : locais.length ? 'Recusada antes de ir para a SEFAZ' : `${nota.cstat ?? '—'} – ${motivoLimpo(nota.xmotivo)}`}
+                  {semResposta && !locais.length && !duplicidade ? 'Sem resposta da SEFAZ' : locais.length ? 'Recusada antes de ir para a SEFAZ' : `${nota.cstat ?? '—'} – ${motivoLimpo(nota.xmotivo)}`}
                 </p>
                 <p className="text-meta text-secundario">
                   {locais.length
                     ? 'O serviço fiscal conferiu o cadastro e achou o que corrigir'
-                    : semResposta
+                    : duplicidade
+                      ? 'Ela pode já estar autorizada: consulte a SEFAZ'
+                      : semResposta
                       ? nota.chave
                         ? 'A nota pode ter sido autorizada: consulte a SEFAZ antes de emitir de novo'
                         : 'A nota ainda não foi confirmada pela SEFAZ'
@@ -318,6 +405,17 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
               </>
             )}
 
+            {etapa === 'tratar_denegada' && (
+              <section aria-label="Cancelar a venda da NFC-e denegada" className="flex flex-col gap-3">
+                <p className="text-tinta">
+                  A venda será cancelada: o estoque volta para a frente e o crédito do cliente é devolvido. O número {numero(nota.numero)} da série {nota.serie} continua
+                  usado pela SEFAZ e NÃO vai para a inutilização. Esta saída é provisória e aguarda o contador.
+                </p>
+                <Campo rotulo="Motivo" value={motivo} erro={erroMotivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: denegada por irregularidade do emitente; suporte avisado" autoFocus />
+                <p className="text-meta text-apagado">Pede a senha do administrador.</p>
+              </section>
+            )}
+
             {etapa === 'abandonar' && (
               <section aria-label="Abandonar a venda" className="flex flex-col gap-3">
                 <p className="text-tinta">
@@ -332,10 +430,11 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
       </Janela>
       <SenhaSupervisor
         aberta={!!senha}
-        motivo="Abandonar NFC-e rejeitada"
+        titulo={senhaPara === 'denegada' ? 'Senha do administrador' : 'Senha do supervisor'}
+        motivo={senhaPara === 'denegada' ? 'Cancelar a venda da NFC-e denegada' : 'Abandonar NFC-e rejeitada'}
         detalhe={nota ? `NFC-e ${numero(nota.numero)} · série ${nota.serie} · ${motivo.trim()}` : undefined}
         autorizadores={senha?.map((a) => ({ usuario: a.id, nome: a.nome, perfil: a.perfil }))}
-        aoConfirmar={(id, s) => void autorizarEAbandonar(id, s)}
+        aoConfirmar={(id, s) => void (senhaPara === 'denegada' ? autorizarETratar(id, s) : autorizarEAbandonar(id, s))}
         aoCancelar={() => setSenha(null)}
         erro={erroSenha}
         aguardando={conferindo}
@@ -345,13 +444,14 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
 }
 
 /** Enter dentro da camada da janela (a Janela abre uma camada de teclado própria). */
-function Atalhos({ etapa, aoEmitir, aoAbandonar, aoEntendi, ativo }: { etapa: Etapa; aoEmitir: () => void; aoAbandonar: () => void; aoEntendi: () => void; ativo: boolean }) {
+function Atalhos({ etapa, aoEmitir, aoAbandonar, aoTratar, aoEntendi, ativo }: { etapa: Etapa; aoEmitir: () => void; aoAbandonar: () => void; aoTratar: () => void; aoEntendi: () => void; ativo: boolean }) {
   useTeclas(
     {
       Enter: () => {
         if (!ativo) return false
         if (etapa === 'rejeicao') aoEmitir()
         else if (etapa === 'abandonar') aoAbandonar()
+        else if (etapa === 'tratar_denegada') aoTratar()
         else aoEntendi()
       },
     },

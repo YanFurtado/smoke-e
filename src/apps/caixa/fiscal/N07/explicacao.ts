@@ -116,7 +116,7 @@ export function explicarDenegada(cstat: string | null): Explicacao {
   const motivo = (cstat && MOTIVO_DENEGACAO[cstat]) || 'situação irregular da loja ou do cliente'
   return {
     oQueAconteceu: `A SEFAZ negou o uso desta NFC-e por ${motivo}. Isso não se corrige no cadastro do produto, e emitir de novo não resolve.`,
-    oQueCorrigir: ['Avise o suporte e o contador com o número da nota e o código da SEFAZ', 'A venda continua aguardando e o caixa não fecha até o suporte resolver'],
+    oQueCorrigir: ['Avise o suporte e o contador com o número da nota e o código da SEFAZ', 'Enquanto o contador não decide, o administrador pode cancelar a venda (saída provisória); sem isso a venda fica aguardando e o caixa não fecha'],
     suporte: true,
   }
 }

@@ -21,7 +21,7 @@ vi.mock('../N06/dados', async (orig) => ({
   listarAutorizadores: vi.fn(),
   pedirToken: vi.fn(),
   cancelar: vi.fn(),
-  prazoDaLoja: vi.fn(),
+  prazoDaNota: vi.fn(),
 }))
 const m = vi.mocked(dados)
 const n06 = vi.mocked(n06dados)
@@ -107,7 +107,7 @@ describe('N04 · Notas emitidas', () => {
   })
 
   test('FS-08 · Cancelar NFC-e abre a N06 com a nota; cancelada, a lista recarrega e a tela avisa', async () => {
-    n06.prazoDaLoja.mockResolvedValue(30)
+    n06.prazoDaNota.mockResolvedValue({ cancelavelAte: '2026-11-24T18:12:51-03:00', agora: '2026-11-24T17:59:51-03:00', prazoMin: 30, base: 'emissao' })
     n06.agoraServidor.mockResolvedValue('2026-11-24T17:59:51-03:00')
     n06.listarAutorizadores.mockResolvedValue([{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
     n06.pedirToken.mockResolvedValue('11111111-1111-4111-8111-111111111111')

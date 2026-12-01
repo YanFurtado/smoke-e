@@ -46,7 +46,8 @@ Todas `POST` com JSON, exceto `GET /healthz`. Erros: `401` sem token, `404` rota
 |---|---|---|
 | `/v1/nfce/montar` | Confere, calcula e monta o XML. Com `certificado`, também assina e valida no XSD (QR Code incluso). Para testes e pré-visualização | Não |
 | `/v1/nfce/emitir` | Monta, assina e transmite (autorização síncrona). Com `nota.contingencia`, devolve o XML tpEmis 9 assinado e o DANFE sem transmitir | Sim (guarda) |
-| `/v1/nfce/consultar` | Situação pela chave. Com `xml_assinado_base64` (o XML que a loja guardou ao assinar) e a nota autorizada, devolve também o procNFe (`xml_base64`) e o DANFE: é como se recupera nota autorizada cuja resposta se perdeu | Sim (guarda) |
+| `/v1/nfce/transmitir` | Segunda etapa da emissão: transmite o XML que `/v1/nfce/montar` (com `para_transmitir: true`) assinou e a Edge Function já guardou. Corpo: `{loja, ambiente, emitente, xml_assinado_base64, certificado, csc?}`. Mesma resposta do `emitir` (sem os itens e o IBS/CBS, que vieram da etapa 1) | Sim (guarda) |
+| `/v1/nfce/consultar` | Situação pela chave. Com `xmls_assinados_base64` (todos os XMLs que a loja guardou nas tentativas) e a nota autorizada, devolve também o procNFe (`xml_base64`), o DANFE e o `dh_emi` do XML que casou: é como se recupera nota autorizada cuja resposta se perdeu. Nota cancelada: devolve o procEventoNFe do cancelamento (`xml_evento_base64`) e o protocolo do evento | Sim (guarda) |
 | `/v1/nfce/cancelar` | Evento 110111, ou 110112 com `chave_substituta` | Sim (guarda) |
 | `/v1/nfce/inutilizar` | Inutiliza faixa da série | Sim (guarda) |
 | `/v1/sefaz/status` | Status do serviço da SEFAZ | Sim (guarda) |

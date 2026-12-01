@@ -1,8 +1,7 @@
 // N06 · hora do servidor, quem autoriza (fiscal.cancelar_nfce), token da senha do supervisor e o cancelamento
 // pela função fiscal-cancelar (que chama fiscal_preparar_evento como o usuário: prazo, justificativa, token).
-import { agora, autorizadores, autorizar } from '@/lib/rpc'
+import { agora, autorizadores, autorizar, fiscalPrepararEvento } from '@/lib/rpc'
 import { supabase } from '@/lib/supabase/cliente'
-import { prazoCancelamentoMin } from './stub-rpc'
 
 export const ACAO = 'fiscal.cancelar_nfce'
 
@@ -10,9 +9,28 @@ export async function agoraServidor(): Promise<string> {
   return await agora()
 }
 
-/** Prazo de cancelamento da loja, em minutos (hoje o stub devolve o provisório de 30). */
-export function prazoDaLoja(lojaId: string): Promise<number> {
-  return prazoCancelamentoMin(lojaId)
+export interface PrazoDaNota {
+  /** Até quando a SEFAZ aceita o cancelamento desta nota (ISO), pela regra da loja: prazo em minutos, contado da emissão ou da autorização. */
+  cancelavelAte: string
+  /** Hora do servidor na mesma resposta (ISO). */
+  agora: string
+  prazoMin: number
+  base: 'emissao' | 'autorizacao'
+}
+
+/**
+ * O prazo da própria nota, como o banco o confere no cancelamento: fiscal_preparar_evento (tipo 'consulta', sem efeito) devolve
+ * cancelavel_ate e a hora do servidor, para o operador ver o que resta sem ter fiscal.configurar. Null se o banco não devolveu.
+ */
+export async function prazoDaNota(nfceId: string): Promise<PrazoDaNota | null> {
+  const r = (await fiscalPrepararEvento({ p_nfce_id: nfceId, p_tipo: 'consulta' })) as unknown as {
+    cancelavel_ate?: string | null
+    agora?: string
+    cancelamento_prazo_min?: number
+    cancelamento_prazo_base?: 'emissao' | 'autorizacao'
+  } | null
+  if (!r?.cancelavel_ate || !r.agora) return null
+  return { cancelavelAte: r.cancelavel_ate, agora: r.agora, prazoMin: Number(r.cancelamento_prazo_min ?? 0), base: r.cancelamento_prazo_base ?? 'emissao' }
 }
 
 export async function listarAutorizadores(lojaId: string): Promise<{ id: string; nome: string; perfil: string }[]> {

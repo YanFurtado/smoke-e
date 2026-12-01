@@ -33,6 +33,8 @@ async function abrir(page: Page, testInfo: { project: { name: string } }, opcoes
   const agora = opcoes.agora ?? AGORA_DENTRO_DO_PRAZO
   await fixarHora(page, agora, { parado: true })
   await simularRpc(page, 'terminal_info', infoTerminal(agora))
+  // O prazo da nota, como fiscal_preparar_evento ('consulta') devolve: até 18:12:51 (emissão 17:42:51 + 30 min) e a hora do servidor.
+  await simularRpc(page, 'fiscal_preparar_evento', { evento_id: null, nfce_id: NFCE_ID, cancelamento_prazo_min: 30, cancelamento_prazo_base: 'emissao', cancelavel_ate: '2026-11-24T18:12:51-03:00', agora })
   await simularRpc(page, 'autorizadores', [{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
   await page.route(/\/rest\/v1\/nfce\?/, (r) => responder(r, /[?&]id=eq\./.test(r.request().url()) ? detalheRest() : notasRest()))
   await page.route(/\/rest\/v1\/nfce_itens_tributos\?/, (r) => responder(r, tributosRest()))

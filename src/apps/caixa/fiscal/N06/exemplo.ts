@@ -19,3 +19,6 @@ export const AGORA_DENTRO_DO_PRAZO = '2026-11-24T17:59:51-03:00'
 export const AGORA_FORA_DO_PRAZO = '2026-11-24T18:13:53-03:00'
 
 export const MOTIVO = 'Cliente desistiu da compra e o pagamento em Pix foi devolvido'
+
+/** O prazo como fiscal_preparar_evento ('consulta') devolve: 30 min contados da emissão (17:42:51 + 30 = 18:12:51). */
+export const PRAZO_DA_NOTA = { cancelavelAte: '2026-11-24T18:12:51-03:00', agora: AGORA_DENTRO_DO_PRAZO, prazoMin: 30, base: 'emissao' as const }

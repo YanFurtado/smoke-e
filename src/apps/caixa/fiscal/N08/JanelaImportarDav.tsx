@@ -246,6 +246,11 @@ function JanelaAberta({ vendaId: fixo, aoFechar, aoImportada, aoConcluir }: Jane
           aoImportada?.(res)
           concluir()
         }}
+        aoDenegadaTratada={() => {
+          // Denegada tratada pelo administrador (provisório): a cópia NFC-e foi cancelada e o DAV volta a finalizado; o número fica usado pela SEFAZ.
+          concluida.current = true
+          concluir()
+        }}
         aoAbandonada={() => {
           // O DAV volta a "Finalizado" sem nota; a cópia é cancelada e o número vai para a inutilização.
           concluida.current = true
