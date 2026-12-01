@@ -11,18 +11,8 @@ export interface Bairro {
   taxa: number
 }
 
-/** p_pedido.entrega, mais a taxa (só para o resumo; o servidor recalcula pelo bairro). */
-export interface EntregaRascunho {
-  tipo: 'retirada' | 'entrega'
-  /** Retirada: "O quanto antes (até 20 min)", "Hoje, 18h"… */
-  horario?: string
-  bairro?: string
-  rua?: string
-  numero?: string
-  complemento?: string
-  referencia?: string
-  taxa: number
-}
+import type { EntregaRascunho } from '../_comum/rascunho'
+export type { EntregaRascunho }
 
 export type ErrosEntrega = Partial<Record<'horario' | 'bairro' | 'rua' | 'numero', string>>
 
