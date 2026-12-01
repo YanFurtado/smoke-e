@@ -63,9 +63,11 @@ export async function chamarFuncao<T>(nome: string, corpo: Record<string, unknow
   let detalhe: string | undefined
   const ctx = (error as { context?: unknown }).context
   if (ctx instanceof Response) {
-    const j = (await ctx.json().catch(() => null)) as { erro?: string; erros?: string[] } | null
+    const j = (await ctx.json().catch(() => null)) as { erro?: string; erros?: string[]; codigo?: string } | null
     if (j?.erro) mensagem = j.erro
     if (j?.erros?.length) detalhe = j.erros.join(' · ')
+    // codigo estável (ex.: senha_supervisor) para a tela decidir o próximo passo
+    if (j?.codigo) throw new ErroRpc(j.codigo, detalhe ? `${mensagem}: ${detalhe}` : mensagem, error.message)
   }
   throw new ErroRpc(`funcao_${nome}`, detalhe ? `${mensagem}: ${detalhe}` : mensagem, error.message)
 }
@@ -77,7 +79,7 @@ export interface RetornoCertificado {
 
 /** Envia o .pfx e a senha à função fiscal-segredos: ela cifra a senha no nfe-service, confere o
  * certificado e guarda o arquivo no bucket privado. Nada disso volta para a tela. */
-export async function enviarCertificado(lojaId: string, arquivo: File, senha: string): Promise<RetornoCertificado> {
+export async function enviarCertificado(lojaId: string, arquivo: File, senha: string, token: string | null = null): Promise<RetornoCertificado> {
   const bytes = new Uint8Array(await arquivo.arrayBuffer())
   let bin = ''
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
@@ -86,11 +88,13 @@ export async function enviarCertificado(lojaId: string, arquivo: File, senha: st
     loja_id: lojaId,
     pfx_base64: btoa(bin),
     senha,
+    ...(token ? { token_autorizacao: token } : {}),
   })
 }
 
-export async function enviarCsc(lojaId: string, cscId: string, csc: string): Promise<void> {
-  await chamarFuncao('fiscal-segredos', { acao: 'csc', loja_id: lojaId, csc_id: cscId, csc })
+/** token: de autorizar('fiscal.configurar', ...) quando quem está logado não tem a permissão (0820). */
+export async function enviarCsc(lojaId: string, cscId: string, csc: string, token: string | null = null): Promise<void> {
+  await chamarFuncao('fiscal-segredos', { acao: 'csc', loja_id: lojaId, csc_id: cscId, csc, ...(token ? { token_autorizacao: token } : {}) })
 }
 
 export async function atualizarTabelas(lojaId: string): Promise<{ versao: string }> {

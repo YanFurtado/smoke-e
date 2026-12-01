@@ -10,6 +10,11 @@ describe('H25 · regras', () => {
     expect(c.producaoLiberadaEm).toBeNull()
   })
 
+  test('FS-01 · 0820: produção liberada (quando e por quem) e NFC-e aguardando autorização', () => {
+    const c = lerConfig('loja-pnz', { ...CONFIG_COMPLETA, producao_liberada_em: '2026-12-02T10:00:00-03:00', producao_liberada_por_nome: 'Lucas', aguardando_autorizacao: 2 })
+    expect(c).toMatchObject({ producaoLiberadaEm: '2026-12-02T10:00:00-03:00', producaoLiberadaPor: 'Lucas', aguardandoAutorizacao: 2 })
+  })
+
   test('FS-01 · dias restantes e situação do certificado pela data do servidor', () => {
     expect(diasRestantes('2027-03-12', '2026-11-30')).toBe(102)
     expect(situacaoCertificado({ temCertificado: true, certificadoValidade: '2027-03-12' }, '2026-11-30')).toBe('valido')
