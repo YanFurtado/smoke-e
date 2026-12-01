@@ -114,7 +114,7 @@ canal.subscribe(async (s) => { if (s === 'SUBSCRIBED') await canal.track({ termi
 | `loja.pedidos` | Pedidos do site | supervisor | Administrador, Gerente, Supervisor de caixa |
 | `loja.equipe` | Colaboradores, metas e comissões | administrador | Administrador, Gerente |
 
-## RPCs (154: 149 prontas)
+## RPCs (155: 150 prontas)
 
 Não implementadas (assinatura final, o banco responde `nao_implementado`): `cancelar_nfce`, `colaborador_venda_balcao`, `fazer_backup`, `inutilizar_numeracao`.
 
@@ -155,7 +155,7 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `colaborador_sair` | `colaboradorSair` | loja | C02 | pronta | público (anon) | Público (anon): encerra a sessão do PIN. |
 | `colaborador_tarefa` | `colaboradorTarefa` | loja | C02 | pronta | público (anon) | Público com sessão: marca ou desmarca tarefa. |
 | `colaborador_venda_balcao` | `colaboradorVendaBalcao` | loja | C04 | nao_implementada | público (anon) | Venda no balcão pela área do colaborador. Pendente de decisão (venda fora do caixa do PDV). |
-| `config_fiscal` | `configFiscal` | fiscal | H25 | pronta | logado | Ambiente, CSC (só se existe), certificado (validade), séries por terminal, opção IBS/CBS, versão RTC e contingências pendentes. |
+| `config_fiscal` | `configFiscal` | fiscal | H25 | pronta | logado | Configuração fiscal da loja: ambiente, produção liberada (quando e por quem), CSC e certificado (só se existem; nunca o valor), séries por terminal, IBS/CBS, contingências e NFC-e aguardando autorização. |
 | `contas_pagar_lista` | `contasPagarLista` | financeiro | D20b, O03, H23 | pronta | logado | Contas a pagar (fornecedor, nota, vencimento, valor, quanto falta). Situação: aberta, paga, cancelada, todas. |
 | `contas_receber_lista` | `contasReceberLista` | prazo | H13 | pronta | logado | Clientes a prazo: limite, em aberto, vencido, próximo vencimento, uso do limite e situação. Filtros: todos, em_atraso, vence_semana, bloqueados. |
 | `contas_receber_quadros` | `contasReceberQuadros` | prazo | H13 | pronta | logado | Em aberto e Vencido (principal), Vence em 7 dias e Recebido em 30 dias. |
@@ -191,6 +191,7 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `fechar_caixa` | `fecharCaixa` | caixa | D22 | pronta | logado | Fecha o caixa com a hora do servidor e lança no Caixa geral um registro por forma. Recusa "Há venda em andamento". Fechamento cego: p_valores_informados {"forma_id": valor}. |
 | `ficha_cliente` | `fichaCliente` | clientes | D13, H04, H05, D08 | pronta | logado | Etiquetas, cliente desde, compras, total, ticket médio, últimas 5, top 5, observação, crédito, prazo (limite, em aberto, disponível, vencido, bloqueado) e aniversário. |
 | `finalizar_venda` | `finalizarVenda` | vendas | D07, D07b, D08, N01, N02 | pronta | logado | Numa transação: caixa aberto (NFC-e fica aguardando_autorizacao até a SEFAZ autorizar, P15), estoque da frente, formas (troco só em forma que aceita), crédito do cliente, PRAZO (limite, bloqueio, vencida pede token), desconto acima do limite pede token, número da loja (DAV) ou da série do terminal (NFC-e), baixa da frente, pagamentos, títulos e crédito. |
+| `fiscal_autorizar_segredos` | `fiscalAutorizarSegredos` | fiscal | H25, fiscal-segredos | pronta | logado | Chamada pela função fiscal-segredos com o JWT de quem está logado antes de gravar CSC ou certificado: confere fiscal.configurar (ou token) e grava em autorizacoes quem trocou. |
 | `fiscal_gravar_segredos` | `fiscalGravarSegredos` | fiscal | H25, servico-fiscal | pronta | só serviço | Só service_role: grava certificado e CSC já cifrados (v1:); validade e titular do certificado vão para fiscal_config. |
 | `fiscal_gravar_tabelas_rtc` | `fiscalGravarTabelasRtc` | fiscal | H25, servico-fiscal | pronta | só serviço | Só service_role: grava CST, cClassTrib e NCM vigentes com a versão e atualiza a versão em uso. |
 | `fiscal_preparar_emissao` | `fiscalPrepararEmissao` | fiscal | N01, N02, N05, N07 | pronta | logado | Payload da NFC-e para o nfe-service (sem segredos), com IBS/CBS por item e hora do servidor. |

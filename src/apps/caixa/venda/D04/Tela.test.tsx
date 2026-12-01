@@ -35,6 +35,19 @@ vi.mock('./banco', async () => {
   }
 })
 
+// F1 (D13) e F2 (D14) leem clientes do banco: dados de teste do D13; definir_cliente_venda vai ao servidor em memória.
+const rpcCliente = vi.hoisted(() => ({ definirClienteVenda: vi.fn() }))
+vi.mock('@/lib/rpc', async (original) => {
+  const real = await original<typeof import('@/lib/rpc')>()
+  const { buscaFalsa, fichaDe } = await import('@/apps/caixa/clientes/D13/dados-teste')
+  return {
+    ...real,
+    buscarClientes: async ({ p_texto }: { p_texto: string }) => buscaFalsa(p_texto),
+    fichaCliente: async ({ p_cliente_id }: { p_cliente_id: string }) => fichaDe(p_cliente_id),
+    definirClienteVenda: rpcCliente.definirClienteVenda,
+  }
+})
+
 const T1 = TERMINAL_01.id
 
 function Endereco() {
@@ -95,6 +108,9 @@ function vendaCom(itens: [string, number][], terminal = T1, tipo: 'dav' | 'nfce'
 describe('D04 · Venda em andamento', () => {
   beforeEach(() => {
     estado.srv = criarServidorFalso()
+    rpcCliente.definirClienteVenda.mockReset().mockImplementation(async ({ p_venda_id, p_cliente_id }: { p_venda_id: string; p_cliente_id: string | null }) =>
+      estado.srv.definirCliente(p_venda_id, p_cliente_id ? { id: p_cliente_id, nome: 'Mariana Albuquerque', documento: '123.456.789-09' } : null),
+    )
     definirSessaoTeste({ nome: 'Arthur', perfil: 'operador_caixa', loja: LOJA_PNZ, terminal: TERMINAL_01, permissoes: ['caixa.vender'] })
     try {
       sessionStorage.clear()
@@ -370,5 +386,61 @@ describe('D04 · Venda em andamento', () => {
     expect(escolherAtual([v('a', 1), v('b', 2), v('c', 0)], 'x')?.id).toBe('b')
     expect(escolherAtual([v('c', 0)], null)?.id).toBe('c')
     expect(escolherAtual([], null)).toBeNull()
+  })
+
+  it('VE-07 · F1 abre Identificar cliente (D13); Enter põe o cliente na venda e ele aparece no cupom e na barra', async () => {
+    const v1 = vendaCom([['p-6264', 1]])
+    montar()
+    await esperar()
+    await tecla('F1')
+    const janela = screen.getByRole('dialog', { name: 'Identificar cliente' })
+    fireEvent.change(within(janela).getByRole('searchbox', { name: 'Buscar cliente' }), { target: { value: 'mariana' } })
+    await within(janela).findByRole('option', { name: /Mariana Albuquerque/ }, { timeout: 3000 })
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter' })
+    await waitFor(() => expect(rpcCliente.definirClienteVenda).toHaveBeenCalledWith({ p_venda_id: v1, p_cliente_id: 'c-mariana' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Identificar cliente' })).not.toBeInTheDocument())
+    await esperar()
+    expect(screen.getByRole('region', { name: 'Cupom' })).toHaveTextContent('Mariana Albuquerque')
+    expect(within(barra()).getByRole('tab', { selected: true })).toHaveTextContent('Venda 1 · Mariana')
+  })
+
+  it('VE-07 · F2 dentro do F1 abre o Cadastro rápido (D14) com o que foi digitado; Esc volta ao F1', async () => {
+    vendaCom([['p-6264', 1]])
+    montar()
+    await esperar()
+    await tecla('F1')
+    const janela = screen.getByRole('dialog', { name: 'Identificar cliente' })
+    fireEvent.change(within(janela).getByRole('searchbox', { name: 'Buscar cliente' }), { target: { value: 'Joana Prado' } })
+    await esperar()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'F2' })
+    await esperar()
+    const cadastro = screen.getByRole('dialog', { name: 'Novo cliente' })
+    expect(within(cadastro).getByDisplayValue('Joana Prado')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Identificar cliente' })).not.toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await esperar()
+    expect(screen.queryByRole('dialog', { name: 'Novo cliente' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('dialog', { name: 'Identificar cliente' })).getByRole('searchbox', { name: 'Buscar cliente' })).toHaveValue('Joana Prado')
+  })
+
+  it('VE-07 · F11 abre o menu (D11): Trocar de venda apagada com uma venda só; Troca sem tela mostra aviso; Identifica cliente abre o F1', async () => {
+    vendaCom([['p-6264', 1]])
+    montar()
+    await esperar()
+    await tecla('F11')
+    const menu = screen.getByRole('menu', { name: 'Menu principal' })
+    expect(within(menu).getByRole('menuitem', { name: /Trocar de venda/ })).toHaveAttribute('aria-disabled', 'true')
+    expect(within(menu).getByRole('menuitem', { name: /Sangria/ })).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Troca' }))
+    await esperar()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(screen.getByText('Troca ainda não disponível neste caixa')).toBeInTheDocument()
+    await tecla('Escape')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Menu principal' })) // o ☰ ao lado da busca
+    await esperar()
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Identifica cliente/ }))
+    await esperar()
+    expect(screen.getByRole('dialog', { name: 'Identificar cliente' })).toBeInTheDocument()
   })
 })

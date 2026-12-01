@@ -19,10 +19,3 @@ export interface PropsCancelarD06 {
 export const CancelarD06: ComponentType<PropsCancelarD06> | null =
   Object.values(import.meta.glob<{ CancelarItem?: ComponentType<PropsCancelarD06> }>('../D06/index.ts', { eager: true }))[0]
     ?.CancelarItem ?? null
-
-/** D11 · Menu principal (F11 e ☰): src/apps/caixa/venda/D11/Menu.tsx, default export com { aoFechar }. */
-export interface PropsMenuD11 {
-  aoFechar: () => void
-}
-const menu = Object.values(import.meta.glob<{ default: ComponentType<PropsMenuD11> }>('../D11/Menu.tsx'))[0]
-export const carregarMenuD11 = menu ?? null

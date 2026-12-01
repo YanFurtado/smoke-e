@@ -1,7 +1,10 @@
 import { test, expect, capturarTela, fixarHora } from '@testes/e2e/utilitarios/teste'
+import { prepararLoja } from '../../_moldura/preparar-e2e'
 
 test.beforeEach(async ({ page }) => {
   await fixarHora(page, '2026-12-01T10:00:00-03:00', { parado: true })
+  // sem 18+; depois do "Sim" a loja lê o banco (simulado)
+  await prepararLoja(page, { idade: false })
   // link do colaborador: a E15 grava a atribuição e manda para /loja/pnz, onde a moldura pede a idade
   await page.goto('/loja/pnz/v/carla')
 })

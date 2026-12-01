@@ -174,11 +174,20 @@ function BuscaAberta({
       return
     }
     // Enter antes da lista chegar (o leitor digita e aperta Enter de uma vez): só lança se bater exato.
+    // Consulta própria, fora do contador de pedidos: a busca automática (60 ms depois da última tecla)
+    // pode sair antes desta resposta e não pode descartá-la (máquina carregada perdia o lançamento).
     const enviado = textoAtual.current
-    const r = await executar(entendido.termo)
-    if (!r || textoAtual.current !== enviado) return
+    let r: ProdutoBusca[]
+    try {
+      r = await consulta.current(entendido.termo)
+    } catch {
+      void executar(entendido.termo) // mostra o erro na lista
+      return
+    }
+    if (textoAtual.current !== enviado) return
     const exato = r.find((l) => l.exato)
     if (exato) escolher(exato)
+    else void executar(entendido.termo)
   }
 
   function mover(passo: number | 'inicio' | 'fim') {
