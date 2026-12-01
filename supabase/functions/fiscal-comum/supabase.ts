@@ -45,12 +45,12 @@ export function criarDeps(req: Request): Deps {
     },
     async rpcUsuario<T>(nome: string, args: Record<string, unknown>) {
       const { data, error } = await comoUsuario.rpc(nome, args)
-      return (error ? { data: null, error: { code: error.code, message: error.message } } : { data, error: null }) as RetornoRpc<T>
+      return (error ? { data: null, error: { code: error.code, message: error.message, hint: error.hint } } : { data, error: null }) as RetornoRpc<T>
     },
     async rpcServico<T>(nome: string, args: Record<string, unknown>) {
       const { data, error } = await admin.rpc(nome, args)
       if (error) console.error(`fiscal: rpc ${nome} falhou (${error.code ?? 'sem código'})`)
-      return (error ? { data: null, error: { code: error.code, message: error.message } } : { data, error: null }) as RetornoRpc<T>
+      return (error ? { data: null, error: { code: error.code, message: error.message, hint: error.hint } } : { data, error: null }) as RetornoRpc<T>
     },
     async lerComoUsuario<T>(tabela: string, colunas: string, filtro: Record<string, string>) {
       let q = comoUsuario.from(tabela).select(colunas)
