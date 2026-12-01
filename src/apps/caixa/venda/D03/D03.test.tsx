@@ -178,6 +178,17 @@ describe('D03 · Busca de produto', () => {
     expect(t.aoEscolher.mock.calls[0]).toEqual([expect.objectContaining({ descricao: 'Seda Zomo King Size Rosa', exato: true }), 1])
   })
 
+  it('VE-02 · Enter logo depois de digitar o código lança mesmo se a busca automática sair antes da resposta', async () => {
+    // banco lento (máquina carregada): a resposta do Enter chega depois que a busca automática (60 ms) já saiu
+    const buscar = vi.fn((t: string) => new Promise<ProdutoBusca[]>((ok) => setTimeout(() => ok(buscaFalsa(t)), 150)))
+    const t = montar({ buscar })
+    fireEvent.change(t.campo(), { target: { value: '7898920550025' } })
+    t.tecla('Enter')
+    await waitFor(() => expect(buscar).toHaveBeenCalledTimes(2), { timeout: 1000 })
+    await waitFor(() => expect(t.aoEscolher).toHaveBeenCalledTimes(1), { timeout: 1000 })
+    expect(t.aoEscolher.mock.calls[0]).toEqual([expect.objectContaining({ exato: true }), 1])
+  })
+
   it('VE-02 · cadastro exato sem os zeros + Enter devolve o produto', async () => {
     const t = montar()
     fireEvent.change(t.campo(), { target: { value: '5514' } })

@@ -1,12 +1,22 @@
 // D02 · Caixa livre no navegador (Playwright), nos três tamanhos: celular 390, tablet 1180, computador 1440.
 // Pela vitrine do caixa: moldura e telas de verdade, sessão falsa (Arthur no Terminal 01), sem login no Auth.
 import type { Page } from '@playwright/test'
-import { test, expect, capturarTela, fixarHora } from '../../../../../tests/e2e/utilitarios/teste'
+import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../../tests/e2e/utilitarios/teste'
 
 const SERVIDOR = '2026-11-24T17:42:08-03:00'
 const vitrine = (url = '/caixa') => `/src/apps/caixa/_moldura/vitrine/index.html?url=${encodeURIComponent(url)}`
 
 async function abrir(page: Page) {
+  // a aba Fechamento (D22) pergunta a situação do terminal: sem caixa aberto, sem ir ao banco
+  await simularRpc(page, 'terminal_info', {
+    terminal: { id: 'term-pnz-01', numero: 1, nome: 'Terminal 01', serie_nfce: 1, ativo: true },
+    loja: { id: 'loja-pnz', codigo: 'PNZ', nome: 'Smoke House PNZ', nome_fantasia: 'Smoke House', uf: 'PE' },
+    usuario_fixo: { id: 'u-arthur', nome: 'Arthur', ativo: true },
+    caixa: null,
+    fundo_troco_sugerido: 200,
+    aviso_meia_noite: false,
+    agora: SERVIDOR,
+  })
   await page.goto(vitrine())
   await expect(page.getByRole('heading', { level: 1, name: 'CAIXA LIVRE' })).toBeVisible()
 }

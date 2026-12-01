@@ -10,7 +10,7 @@
 // A situação vem do useSituacaoCaixa() do D01 (pdv-caixa; tempo real da tabela caixas). O portão não confere
 // permissão: basta estar logado (a regra do D01 confere a do usuário fixo do terminal no banco).
 // Regra de verdade é do banco: o portão só escolhe a tela.
-import { useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { caminhoEntrar, useSessao } from '@/lib/sessao'
 import { useSituacaoCaixa, type SituacaoCaixa } from '@/apps/caixa/movimentos/D01'
@@ -26,6 +26,15 @@ function FonteSituacao({ aoMudar }: { aoMudar: (s: SituacaoCaixa) => void }) {
   const { situacao } = useSituacaoCaixa()
   useEffect(() => aoMudar(situacao), [situacao, aoMudar])
   return null
+}
+
+/** 'livre' = o portão não perguntou ao banco (sessão de teste ou vitrine sem situação fixa). */
+export type SituacaoNoPortao = SituacaoCaixa | 'livre'
+const SituacaoContext = createContext<SituacaoNoPortao>('livre')
+
+/** Situação do caixa que o portão usou para escolher a tela (o menu F11 desativa o que pede caixa aberto). */
+export function useSituacaoNoPortao(): SituacaoNoPortao {
+  return useContext(SituacaoContext)
 }
 
 export interface PortaoProps {
@@ -45,7 +54,16 @@ export function PortaoDeLogin({ children }: { children: ReactNode }) {
 }
 
 /** Envolve o conteúdo da moldura (o <Outlet />): escolhe a tela pela situação do caixa. */
-export function PortaoDoCaixa({ situacaoCaixa, children }: PortaoProps) {
+export function PortaoDoCaixa(props: PortaoProps) {
+  const [situacao, setSituacao] = useState<SituacaoNoPortao>('livre')
+  return (
+    <SituacaoContext.Provider value={situacao}>
+      <EscolherTela {...props} aoSaber={setSituacao} />
+    </SituacaoContext.Provider>
+  )
+}
+
+function EscolherTela({ situacaoCaixa, children, aoSaber }: PortaoProps & { aoSaber: (s: SituacaoNoPortao) => void }) {
   const { situacao: situacaoSessao } = useSessao()
   const terminal = useSessaoCaixa().terminal
   const { pathname } = useLocation()
@@ -64,6 +82,7 @@ export function PortaoDoCaixa({ situacaoCaixa, children }: PortaoProps) {
           : 'livre'
 
   const fonte = vaiAoBanco ? <FonteSituacao aoMudar={setLida} /> : null
+  useEffect(() => aoSaber(situacao), [situacao, aoSaber])
   const naVenda = ehCaminhoDaVenda(pathname)
   const limpo = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
   const noAbrirOuFechado =
