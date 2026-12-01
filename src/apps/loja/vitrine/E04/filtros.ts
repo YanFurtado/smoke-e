@@ -30,10 +30,13 @@ export interface Filtro {
   promo: boolean
   marcas: string[]
   preco: ChaveFaixa | null
+  /** Tamanho e tipo de papel (sedas): só existem quando o catálogo traz esses campos (E05). */
+  tamanhos: string[]
+  papeis: string[]
   ordem: Ordem
 }
 
-export const FILTRO_VAZIO: Filtro = { disponivel: false, promo: false, marcas: [], preco: null, ordem: 'relevancia' }
+export const FILTRO_VAZIO: Filtro = { disponivel: false, promo: false, marcas: [], preco: null, tamanhos: [], papeis: [], ordem: 'relevancia' }
 
 export function lerFiltro(params: URLSearchParams): Filtro {
   const preco = params.get('preco')
@@ -43,6 +46,8 @@ export function lerFiltro(params: URLSearchParams): Filtro {
     promo: params.get('promo') === '1',
     marcas: [...new Set(params.getAll('marca').filter(Boolean))],
     preco: FAIXAS.some((f) => f.chave === preco) ? (preco as ChaveFaixa) : null,
+    tamanhos: [...new Set(params.getAll('tamanho').filter(Boolean))],
+    papeis: [...new Set(params.getAll('papel').filter(Boolean))],
     ordem: ORDENS.some((o) => o.chave === ordem) ? (ordem as Ordem) : 'relevancia',
   }
 }
@@ -50,26 +55,30 @@ export function lerFiltro(params: URLSearchParams): Filtro {
 /** Novos parâmetros com o filtro, mantendo os outros (ex.: q da busca). */
 export function gravarFiltro(params: URLSearchParams, f: Filtro): URLSearchParams {
   const novo = new URLSearchParams(params)
-  for (const k of ['disponivel', 'promo', 'marca', 'preco', 'ordem']) novo.delete(k)
+  for (const k of ['disponivel', 'promo', 'marca', 'preco', 'tamanho', 'papel', 'ordem']) novo.delete(k)
   if (f.disponivel) novo.set('disponivel', '1')
   if (f.promo) novo.set('promo', '1')
   for (const m of [...f.marcas].sort()) novo.append('marca', m)
   if (f.preco) novo.set('preco', f.preco)
+  for (const t of [...f.tamanhos].sort()) novo.append('tamanho', t)
+  for (const t of [...f.papeis].sort()) novo.append('papel', t)
   if (f.ordem !== 'relevancia') novo.set('ordem', f.ordem)
   return novo
 }
 
 export function contarFiltros(f: Filtro): number {
-  return Number(f.disponivel) + Number(f.promo) + f.marcas.length + Number(!!f.preco)
+  return Number(f.disponivel) + Number(f.promo) + f.marcas.length + Number(!!f.preco) + f.tamanhos.length + f.papeis.length
 }
 
-type Faceta = 'disponivel' | 'promo' | 'marcas' | 'preco'
+type Faceta = 'disponivel' | 'promo' | 'marcas' | 'preco' | 'tamanhos' | 'papeis'
 
 /** O produto passa nos filtros (menos o ignorado, para contar as opções daquela faceta). */
 export function passa(p: ProdutoVitrine, f: Filtro, ignorar?: Faceta): boolean {
   if (ignorar !== 'disponivel' && f.disponivel && p.disponivel <= 0) return false
   if (ignorar !== 'promo' && f.promo && !p.promo3por2) return false
   if (ignorar !== 'marcas' && f.marcas.length && !f.marcas.includes(p.marca)) return false
+  if (ignorar !== 'tamanhos' && f.tamanhos.length && !(p.tamanho && f.tamanhos.includes(p.tamanho))) return false
+  if (ignorar !== 'papeis' && f.papeis.length && !(p.papel && f.papeis.includes(p.papel))) return false
   if (ignorar !== 'preco' && f.preco) {
     const faixa = FAIXAS.find((x) => x.chave === f.preco)!
     if (p.preco < faixa.min || p.preco >= faixa.max) return false
@@ -99,6 +108,16 @@ export interface Facetas {
   promo: number
   marcas: Array<{ nome: string; n: number }>
   precos: Array<{ chave: ChaveFaixa; rotulo: string; n: number }>
+  /** Vazios quando o catálogo não traz o campo (ou só há um valor, como no site de hoje: filtro de uma opção só não ajuda). */
+  tamanhos: Array<{ nome: string; n: number }>
+  papeis: Array<{ nome: string; n: number }>
+}
+
+function facetaDeTexto(lista: ProdutoVitrine[], f: Filtro, campo: 'tamanho' | 'papel', chave: 'tamanhos' | 'papeis') {
+  const valores = [...new Set(lista.map((p) => p[campo]).filter((v): v is string => !!v))].sort(porNome.compare)
+  const outros = lista.filter((p) => passa(p, f, chave))
+  const itens = valores.map((nome) => ({ nome, n: outros.filter((p) => p[campo] === nome).length }))
+  return itens.length > 1 || f[chave].length ? itens : []
 }
 
 /** Quantos produtos cada opção mostraria com os outros filtros como estão. */
@@ -111,5 +130,29 @@ export function facetas(lista: ProdutoVitrine[], f: Filtro): Facetas {
     promo: lista.filter((p) => passa(p, f, 'promo') && p.promo3por2).length,
     marcas: marcas.map((nome) => ({ nome, n: semMarca.filter((p) => p.marca === nome).length })),
     precos: FAIXAS.map((x) => ({ chave: x.chave, rotulo: x.rotulo, n: semPreco.filter((p) => p.preco >= x.min && p.preco < x.max).length })),
+    tamanhos: facetaDeTexto(lista, f, 'tamanho', 'tamanhos'),
+    papeis: facetaDeTexto(lista, f, 'papel', 'papeis'),
   }
+}
+
+export interface ChipAtivo {
+  chave: string
+  rotulo: string
+  /** O filtro sem esta escolha. */
+  remover: (f: Filtro) => Filtro
+}
+
+/** Os filtros ligados, um chip para cada escolha (E05): o que aparece acima da grade, com o X para tirar. */
+export function chipsAtivos(f: Filtro, codigoLoja: string): ChipAtivo[] {
+  const chips: ChipAtivo[] = []
+  if (f.disponivel) chips.push({ chave: 'disponivel', rotulo: `Disponível na ${codigoLoja}`, remover: (x) => ({ ...x, disponivel: false }) })
+  if (f.promo) chips.push({ chave: 'promo', rotulo: 'Em promoção', remover: (x) => ({ ...x, promo: false }) })
+  for (const m of f.marcas) chips.push({ chave: `marca:${m}`, rotulo: m, remover: (x) => ({ ...x, marcas: x.marcas.filter((y) => y !== m) }) })
+  if (f.preco) {
+    const faixa = FAIXAS.find((x) => x.chave === f.preco)!
+    chips.push({ chave: 'preco', rotulo: faixa.rotulo, remover: (x) => ({ ...x, preco: null }) })
+  }
+  for (const t of f.tamanhos) chips.push({ chave: `tamanho:${t}`, rotulo: t, remover: (x) => ({ ...x, tamanhos: x.tamanhos.filter((y) => y !== t) }) })
+  for (const t of f.papeis) chips.push({ chave: `papel:${t}`, rotulo: `Papel ${t}`, remover: (x) => ({ ...x, papeis: x.papeis.filter((y) => y !== t) }) })
+  return chips
 }
