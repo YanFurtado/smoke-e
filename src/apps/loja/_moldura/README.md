@@ -29,7 +29,7 @@ Use `caminhoLoja` (`./caminhos.ts`) em vez de montar a string. Parâmetro da sig
 | E02 Escolha da loja | `''` | `/loja` · `/loja?trocar=1` mostra a escolha mesmo com loja salva |
 | E03 Início | `':sigla'` | `/loja/pnz` (prateleiras ligam para `categoria/mais-vendidos` e `categoria/ofertas`) |
 | E08 Carrinho | `':sigla/carrinho'` (e o painel `carrinho`) | `/loja/pnz/carrinho` |
-| E04 Categoria | `':sigla/categoria/:categoria'` | `/loja/pnz/categoria/sedas` · especiais `ofertas` (3 por 2) e `mais-vendidos` (destaque); filtros na URL (`?marca=OCB&preco=10-30&disponivel=1&promo=1&ordem=menor-preco`) |
+| E04 Categoria | `':sigla/categoria/:categoria'` | `/loja/pnz/categoria/sedas` · especiais `ofertas` (3 por 2) e `mais-vendidos` (destaque); filtros na URL (`?marca=OCB&preco=10-30&disponivel=1&promo=1&ordem=menor-preco`, e `tamanho=` e `papel=` quando o catálogo traz esses campos; E05: chips dos filtros ativos acima da grade, folha de chips no celular e gaveta à direita no tablet) |
 | Resultado da busca (E04, código `E04-busca`) | `':sigla/busca'` | `/loja/pnz/busca?q=seda` (o campo do topo manda para cá) |
 | E13 Páginas | `':sigla/ajuda/:pagina'` | `/loja/pnz/ajuda/trocas` (entrega, trocas, pagamento, promocoes, privacidade, termos, sobre) |
 | E14 Guias | `':sigla/guias'` | `/loja/pnz/guias` |
