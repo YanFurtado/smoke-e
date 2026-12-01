@@ -9,7 +9,8 @@ const CARRINHO = [
   { produtoId: 'macarico', nome: 'Isqueiro maçarico Smoking', preco: 45, quantidade: 1 },
   { produtoId: 'piteira', nome: 'Piteira de vidro 6 mm', preco: 25, quantidade: 1 },
 ]
-const linha = (id: string, marca: string, promo: boolean) => ({ id, marca, promocao_3por2: promo, disponivel: 10 })
+const PRECO: Record<string, number> = { zomo: 5, papelito: 7, lion: 9, macarico: 45, piteira: 25 }
+const linha = (id: string, marca: string, promo: boolean) => ({ id, marca, preco: PRECO[id], promocao_3por2: promo, disponivel: 10 })
 const CATALOGO = [linha('zomo', 'Zomo', true), linha('papelito', 'Papelito', true), linha('lion', 'Lion', true), linha('macarico', 'Smoking', false), linha('piteira', 'Squadafum', false)]
 const RASCUNHO = {
   versao: 1,
@@ -59,6 +60,20 @@ test.describe('E11 · Checkout · pagamento', () => {
     await expect(page).toHaveURL(/\/loja\/pnz\/pedido\/PNZ-1043$/)
     expect(chamadas).toHaveLength(1)
     expect(chamadas[0]).toMatchObject({ p_loja: 'PNZ', p_pedido: { pagamento: { forma: 'credito', parcelas: 3 }, uuid_local: RASCUNHO.uuidLocal } })
+  })
+
+  test('E11 · preço subiu depois de posto no carrinho: total, parcelas e troco usam o de agora', async ({ page }) => {
+    await simularRpc(page, 'loja_catalogo', CATALOGO.map((l) => (l.id === 'macarico' ? { ...l, preco: 55 } : l)))
+    const chamadas = await simularRpc(page, 'loja_criar_pedido', [CRIADO])
+    await abrir(page)
+    await page.getByRole('radio', { name: /Cartão de crédito/ }).check()
+    await expect(page.getByRole('radio', { name: /3x de R\$\s36,00 sem juros/ })).toBeVisible()
+    await page.getByRole('radio', { name: /Dinheiro/ }).check()
+    await page.getByLabel('Troco para quanto?').fill('100')
+    await page.getByRole('checkbox', { name: /Confirmo que tenho 18 anos/ }).check()
+    await page.getByRole('button', { name: /Confirmar pedido/ }).click()
+    await expect(page.getByText(/O valor para o troco é menor que o total \(R\$\s108,00\)/)).toBeVisible()
+    expect(chamadas).toHaveLength(0)
   })
 
   test('E11 · sem o 18+ não envia', async ({ page }) => {

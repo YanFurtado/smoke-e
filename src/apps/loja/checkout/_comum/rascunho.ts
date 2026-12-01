@@ -56,6 +56,8 @@ export interface RascunhoPedido {
   entrega?: EntregaRascunho
   pagamento?: PagamentoRascunho
   observacao?: string
+  /** Assinatura do pedido da última tentativa de envio (ver `prepararTentativa`). */
+  tentativa?: string
   atualizadoEm: string
 }
 
@@ -77,6 +79,18 @@ export function lerRascunho(sigla: Sigla): RascunhoPedido | null {
   } catch {
     return null
   }
+}
+
+/**
+  uuid_local da tentativa de envio. O servidor devolve o pedido antigo quando recebe o mesmo uuid_local, então:
+  - mesmo pedido de antes (falha de rede, "Confirmar" de novo): o uuid fica, o servidor não duplica;
+  - algo mudou depois de uma tentativa (itens, quantidades, dados, entrega, pagamento, observação): uuid novo,
+    senão o servidor devolveria o pedido velho com o valor velho.
+  `assinatura` é o pedido montado sem o uuid_local (assinaturaPedido).
+*/
+export function prepararTentativa(r: RascunhoPedido, assinatura: string): RascunhoPedido {
+  if (r.tentativa === assinatura) return r
+  return { ...r, uuidLocal: r.tentativa === undefined ? r.uuidLocal : novoUuid(), tentativa: assinatura }
 }
 
 export function novoRascunho(sigla: Sigla): RascunhoPedido {

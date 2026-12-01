@@ -21,8 +21,9 @@ const CARRINHO = [
   { produtoId: 'macarico', nome: 'Isqueiro maçarico Smoking', preco: 45, quantidade: 1 },
   { produtoId: 'piteira', nome: 'Piteira de vidro 6 mm', preco: 25, quantidade: 1 },
 ]
+const PRECO: Record<string, number> = { zomo: 5, papelito: 7, lion: 9, macarico: 45, piteira: 25 }
 const linha = (id: string, marca: string, promo: boolean) =>
-  ({ id, marca, promocao_3por2: promo, disponivel: 10 }) as unknown as Awaited<ReturnType<typeof rpc.lojaCatalogo>>[number]
+  ({ id, marca, preco: PRECO[id], promocao_3por2: promo, disponivel: 10 }) as unknown as Awaited<ReturnType<typeof rpc.lojaCatalogo>>[number]
 const CATALOGO = [linha('zomo', 'Zomo', true), linha('papelito', 'Papelito', true), linha('lion', 'Lion', true), linha('macarico', 'Smoking', false), linha('piteira', 'Squadafum', false)]
 
 function preparar(carrinho: unknown[] = CARRINHO) {
