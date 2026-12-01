@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { MOVIMENTOS_EXEMPLO } from './exemplo'
-import { agruparEventos, conferirSaldos, instanteEmMicros, detalheDoEvento, contarPorLocal, diaDaLoja, documentoDoEvento, iniciaisDe, periodoDaUrl, quantidadeDoEvento, rotuloDoTipo, saldosDoEvento, textoLocal, tocaLocal, type Movimento } from './regras'
+import { agruparEventos, conferirSaldos, encadear, instanteEmMicros, detalheDoEvento, contarPorLocal, diaDaLoja, documentoDoEvento, iniciaisDe, periodoDaUrl, quantidadeDoEvento, rotuloDoTipo, saldosDoEvento, textoLocal, tocaLocal, type Movimento } from './regras'
 
 const eventos = agruparEventos(MOVIMENTOS_EXEMPLO)
 const porDoc = (doc: string, tipo?: string) => eventos.find((e) => documentoDoEvento(e) === doc && (!tipo || e.tipo === tipo))!
@@ -104,13 +104,35 @@ describe('H11 · regras', () => {
     expect(conferirSaldos([], { frente: 3, fundo: 3 }, { ateHoje: false, desdeCadastro: true }).every((x) => x.ok)).toBe(true)
   })
 
-  test('ES-05 · a corrente segue o horário: movimentos fora de ordem não se consertam trocando de lugar', () => {
+  test('ES-05 · a corrente segue o horário: movimentos longe um do outro não se consertam trocando de lugar', () => {
     // 5→6 às 11h e 6→7 às 10h: pela ordem do horário o saldo pula de 7 para 5
     const l = [mov('a', 5, 1, '2026-11-02T11:00:00-03:00'), mov('b', 6, 1, '2026-11-02T10:00:00-03:00')]
     expect(conferirSaldos(l, { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0].ok).toBe(false)
-    // microssegundos diferentes também contam como horários diferentes
+    // 8 segundos de diferença já é mais do que espera de trava
+    const oito = [mov('a', 5, 1, '2026-11-02T10:00:08+00:00'), mov('b', 6, 1, '2026-11-02T10:00:00+00:00')]
+    expect(conferirSaldos(oito, { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0].ok).toBe(false)
+  })
+
+  test('ES-05 · vendas simultâneas: criado_em é o início da transação, então inversão de poucos segundos é aceita', () => {
+    // a corrente real é 5→6 (a) e 6→7 (b), mas b começou 3 s antes e a esperou a trava
+    const a = mov('a', 5, 1, '2026-11-02T10:00:03+00:00')
+    const b = mov('b', 6, 1, '2026-11-02T10:00:00+00:00')
+    expect(conferirSaldos([a, b], { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0]).toMatchObject({ ok: true, inicio: 5, fim: 7, soma: 2 })
     const micro = [mov('a', 5, 1, '2026-11-02T10:00:00.000002+00:00'), mov('b', 6, 1, '2026-11-02T10:00:00.000001+00:00')]
-    expect(conferirSaldos(micro, { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0].ok).toBe(false)
+    expect(conferirSaldos(micro, { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0].ok).toBe(true)
+  })
+
+  test('ES-05 · com a sequência do banco a ordem é exata: vale a seq, não o horário, e sem tolerância', () => {
+    // mesmo com o horário invertido em 1 hora, a seq manda
+    const a = { ...mov('a', 5, 1, '2026-11-02T11:00:00+00:00'), seq: 1 }
+    const b = { ...mov('b', 6, 1, '2026-11-02T10:00:00+00:00'), seq: 2 }
+    expect(conferirSaldos([b, a], { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0]).toMatchObject({ ok: true, inicio: 5, fim: 7 })
+    // seq fora da corrente não passa nem a 1 ms de diferença (sem a tolerância do horário)
+    const c = { ...mov('c', 5, 1, '2026-11-02T10:00:00.001+00:00'), seq: 2 }
+    const d = { ...mov('d', 6, 1, '2026-11-02T10:00:00.002+00:00'), seq: 1 }
+    expect(conferirSaldos([c, d], { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0].ok).toBe(false)
+    // uma linha sem seq: volta ao horário
+    expect(conferirSaldos([{ ...a, seq: null }, b], { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: false })[0].ok).toBe(false)
   })
 
   test('ES-05 · só movimentos do mesmo horário podem trocar de lugar (mesma transação)', () => {
@@ -145,5 +167,50 @@ describe('H11 · regras', () => {
     expect(iniciaisDe('Piteira de vidro Squadafum 6 mm', 'Squadafum')).toBe('SQU')
     expect(iniciaisDe('Seda Zomo King Size', null)).toBe('SZK')
     expect(iniciaisDe('', null)).toBe('—')
+  })
+
+  test('ES-05 · primeiro grupo no cadastro: a corrente parte de zero, mesmo com movimentos do mesmo instante', () => {
+    // estoque inicial (0→40) e transferência (40→28) na mesma transação, na ordem trocada
+    const t = '2026-11-03T09:20:00.500000+00:00'
+    const l = [mov('b', 40, -12, t), mov('a', 0, 40, t)]
+    expect(conferirSaldos(l, { frente: 28, fundo: 0 }, { ateHoje: true, desdeCadastro: true })[0]).toMatchObject({ ok: true, inicio: 0, fim: 28, soma: 28 })
+    // o primeiro grupo parte de 40: o erro diz de onde parte
+    const so = [mov('b', 40, -12, t)]
+    expect(conferirSaldos(so, { frente: 28, fundo: 0 }, { ateHoje: true, desdeCadastro: true })[0]).toMatchObject({
+      ok: false,
+      inicio: 40,
+      erro: 'O primeiro movimento parte de 40, não de zero: falta movimento antes dele',
+    })
+    // grupo de mesmo instante que não se encadeia nem solto
+    const solto = [mov('a', 0, 1, t), mov('b', 7, 1, t)]
+    expect(conferirSaldos(solto, { frente: 8, fundo: 0 }, { ateHoje: true, desdeCadastro: true })[0].erro).toMatch(/^Falta movimento na linha do tempo: depois de 0 vem um movimento que parte de 7/)
+  })
+
+  test('ES-05 · grupo com mais de 8 movimentos no mesmo instante: a corrente é montada pelos saldos, sem tentar ordens', () => {
+    const t = '2026-11-03T09:20:00.123456+00:00'
+    // 0→5→4→5→4→3→4→5→6→5→4→5→7 : 12 movimentos, saldos repetidos (várias saídas de 5 e de 4)
+    const caminho = [0, 5, 4, 5, 4, 3, 4, 5, 6, 5, 4, 5, 7]
+    const certos = caminho.slice(1).map((d, i) => mov(`m${i}`, caminho[i], d - caminho[i], t))
+    expect(certos).toHaveLength(12)
+    // embaralha de forma fixa: do fim para o começo, com um deslocamento
+    const embaralhados = [...certos.slice(5).reverse(), ...certos.slice(0, 5)]
+    const c = conferirSaldos(embaralhados, { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: true })[0]
+    expect(c).toMatchObject({ ok: true, inicio: 0, fim: 7, soma: 7, movimentos: 12 })
+    // sem o 8º movimento (5→6) a corrente não fecha, e a tela diz que falta movimento
+    const faltando = embaralhados.filter((m) => m.id !== 'm7')
+    expect(conferirSaldos(faltando, { frente: 7, fundo: 0 }, { ateHoje: true, desdeCadastro: true })[0].ok).toBe(false)
+  })
+
+  test('ES-05 · encadear: acha o caminho mesmo quando pegar o primeiro saldo igual deixaria movimentos de fora', () => {
+    const t = '2026-11-03T09:20:00+00:00'
+    const a = mov('a', 5, 1, t) // 5→6 (termina aqui)
+    const b = mov('b', 5, -1, t) // 5→4
+    const c = mov('c', 4, 1, t) // 4→5
+    expect(encadear([a, b, c], 5)?.map((m) => m.id)).toEqual(['b', 'c', 'a'])
+    expect(encadear([a, b, c], null)?.map((m) => m.id)).toEqual(['b', 'c', 'a']) // o início é o saldo com saída a mais
+    expect(encadear([a, b, c], 4)).toBeNull()
+    expect(encadear([], 3)).toEqual([])
+    // dois inícios possíveis: não há um caminho só
+    expect(encadear([mov('x', 1, 1, t), mov('y', 8, 1, t)], null)).toBeNull()
   })
 })

@@ -35,7 +35,8 @@ export async function cancelar(deps: Deps, corpo: unknown): Promise<{ status: nu
     ...(e.chave_substituta ? { chave_substituta: e.chave_substituta } : {}),
     ...cred.blocos,
   })
-  if (r.status === 0) return erro(504, String(r.corpo.erro ?? 'nfe-service sem resposta'))
+  // Sem resposta o cancelamento pode ter sido registrado na SEFAZ: a tela manda consultar antes de tentar de novo (codigo sem_resposta).
+  if (r.status === 0) return erro(504, String(r.corpo.erro ?? 'nfe-service sem resposta'), { codigo: 'sem_resposta' })
   if (r.status === 422) return erro(422, 'cancelamento recusado antes da SEFAZ', { erros: (r.corpo.erros as string[]) ?? [] })
   if (r.status !== 200) return erro(502, 'falha no serviço fiscal')
 
@@ -49,6 +50,8 @@ export async function cancelar(deps: Deps, corpo: unknown): Promise<{ status: nu
     motivo: String(c.motivo ?? ''),
     protocolo: (c.protocolo as string) || null,
     xml_evento_path: null,
+    // cStat 573 (duplicidade de evento): já estava cancelada; o nfe-service confirmou pela consulta da chave e não tem o XML do evento.
+    ...(c.ja_cancelada === true ? { ja_cancelada: true } : {}),
   }
   if (saida.cancelada && typeof c.xml_evento_base64 === 'string') {
     const caminho = caminhoArquivo(p.loja_codigo, deps.agora(), p.chave, `canc-${saida.tipo_evento}`, 'xml')

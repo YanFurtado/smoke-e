@@ -17,7 +17,7 @@ export async function contasPagarLista(args: Args<'contas_pagar_lista'>): Promis
   return await chamar('contas_pagar_lista', args)
 }
 
-/** Formas ativas da loja; PRAZO só com venda a prazo ligada; Crédito do cliente só com saldo (mostra o saldo).
+/** Formas ativas da loja com a conta onde o dinheiro entra (conta_nome, conta_tipo); PRAZO só com venda a prazo ligada; Crédito do cliente só com saldo (mostra o saldo).
  * Telas: D07,D08,D20,D21,H15,N01 · situação: pronta */
 export async function formasPagamentoCaixa(args: Args<'formas_pagamento_caixa'>): Promise<Retorno<'formas_pagamento_caixa'>> {
   return await chamar('formas_pagamento_caixa', args)

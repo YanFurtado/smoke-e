@@ -72,17 +72,17 @@ test.describe('N04 · Notas emitidas', () => {
     const folha = page.getByRole('dialog')
     await expect(folha.getByText('126260019482317')).toBeVisible()
     await expect(folha.getByRole('button', { name: /DANFE/ })).toBeEnabled()
-    await expect(folha.getByRole('button', { name: /Cancelar/ })).toBeDisabled()
+    await expect(folha.getByRole('button', { name: /Cancelar/ })).toBeEnabled() // nota autorizada: abre a N06
     await semRolagemLateral(page)
     await capturarTela(page, 'N04-detalhe', testInfo, { paginaInteira: false })
   })
 
-  test('FS-08 · computador: menu ⋯ com Cancelar desligado e Esc fecha o menu', async ({ page }, testInfo) => {
+  test('FS-08 · computador: menu ⋯ com Cancelar NFC-e ligado (nota autorizada) e Esc fecha o menu', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'computador', 'teclado só no computador')
     await abrir(page)
     await page.getByRole('button', { name: 'Ações da NFC-e 4.823' }).click()
     const menu = page.getByRole('menu', { name: 'Ações da nota' })
-    await expect(menu.getByRole('menuitem', { name: /Cancelar NFC-e/ })).toBeDisabled()
+    await expect(menu.getByRole('menuitem', { name: /Cancelar NFC-e/ })).toBeEnabled()
     await capturarTela(page, 'N04-menu', testInfo, { paginaInteira: false })
     await page.keyboard.press('Escape')
     await expect(menu).toBeHidden()

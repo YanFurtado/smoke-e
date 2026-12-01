@@ -5,6 +5,7 @@ import { definirSessaoTeste } from '@/lib/sessao/testes'
 import { ErroRpc } from '@/lib/rpc'
 import { HOJE_EXEMPLO, MOVIMENTOS_EXEMPLO, PRODUTO_RASTREIO_EXEMPLO } from './exemplo'
 import * as dados from './dados'
+import type { ProdutoRastreio } from './dados'
 import Tela from './Tela'
 
 vi.mock('./dados', async (orig) => ({ ...(await orig<typeof import('./dados')>()), dataDeHoje: vi.fn(), carregarProduto: vi.fn(), rastrear: vi.fn() }))
@@ -227,5 +228,67 @@ describe('H11 · Rastrear produto', () => {
     await screen.findByRole('list', { name: 'Movimentos do produto' })
     expect(screen.queryByText('Não foi possível obter a data do servidor')).toBeNull()
     expect(m.rastrear).toHaveBeenCalledWith('loja-pnz', 'prod-7702', '2026-11-03', HOJE_EXEMPLO)
+  })
+
+  test('ES-05 · trocar de produto no meio da carga: o produto e os movimentos do anterior nunca aparecem', async () => {
+    const outro = { ...structuredClone(PRODUTO_RASTREIO_EXEMPLO), id: 'prod-9999', descricao: 'Isqueiro Clipper', codigo_formatado: '009999', criado_em: '2026-11-10T09:00:00-03:00', frente: 0, fundo: 0 }
+    let soltaA!: () => void
+    const demoradoA = new Promise<ProdutoRastreio>((resolve) => {
+      soltaA = () => resolve(structuredClone(PRODUTO_RASTREIO_EXEMPLO))
+    })
+    m.carregarProduto.mockImplementation((_loja, id) => (id === 'prod-7702' ? demoradoA : Promise.resolve(structuredClone(outro))))
+    m.rastrear.mockImplementation(async (_l, id) => (id === 'prod-7702' ? structuredClone(MOVIMENTOS_EXEMPLO) : []))
+    const { roteador } = abrir()
+    await waitFor(() => expect(m.carregarProduto).toHaveBeenCalledWith('loja-pnz', 'prod-7702'))
+    // troca de produto com a leitura do primeiro ainda a caminho
+    act(() => void roteador.navigate('/host/estoque/rastrear?produto=prod-9999'))
+    expect(await screen.findByTestId('h11-produto')).toHaveTextContent('Isqueiro Clipper')
+    await screen.findByText('Nenhum movimento neste período')
+    // só pediu os movimentos do novo, e com o período do novo (cadastro de 10/11), nunca com as datas do antigo
+    expect(m.rastrear.mock.calls.every((c) => c[1] === 'prod-9999')).toBe(true)
+    expect(m.rastrear).toHaveBeenLastCalledWith('loja-pnz', 'prod-9999', '2026-11-10', HOJE_EXEMPLO)
+    // a resposta atrasada do produto anterior chega e é descartada
+    await act(async () => {
+      soltaA()
+      await Promise.resolve()
+    })
+    expect(screen.getByTestId('h11-produto')).toHaveTextContent('Isqueiro Clipper')
+    expect(screen.queryByRole('list', { name: 'Movimentos do produto' })).toBeNull()
+    expect(screen.queryByText('Piteira de vidro Squadafum 6 mm')).toBeNull()
+  })
+
+  test('ES-05 · movimentos do produto anterior que chegam atrasados não aparecem enquanto o novo produto carrega', async () => {
+    const outro = { ...structuredClone(PRODUTO_RASTREIO_EXEMPLO), id: 'prod-9999', descricao: 'Isqueiro Clipper', codigo_formatado: '009999', criado_em: '2026-11-10T09:00:00-03:00', frente: 0, fundo: 0 }
+    let soltaMovsA!: (l: typeof MOVIMENTOS_EXEMPLO) => void
+    let soltaProdutoB!: () => void
+    const produtoB = new Promise<ProdutoRastreio>((resolve) => {
+      soltaProdutoB = () => resolve(structuredClone(outro))
+    })
+    m.carregarProduto.mockImplementation((_loja, id) => (id === 'prod-7702' ? Promise.resolve(structuredClone(PRODUTO_RASTREIO_EXEMPLO)) : produtoB))
+    m.rastrear.mockImplementation((_l, id) =>
+      id === 'prod-7702'
+        ? new Promise((resolve) => {
+            soltaMovsA = resolve
+          })
+        : Promise.resolve([]),
+    )
+    const { roteador } = abrir()
+    // o produto A já abriu e os movimentos dele estão a caminho
+    await waitFor(() => expect(m.rastrear).toHaveBeenCalledWith('loja-pnz', 'prod-7702', '2026-11-03', HOJE_EXEMPLO))
+    act(() => void roteador.navigate('/host/estoque/rastrear?produto=prod-9999'))
+    expect(screen.queryByTestId('h11-produto')).toHaveTextContent('Carregando o produto')
+    // os movimentos do A chegam antes de o B abrir: descartados
+    await act(async () => {
+      soltaMovsA(structuredClone(MOVIMENTOS_EXEMPLO))
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('list', { name: 'Movimentos do produto' })).toBeNull()
+    expect(screen.queryByTestId('h11-conferencia')).toBeNull()
+    // nada do B foi pedido com o período do A (o B ainda nem abriu)
+    expect(m.rastrear.mock.calls.some((c) => c[1] === 'prod-9999')).toBe(false)
+    await act(async () => soltaProdutoB())
+    expect(await screen.findByText('Nenhum movimento neste período')).toBeInTheDocument()
+    expect(m.rastrear).toHaveBeenLastCalledWith('loja-pnz', 'prod-9999', '2026-11-10', HOJE_EXEMPLO)
+    expect(screen.getByTestId('h11-produto')).toHaveTextContent('Isqueiro Clipper')
   })
 })

@@ -80,7 +80,8 @@ export function Listagem({ migalhas, titulo, aviso, produtos, carregando, erro, 
   const { loja } = useLojaAtual()
   const computador = useTamanho() === 'computador'
   const [params, setParams] = useSearchParams()
-  const filtro = lerFiltro(params)
+  // tamanho e papel da URL só valem quando o catálogo traz esses campos (E05)
+  const filtro = lerFiltro(params, produtos.some((p) => p.tamanho || p.papel))
   const [folhaAberta, setFolhaAberta] = useState(false)
 
   const mudar = (f: Filtro) => setParams(gravarFiltro(params, f), { replace: false, preventScrollReset: true })
