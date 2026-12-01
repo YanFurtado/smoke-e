@@ -1,8 +1,6 @@
 // Vendas por período (RPC relatorio 'vendas_periodo'): as vendas e quanto faturou em cada forma de pagamento.
 //
-// AINDA VAZIAS: as colunas "Forma" (de cada venda) e "Pagamentos" (quantos por forma). A consulta do banco
-// ainda não traz esses dois dados; o pedido foi feito ao pdv-banco. Chegando `forma` em cada linha e
-// `pagamentos` em por_forma, o adaptador abaixo já os usa, sem mudar nada aqui.
+// A "Forma" de cada venda e os "Pagamentos" por forma vêm da consulta desde a migração 0951.
 
 import type { Relatorio } from '@/lib/rpc/tipos-retorno'
 import { formatarInteiro } from '../formatos'
@@ -47,8 +45,7 @@ export const vendasPorPeriodo: DefinicaoRelatorio = {
 
 /**
  * Resposta da RPC `relatorio('vendas_periodo', ...)` (0950_retaguarda) nas linhas desta definição.
- * Falta na RPC (pedido ao pdv-banco): a forma de pagamento de cada venda e o número de pagamentos por forma;
- * até lá essas colunas ficam vazias.
+ * Resposta antiga, sem `forma` ou `pagamentos`: as colunas ficam vazias (o total também, sem "0").
  */
 export function deRelatorioRpc(r: Pick<Relatorio, 'linhas' | 'por_forma'>): DadosRelatorio {
   const texto = (v: unknown) => (v === null || v === undefined ? null : String(v))

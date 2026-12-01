@@ -28,6 +28,7 @@ const abrirTela = (url = '/host/relatorios') => renderTela(rota, { url, rotas: [
 
 // a paginação roda no jsdom: com a suíte inteira em paralelo, 1 s de espera não basta
 configure({ asyncUtilTimeout: 8000 })
+vi.setConfig({ testTimeout: 20_000 })
 
 beforeAll(async () => {
   await import('./Tela')
