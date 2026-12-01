@@ -1,7 +1,7 @@
 // H10 · Transferências (cartão ES-04): aba de Estoque que só consulta e desfaz, não transfere.
 // Período (abre hoje, sem data futura), quadros, busca, rota; cada transferência abre com os produtos; desfazer
 // itens ou o restante com motivo e senha do administrador; romaneio e relatório.
-import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ErroRpc } from '@/lib/rpc'
 import { useSessao } from '@/lib/sessao'
@@ -9,7 +9,7 @@ import { Abas, Aviso, Botao, Campo, CampoSelecao, cx, Filtros, Icone, Janela, nu
 import { urlDaTela, urlProduto } from '../H08/caminho'
 import { useAutorizacao } from '../_comum/autorizacao'
 import { CURTO_LOCAL, dataBr, dataHora, doLocal, NOME_LOCAL, paraLocal } from '../_comum/locais'
-import { CalendarioPeriodo } from './CalendarioPeriodo'
+import { SeletorPeriodo } from '../_comum/SeletorPeriodo'
 import { contagensDasAbas, dataDeHoje, desfazer, listar, resumo, type Resumo, type Transferencia } from './dados'
 import { codigoTr, combina, daRota, montarMotivo, MOTIVOS_DESFAZER, periodoDaUrl, ROTULO_SITUACAO, situacaoDe, somaDesfeitos, totais, type Rota, type SituacaoTransf } from './regras'
 import { JanelaRomaneio } from './Romaneio'
@@ -50,7 +50,7 @@ export default function Tela() {
   const [rota, setRota] = useState<Rota>('todas')
   const [aberta, setAberta] = useState<string | null>(null)
   const [marcados, setMarcados] = useState<Record<string, Set<string>>>({})
-  const [calendario, setCalendario] = useState<null | 'cima' | 'baixo'>(null)
+  const [calendario, setCalendario] = useState(false)
   const [romaneio, setRomaneio] = useState<Transferencia | null>(null)
   const [pedido, setPedido] = useState<PedidoDesfazer | null>(null)
   const [motivo, setMotivo] = useState('')
@@ -139,17 +139,11 @@ export default function Tela() {
   const urlEstoque = (local?: string) => urlDaTela('H06', local === 'fundo' ? { local: 'fundo' } : undefined) ?? '/host'
   const urlRelatorio = de && ate ? urlDaTela('H24', { r: 'transferencias', de, ate }) : null
   const urlImportar = urlDaTela('H12')
-  useTeclas({ Esc: () => (calendario ? setCalendario(null) : navegar(urlEstoque())) }, { ativo: !pedido && !romaneio })
+  useTeclas({ Esc: () => (calendario ? setCalendario(false) : navegar(urlEstoque())) }, { ativo: !pedido && !romaneio })
 
   const periodoTexto = de && ate ? (de === ate ? dataBr(de) : `${dataBr(de)} a ${dataBr(ate)}`) : ''
   const itensPedido = pedido ? pedido.t.itens.filter((i) => !i.desfeito_em && (pedido.itemIds === null || pedido.itemIds.includes(i.id))) : []
   const notaPeriodo = de && ate && hoje ? (de === hoje && ate === hoje ? `hoje, ${dataBr(hoje)}` : periodoTexto) : undefined
-
-  function abrirCalendario(e: MouseEvent<HTMLElement>) {
-    if (calendario) return setCalendario(null)
-    // Abre para cima; se não couber acima do botão (botão perto do topo da janela), abre para baixo.
-    setCalendario(e.currentTarget.getBoundingClientRect().top > 340 ? 'cima' : 'baixo')
-  }
 
   return (
     <div className="flex flex-col gap-4" data-testid="h10">
@@ -185,27 +179,7 @@ export default function Tela() {
           className="-mx-4 px-4 tablet:mx-0 tablet:px-0"
         />
         <div className="flex flex-col gap-3 tablet:flex-row tablet:items-end computador:justify-end">
-          <div className="relative grid grid-cols-2 gap-3 tablet:flex tablet:items-center tablet:gap-2">
-            {(['de', 'ate'] as const).map((qual) => (
-              <div key={qual} className="flex min-w-0 flex-col gap-1 tablet:flex-row tablet:items-center tablet:gap-2">
-                <span className="text-celula text-secundario">{qual === 'de' ? 'De' : 'Até'}</span>
-                <Botao icone="calendario" onClick={abrirCalendario} aria-expanded={!!calendario} aria-label={`${qual === 'de' ? 'Data inicial' : 'Data final'}: ${dataBr((qual === 'de' ? de : ate) ?? '')}`} data-testid={`h10-${qual}`} className="justify-start font-mono">
-                  {dataBr((qual === 'de' ? de : ate) ?? '') || '—'}
-                </Botao>
-              </div>
-            ))}
-            {calendario && hoje && de && ate && (
-              <CalendarioPeriodo
-                className={cx('absolute left-0 z-30', calendario === 'cima' ? 'bottom-[calc(100%+6px)]' : 'top-[calc(100%+6px)]')}
-                de={de}
-                ate={ate}
-                hoje={hoje}
-                marcados={new Set(res?.dias ?? [])}
-                aoMudar={mudarPeriodo}
-                aoFechar={() => setCalendario(null)}
-              />
-            )}
-          </div>
+          <SeletorPeriodo de={de} ate={ate} hoje={hoje} marcados={new Set(res?.dias ?? [])} aoMudar={mudarPeriodo} aberto={calendario} aoAlternar={setCalendario} prefixo="h10" />
           <Botao icone="doc" disabled={!urlRelatorio} onClick={() => urlRelatorio && navegar(urlRelatorio)} title={urlRelatorio ? undefined : 'Relatório ainda não disponível'}>
             Relatório de transferências
           </Botao>
