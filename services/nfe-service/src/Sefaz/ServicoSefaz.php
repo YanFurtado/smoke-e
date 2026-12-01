@@ -77,14 +77,20 @@ final class ServicoSefaz
     }
 
     /**
-     * Autorização síncrona (indSinc=1). Sem resposta da SEFAZ volta "sem_resposta" com o XML
-     * assinado: quem chamou decide pela contingência (FS-06), nunca este serviço sozinho.
+     * Autorização síncrona (indSinc=1). Sem resposta da SEFAZ volta "sem_resposta": quem chamou decide pela contingência
+     * (FS-06), nunca este serviço sozinho.
+     *
+     * Regra de ouro: depois de transmitir, NENHUMA exceção sai daqui (nem 422 nem 500). A SEFAZ pode ter autorizado, e a
+     * Edge Function só consegue consultar e recuperar a nota se receber a resposta. Tudo que não deu para ler vira
+     * `sem_resposta`, e `rejeitada` só quando a SEFAZ devolveu o protocolo da nota com um cStat de rejeição.
      *
      * @return array<string,mixed>
      */
     public function autorizar(Tools $tools, string $assinado, int $ambiente): array
     {
         $this->config->exigirTransmissao($ambiente);
+        // Antes de transmitir: um erro aqui ainda é 422, porque nada saiu.
+        $chaveXml = self::chaveDoXml($assinado);
         try {
             $resp = $tools->sefazEnviaLote([$assinado], (string) random_int(100000000000000, 999999999999999), 1);
             $st = (new Standardize())->toStd($resp);
@@ -96,10 +102,27 @@ final class ServicoSefaz
         } catch (\Throwable $e) {
             return ['situacao' => 'sem_resposta', 'motivo' => 'sem resposta da SEFAZ: ' . mb_substr($e->getMessage(), 0, 300)];
         }
+        try {
+            return $this->lerResposta($tools, $assinado, $chaveXml, $ambiente, $resp, $st);
+        } catch (\Throwable $e) {
+            return ['situacao' => 'sem_resposta', 'motivo' => 'resposta da SEFAZ não lida (a nota pode ter sido autorizada): ' . mb_substr($e->getMessage(), 0, 200)];
+        }
+    }
 
+    /**
+     * @param \stdClass $st resposta já convertida (retEnviNFe ou retConsReciNFe)
+     * @return array<string,mixed>
+     */
+    private function lerResposta(Tools $tools, string $assinado, string $chaveXml, int $ambiente, string $resp, \stdClass $st): array
+    {
         $prot = $st->protNFe->infProt ?? null;
-        $cstat = (string) ($prot->cStat ?? $st->cStat ?? '');
-        $motivo = (string) ($prot->xMotivo ?? $st->xMotivo ?? '');
+        if ($prot === null) {
+            // Lote sem o protocolo da nota (103 recebido, 105 em processamento, 106 não localizado, serviço parado, falha do lote…): a
+            // SEFAZ não disse que a nota foi rejeitada, e ela pode estar processando ou já autorizada. Nunca "rejeitada".
+            return ['situacao' => 'sem_resposta', 'cstat' => (string) ($st->cStat ?? ''), 'motivo' => (string) ($st->xMotivo ?? '')];
+        }
+        $cstat = (string) ($prot->cStat ?? '');
+        $motivo = (string) ($prot->xMotivo ?? '');
         $base = [
             'cstat' => $cstat,
             'motivo' => $motivo,
@@ -107,42 +130,40 @@ final class ServicoSefaz
             'protocolo' => (string) ($prot->nProt ?? ''),
             'data_autorizacao' => (string) ($prot->dhRecbto ?? ''),
         ];
-        if (in_array($cstat, ['100', '150'], true)) {
-            return ['situacao' => 'autorizada', 'xml_autorizado' => Complements::toAuthorize($assinado, $resp)] + $base;
-        }
-        if (in_array($cstat, self::DENEGADA, true)) {
-            return ['situacao' => 'denegada', 'xml_autorizado' => Complements::toAuthorize($assinado, $resp)] + $base;
+        if (in_array($cstat, ['100', '150'], true) || in_array($cstat, self::DENEGADA, true)) {
+            $autorizada = in_array($cstat, ['100', '150'], true);
+            try {
+                return ['situacao' => $autorizada ? 'autorizada' : 'denegada', 'xml_autorizado' => Complements::toAuthorize($assinado, $resp)] + $base;
+            } catch (\Throwable) {
+                // A SEFAZ respondeu, mas o procNFe não foi montado: o XML assinado está com quem chamou, a consulta monta de novo.
+                return ['situacao' => 'sem_resposta'] + $base + ['aviso' => 'procNFe não montado; consulte a nota para recuperar'];
+            }
         }
         // 204/539: duplicidade (reenvio do mesmo número). A SEFAZ já tem uma nota com este número: pode estar autorizada, e então
         // abandonar a venda e inutilizar o número seria inutilizar um número autorizado. A chave que vale é a que a SEFAZ conhece:
         // no 204 é a deste XML; no 539 ("com diferença na chave") vem no xMotivo ([chNFe:...]) e é outra, a da tentativa anterior.
+        // Tudo que não for "autorizada" volta sem_resposta, com o que a consulta disse em `duplicidade`: nunca "rejeitada".
         if (in_array($cstat, ['204', '539'], true)) {
-            $chaveXml = self::chaveDoXml($assinado);
             $chaveSefaz = $cstat === '539' ? self::chaveDoMotivo($motivo) : $chaveXml;
             if ($chaveSefaz === null) {
-                // Sem a chave não dá para afirmar que a nota não foi autorizada: segue pendente (sem abandonar), até consultar.
                 return ['situacao' => 'sem_resposta'] + $base;
             }
             $c = $this->consultar($tools, $chaveSefaz, $ambiente);
             $base['duplicidade'] = ['chave' => $chaveSefaz, 'situacao' => $c['situacao'] ?? 'outra', 'cstat' => $c['cstat'] ?? '', 'motivo' => $c['motivo'] ?? ''];
-            if (($c['situacao'] ?? '') === 'sem_resposta') {
+            if (($c['situacao'] ?? '') !== 'autorizada') {
                 return ['situacao' => 'sem_resposta'] + $base;
             }
-            if (($c['situacao'] ?? '') === 'autorizada') {
-                if ($chaveSefaz === $chaveXml && !empty($c['protocolo_xml'])) {
-                    try {
-                        // Só casa se o XML reenviado for o mesmo (mesmo digest); senão o XML que vale é o da tentativa anterior.
-                        $xmlAut = Complements::toAuthorize($assinado, $c['protocolo_xml']);
-                        return ['situacao' => 'autorizada', 'xml_autorizado' => $xmlAut,
-                            'cstat' => $c['cstat'], 'motivo' => $c['motivo'], 'chave' => $chaveXml, 'protocolo' => $c['protocolo'],
-                            'data_autorizacao' => $c['data_autorizacao'] ?? ''];
-                    } catch (\Throwable) {
-                        // cai para ja_autorizada
-                    }
+            if ($chaveSefaz === $chaveXml && !empty($c['protocolo_xml'])) {
+                // Só casa se o XML reenviado for o mesmo (mesmo digest); senão o XML que vale é o da tentativa anterior.
+                $xmlAut = self::procNfe($assinado, $c['protocolo_xml']);
+                if ($xmlAut !== null) {
+                    return ['situacao' => 'autorizada', 'xml_autorizado' => $xmlAut,
+                        'cstat' => $c['cstat'], 'motivo' => $c['motivo'], 'chave' => $chaveXml, 'protocolo' => $c['protocolo'],
+                        'data_autorizacao' => $c['data_autorizacao'] ?? ''];
                 }
-                return ['situacao' => 'ja_autorizada', 'chave_autorizada' => $chaveSefaz, 'protocolo' => $c['protocolo'],
-                    'data_autorizacao' => $c['data_autorizacao'] ?? ''] + $base;
             }
+            return ['situacao' => 'ja_autorizada', 'chave_autorizada' => $chaveSefaz, 'protocolo' => $c['protocolo'],
+                'data_autorizacao' => $c['data_autorizacao'] ?? ''] + $base;
         }
         return ['situacao' => 'rejeitada'] + $base;
     }
