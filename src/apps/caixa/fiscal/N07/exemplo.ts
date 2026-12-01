@@ -18,6 +18,7 @@ export const NOTA: NotaRejeitada = {
   serie: 1,
   numero: 4823,
   situacao: 'rejeitada',
+  chave: '26261100000000000000650010000048231381933372',
   vendaSituacao: 'aguardando_autorizacao',
   cstat: '778',
   xmotivo: 'Rejeição: Informado NCM inexistente [nItem:005]',
@@ -28,7 +29,7 @@ export const NOTA: NotaRejeitada = {
 
 export function notaRest(n: NotaRejeitada = NOTA) {
   return {
-    id: n.id, venda_id: n.vendaId, serie: n.serie, numero: n.numero, situacao: n.situacao, cstat: n.cstat, xmotivo: n.xmotivo,
+    id: n.id, venda_id: n.vendaId, serie: n.serie, numero: n.numero, situacao: n.situacao, chave: n.chave, cstat: n.cstat, xmotivo: n.xmotivo,
     atualizado_em: n.respondidaEm, loja: { uf: n.uf },
     venda: {
       situacao: n.vendaSituacao,
