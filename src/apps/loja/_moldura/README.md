@@ -82,7 +82,7 @@ export default painel
 | `id` | Quem | Abre com | Onde a moldura monta |
 |---|---|---|---|
 | `busca` | E06 | foco ou digitação no campo do topo; "Buscar" no celular | no fim da página (posicione com `fixed` e `top: var(--loja-topo)`). No celular o topo vira só a busca (voltar, campo, limpar) |
-| `categorias` | E07 | "Todas categorias" e "Categorias" da barra de baixo | idem |
+| `categorias` | E07 | "Todas categorias" e "Categorias" da barra de baixo | idem. A E07 (`vitrine/E07/`) é o painel: caixa larga embaixo da barra de categorias (tablet e computador, com véu) ou tela cheia entre o topo e a barra de baixo (celular). Os stickers das categorias vêm de `stickerDaCategoria(slug)` em `./marca` |
 | `carrinho` | E08 | "Carrinho" do topo e da barra de baixo | idem |
 
 O painel recebe `fechar()` e cuida do próprio véu e do Esc (use `Sobreposicao`, `FolhaDeBaixoLoja` e `useTeclas` de `src/ui`). `--loja-topo` é a distância do alto da janela até o fim do topo fixo, em px, atualizada na rolagem. Os campos e botões do topo já têm `aria-expanded` e `aria-controls` (`loja-painel-busca`, `loja-painel-categorias`): use esses `id` no painel.
