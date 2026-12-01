@@ -1,0 +1,34 @@
+import { describe, expect, test } from 'vitest'
+import { NOTAS } from './exemplo'
+import { acoes, chaveCurta, chaveEmBlocos, contagens, cpfMascarado, filtrar, horaLocal } from './regras'
+
+describe('N04 · regras', () => {
+  test('FS-08 · contagens por situação (rejeitadas juntam pendente e denegada)', () => {
+    expect(contagens(NOTAS)).toEqual({ todas: 8, autorizada: 5, cancelada: 1, contingencia: 1, rejeitada: 1 })
+    expect(contagens([...NOTAS, { ...NOTAS[0], id: 'p', situacao: 'pendente' }]).rejeitada).toBe(2)
+  })
+
+  test('FS-08 · busca por número (com ou sem ponto), trecho da chave ou cliente sem acento', () => {
+    expect(filtrar(NOTAS, 'todas', '4.823').map((n) => n.numero)).toEqual([4823])
+    expect(filtrar(NOTAS, 'todas', '9558 2330').map((n) => n.numero)).toEqual([1207])
+    expect(filtrar(NOTAS, 'todas', 'joao').map((n) => n.numero)).toEqual([4820])
+    expect(filtrar(NOTAS, 'autorizada', 'mariana')).toHaveLength(1)
+    expect(filtrar(NOTAS, 'cancelada', 'mariana')).toHaveLength(0)
+  })
+
+  test('FS-08 · chave curta e em blocos; CPF e CNPJ mascarados', () => {
+    expect(chaveCurta(NOTAS[0].chave)).toBe('… 8193 3372')
+    expect(chaveEmBlocos(NOTAS[0].chave!)).toMatch(/^2626 1100 0000 0000 0000 6500 1000 0048 2313 8193 3372$/)
+    expect(cpfMascarado('12345678909')).toBe('123.456.789-09')
+    expect(cpfMascarado('11222333000181')).toBe('11.222.333/0001-81')
+  })
+
+  test('FS-08 · hora no fuso da loja', () => {
+    expect(horaLocal('2026-11-24T20:42:00Z')).toBe('17:42')
+  })
+
+  test('FS-08 · ações: DANFE e XML só quando guardados; cancelar desligado até a N06', () => {
+    expect(acoes(NOTAS[0])).toEqual({ danfe: true, xml: true, consultar: true, cancelar: false })
+    expect(acoes(NOTAS[6])).toMatchObject({ danfe: false, xml: false })
+  })
+})

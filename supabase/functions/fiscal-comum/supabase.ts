@@ -67,6 +67,10 @@ export function criarDeps(req: Request): Deps {
       if (error) console.error(`fiscal: falha ao gravar ${bucket}/${caminho}`)
       return !error
     },
+    async urlAssinada(bucket: string, caminho: string, segundos: number) {
+      const { data, error } = await admin.storage.from(bucket).createSignedUrl(caminho, segundos)
+      return error || !data ? null : data.signedUrl
+    },
     servico: (rota, corpo) => chamarServico(cfgServico, rota, corpo),
     agora: () => new Date(),
   }
