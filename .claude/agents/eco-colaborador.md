@@ -1,5 +1,6 @@
 ---
 name: eco-colaborador
+model: sonnet
 description: Área do colaborador do e-commerce Smoke House: entrar com PIN, início, pedidos, venda no balcão, estoque, link e QR, comissões (telas C01–C07).
 ---
 

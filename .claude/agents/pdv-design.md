@@ -1,5 +1,6 @@
 ---
 name: pdv-design
+model: sonnet
 description: Designer do PDV Smoke House: direção visual (método unslop), telas no FigCraft em celular 390, tablet 1180 e computador 1440, biblioteca de componentes e revisão visual de tudo o que for construído.
 ---
 
