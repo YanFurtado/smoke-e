@@ -46,6 +46,10 @@ export async function emitir(deps: Deps, corpo: unknown): Promise<{ status: numb
     // gerente corrige o produto no HOST; o número não é gasto na SEFAZ.
     const erros = Array.isArray(r.corpo.erros) ? (r.corpo.erros as string[]) : [String(r.corpo.erro ?? 'recusado')]
     const desligada = erros.some((m) => /desligada|bloqueada/.test(m))
+    // Recusa de cadastro: com certeza não foi à SEFAZ, então a nota passa a 'rejeitada' (revisão do N07): só assim ela
+    // pode ser abandonada (abandonar_nfce_rejeitada só vale para rejeitada) e sai da fila do cron das 'pendente'.
+    // Transmissão desligada continua 'pendente': o cron transmite quando ligarem.
+    if (!desligada) await deps.rpcServico('nfce_atualizar', { p_nfce_id: p.nfce_id, p_situacao: 'rejeitada', p_xmotivo: erros.join(' | ').slice(0, 500) })
     return erro(422, 'NFC-e recusada antes da SEFAZ', { erros, codigo: desligada ? 'transmissao_desligada' : 'cadastro' })
   }
   if (r.status !== 200) return erro(502, 'falha no serviço fiscal', { erros: [String(r.corpo.erro ?? `HTTP ${r.status}`)] })

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { definirSessaoTeste } from '@/lib/sessao/testes'
 import { renderComRoteador } from '../../../../../tests/unit/utilitarios/render'
@@ -13,6 +13,7 @@ import {
   formVazio,
   linhasDoCartao,
   montarConfig,
+  normalizarChavePix,
   PENDENCIAS_TERCEIROS,
   quandoCurto,
   situacaoEsperada,
@@ -90,11 +91,19 @@ describe('RT-05 · H22 Integrações', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('RT-05 · Limpar volta o cartão para Falta configurar', async () => {
+  it('RT-05 · Limpar pede confirmação: Não mantém, Sim grava {} e o cartão volta para Falta configurar', async () => {
     await abrir()
     configurar('Backup na nuvem')
     const j = await screen.findByRole('dialog', { name: 'Backup na nuvem · Configurar' })
     fireEvent.click(within(j).getByRole('button', { name: 'Limpar' }))
+    const c = await screen.findByRole('dialog', { name: 'Limpar configuração' })
+    expect(within(c).getByText('Limpar a configuração de Backup na nuvem?')).toBeInTheDocument()
+    fireEvent.click(within(c).getByRole('button', { name: /Não/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Limpar configuração' })).toBeNull())
+    expect(chamadas('salvar')).toHaveLength(0)
+    expect(within(cartao('Backup na nuvem')).getByText('Configurada')).toBeInTheDocument()
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Backup na nuvem · Configurar' })).getByRole('button', { name: 'Limpar' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Limpar configuração' })).getByRole('button', { name: /Limpar/ }))
     await waitFor(() => expect(within(cartao('Backup na nuvem')).getByText('Falta configurar')).toBeInTheDocument())
     expect(chamadas('salvar')[0].args).toEqual(['backup_nuvem', {}, null])
   })
@@ -116,6 +125,26 @@ describe('RT-05 · H22 Integrações', () => {
     expect(chamadas('salvar')[0].args[1]).toEqual({ tipo_chave: 'email', chave: 'pix@smokehouse.com.br', conta_id: 'conta-banco' })
     expect(within(cartao('PIX')).getByText('E-mail')).toBeInTheDocument()
     expect(within(cartao('PIX')).getByText('Banco do Brasil')).toBeInTheDocument()
+  })
+
+  it('RT-05 · PIX grava a chave normalizada pelo tipo (e-mail em minúsculas, telefone E.164, CPF e chave aleatória)', async () => {
+    const casos: [string, string, string][] = [
+      ['email', '  Pix@SmokeHouse.COM.br ', 'pix@smokehouse.com.br'],
+      ['telefone', '(87) 99999-1450', '+5587999991450'],
+      ['cpf', '529.982.247-25', '52998224725'],
+      ['aleatoria', '123E4567E89B12D3A456426614174000', '123e4567-e89b-12d3-a456-426614174000'],
+    ]
+    for (const [tipo, digitado, gravado] of casos) {
+      await abrir()
+      configurar('PIX')
+      const j = await screen.findByRole('dialog', { name: 'PIX · Configurar' })
+      fireEvent.change(within(j).getByLabelText('Tipo de chave'), { target: { value: tipo } })
+      fireEvent.change(within(j).getByLabelText('Chave PIX'), { target: { value: digitado } })
+      fireEvent.click(within(j).getByRole('button', { name: 'Salvar' }))
+      await screen.findByText('PIX: configurada')
+      expect(chamadas('salvar')[0].args[1]).toMatchObject({ tipo_chave: tipo, chave: gravado, conta_id: 'conta-pix' })
+      cleanup()
+    }
   })
 
   it('RT-05 · backup na nuvem: horário e cópias com limites', async () => {
@@ -184,18 +213,44 @@ describe('RT-05 · H22 Integrações', () => {
 })
 
 describe('RT-05 · H22 regras', () => {
-  it('RT-05 · chaves PIX por tipo', () => {
+  it('RT-05 · chaves PIX por tipo: valem e saem normalizadas', () => {
     expect(cnpjValido('11.222.333/0001-81')).toBe(true)
     expect(cpfValido('529.982.247-25')).toBe(true)
     expect(cpfValido('529.982.247-24')).toBe(false)
-    expect(chavePixValida('cnpj', '11222333000181')).toBe(true)
-    expect(chavePixValida('cpf', '52998224725')).toBe(true)
-    expect(chavePixValida('email', 'a@b.com')).toBe(true)
-    expect(chavePixValida('email', 'a@b')).toBe(false)
-    expect(chavePixValida('telefone', '+55 (87) 99999-1450')).toBe(true)
-    expect(chavePixValida('telefone', '1234')).toBe(false)
-    expect(chavePixValida('aleatoria', '123e4567-e89b-12d3-a456-426614174000')).toBe(true)
-    expect(chavePixValida('aleatoria', 'abc')).toBe(false)
+    expect(normalizarChavePix('cnpj', '11.222.333/0001-81')).toBe('11222333000181')
+    expect(normalizarChavePix('cpf', '529.982.247-25')).toBe('52998224725')
+    expect(normalizarChavePix('email', ' A@B.com ')).toBe('a@b.com')
+    expect(normalizarChavePix('email', 'a@b')).toBeNull()
+    // telefone: E.164 com +55, DDD e celular de 9 dígitos, venha como vier
+    expect(normalizarChavePix('telefone', '87999991450')).toBe('+5587999991450')
+    expect(normalizarChavePix('telefone', '(87) 99999-1450')).toBe('+5587999991450')
+    expect(normalizarChavePix('telefone', '+55 (87) 99999-1450')).toBe('+5587999991450')
+    expect(normalizarChavePix('telefone', '5587999991450')).toBe('+5587999991450')
+    expect(normalizarChavePix('telefone', '55999991450')).toBe('+5555999991450') // DDD 55 (RS), sem código do país
+    expect(normalizarChavePix('telefone', '(87) 3862-1450')).toBeNull() // fixo não é chave PIX
+    expect(normalizarChavePix('telefone', '1234')).toBeNull()
+    expect(normalizarChavePix('telefone', '07999991450')).toBeNull() // DDD não começa com 0
+    // aleatória: 36 caracteres com hífens, minúsculas (aceita as 32 letras sem hífen)
+    expect(normalizarChavePix('aleatoria', '123E4567-E89B-12D3-A456-426614174000')).toBe('123e4567-e89b-12d3-a456-426614174000')
+    expect(normalizarChavePix('aleatoria', '123e4567e89b12d3a456426614174000')).toBe('123e4567-e89b-12d3-a456-426614174000')
+    expect(normalizarChavePix('aleatoria', '123e4567-e89b-12d3-a456-4266141740')).toBeNull()
+    expect(normalizarChavePix('aleatoria', 'abc')).toBeNull()
+    expect(chavePixValida('cnpj', '11222333000180')).toBe(false)
+    expect(chavePixValida('tipo-que-nao-existe', 'x')).toBe(false)
+  })
+
+  it('RT-05 · conta do PIX: só entre as ativas que não são caixa', () => {
+    const contas = dadosExemplo().contas
+    const f = { ...formVazio(), chave: '11222333000181' }
+    expect(validar('pix', { ...f, conta_id: 'conta-pix' }, contas)).toEqual({})
+    expect(validar('pix', { ...f, conta_id: 'conta-banco' }, contas)).toEqual({})
+    for (const id of ['conta-caixa', 'conta-velha', 'conta-que-sumiu']) {
+      expect(validar('pix', { ...f, conta_id: id }, contas)).toEqual({ conta_id: 'Escolha uma conta ativa que receba PIX' })
+    }
+    expect(validar('pix', { ...f, conta_id: '' }, contas)).toEqual({ conta_id: 'Escolha a conta que recebe o PIX' })
+    // conta gravada que deixou de valer aparece como inválida no cartão
+    const i = { tipo: 'pix' as const, situacao: 'configurada' as const, configuracao: { tipo_chave: 'cnpj', conta_id: 'conta-velha' } }
+    expect(linhasDoCartao(i, contas, null, AGORA_EXEMPLO)[1]).toEqual({ rotulo: 'Conta', valor: 'Conta antiga (conta inválida)' })
   })
 
   it('RT-05 · situação que o banco dá: vazio não configurada; MD-e aguardando', () => {

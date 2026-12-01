@@ -1,7 +1,8 @@
 // Configurar um cartão de integração: só as opções (e-mail, chave PIX, horário...). Segredos não entram aqui.
 import { useId, useState, type FormEvent } from 'react'
-import { Aviso, Botao, Campo, CampoSelecao, Chave, Janela } from '@/ui'
+import { Aviso, Botao, Campo, CampoSelecao, Chave, Janela, SimNao } from '@/ui'
 import {
+  contasQueRecebemPix,
   formDe,
   montarConfig,
   TIPOS_CHAVE_PIX,
@@ -34,8 +35,9 @@ export function JanelaConfigurar({ cartao, integracao, contas, aoSalvar, aoFecha
   const [erros, setErros] = useState<ErrosForm>({})
   const [erro, setErro] = useState<string | null>(null)
   const [gravando, setGravando] = useState(false)
+  const [limpando, setLimpando] = useState(false)
   const configurada = Object.keys(integracao.configuracao).length > 0
-  const contasPix = contas.filter((c) => c.ativa && c.tipo !== 'caixa').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+  const contasPix = contasQueRecebemPix(contas).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 
   function mudar<K extends keyof FormIntegracao>(campo: K, valor: FormIntegracao[K]) {
     setF((a) => ({ ...a, [campo]: valor }))
@@ -130,7 +132,7 @@ export function JanelaConfigurar({ cartao, integracao, contas, aoSalvar, aoFecha
       rodape={
         <>
           {configurada && (
-            <Botao variante="perigo" disabled={gravando} onClick={() => void gravar({})} className="mr-auto max-tablet:mr-0">
+            <Botao variante="perigo" disabled={gravando} onClick={() => setLimpando(true)} className="mr-auto max-tablet:mr-0">
               Limpar
             </Botao>
           )}
@@ -148,6 +150,19 @@ export function JanelaConfigurar({ cartao, integracao, contas, aoSalvar, aoFecha
         {NOTA[cartao.tipo] && <p className="text-meta text-apagado">{NOTA[cartao.tipo]}</p>}
         {campos}
       </form>
+      <SimNao
+        aberta={limpando}
+        titulo="Limpar configuração"
+        pergunta={`Limpar a configuração de ${cartao.titulo}?`}
+        detalhe="O cartão volta para Falta configurar e as opções gravadas se perdem."
+        rotuloSim="Limpar"
+        perigo
+        aoSim={() => {
+          setLimpando(false)
+          void gravar({})
+        }}
+        aoNao={() => setLimpando(false)}
+      />
     </Janela>
   )
 }

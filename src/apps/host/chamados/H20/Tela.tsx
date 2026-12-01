@@ -1,6 +1,6 @@
 // H20 Chamados (RT-05). Cada usuário vê só os chamados dele. Abertos: quadro (Aberto e Em andamento) ou lista, com
 // busca e filtro por categoria. Concluídos: período, indicadores, gráfico, lista paginada e relatório.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, Filtros, Janela, Abas, Situacao, Tabela, cx, useTamanho, type TomSituacao } from '@/ui'
 import { Concluidos } from './Concluidos'
@@ -45,6 +45,9 @@ export default function TelaChamados() {
   const [mensagem, setMensagem] = useState<Mensagem | null>(null)
 
   const hoje = dataNaLoja(agora)
+  // Cada leitura de concluídos ganha um número: resposta atrasada de um período anterior é ignorada.
+  const sequencia = useRef(0)
+  const periodoAtual = useRef<Periodo | null>(null)
 
   const recarregarAbertos = useCallback(async () => {
     const [a, hora] = await Promise.all([fonteH20().abertos(), fonteH20().agora()])
@@ -53,11 +56,16 @@ export default function TelaChamados() {
   }, [])
 
   const carregarConcluidos = useCallback(async (p: Periodo) => {
+    const n = ++sequencia.current
     setCarregandoConcl(true)
     try {
-      setConcluidos((await fonteH20().concluidos(p.de, p.ate)).sort(maisNovoPrimeiro))
+      const lista = (await fonteH20().concluidos(p.de, p.ate)).sort(maisNovoPrimeiro)
+      if (n === sequencia.current) setConcluidos(lista)
+    } catch (e) {
+      if (n === sequencia.current) throw e
     } finally {
-      setCarregandoConcl(false)
+      // Só a leitura mais nova mexe no "carregando" e no erro; as antigas morrem em silêncio.
+      if (n === sequencia.current) setCarregandoConcl(false)
     }
   }, [])
 
@@ -66,11 +74,13 @@ export default function TelaChamados() {
       setErroCarga(null)
       const hora = await fonteH20().agora()
       const p = periodoPadrao(dataNaLoja(hora))
+      const n = ++sequencia.current
       setAgora(hora)
       setPeriodo(p)
+      periodoAtual.current = p
       const [a, c] = await Promise.all([fonteH20().abertos(), fonteH20().concluidos(p.de, p.ate)])
       setAbertos(a.sort(maisNovoPrimeiro))
-      setConcluidos(c.sort(maisNovoPrimeiro))
+      if (n === sequencia.current) setConcluidos(c.sort(maisNovoPrimeiro))
     } catch (e) {
       setErroCarga(e instanceof Error ? e.message : 'Erro no servidor')
     }
@@ -103,7 +113,7 @@ export default function TelaChamados() {
       await fonteH20().atualizar(c.id, situacao, resposta)
       await recarregarAbertos()
       if (situacao === 'concluido') {
-        if (periodo) await carregarConcluidos(periodo)
+        if (periodoAtual.current) await carregarConcluidos(periodoAtual.current)
         setAberto(null)
         setSelecionado(null)
         setMensagem({ tom: 'positivo', titulo: 'Chamado concluído' })
@@ -257,6 +267,7 @@ export default function TelaChamados() {
           carregando={carregandoConcl}
           aoMudarPeriodo={(p) => {
             setPeriodo(p)
+            periodoAtual.current = p
             void carregarConcluidos(p).catch((e) => setMensagem({ tom: 'erro', titulo: 'Não foi possível carregar os concluídos', texto: e instanceof Error ? e.message : undefined }))
           }}
           aoAbrir={(c) => setAberto(c)}

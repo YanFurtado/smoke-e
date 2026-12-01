@@ -1,8 +1,8 @@
 // H21 Fornecedores (RT-05): lista com busca, Novo e Editar. Computador e tablet: lista e painel lado a lado;
 // celular: o toque abre o formulário numa folha. CNPJ conferido e sem repetir; excluir tira dos produtos.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ErroRpc } from '@/lib/rpc'
-import { Aviso, Botao, Campo, Janela, Tabela, cx, useTamanho } from '@/ui'
+import { Aviso, Botao, Campo, Janela, SimNao, Tabela, cx, useTamanho } from '@/ui'
 import { fonteH21 } from './fonte'
 import { Formulario } from './Formulario'
 import { cidadeUf, filtrar, mascaraCnpj, ondeFica, ordenar, plural, type ErrosFornecedor, type FormFornecedor, type Fornecedor } from './regras'
@@ -19,6 +19,10 @@ export default function TelaFornecedores() {
   const [janela, setJanela] = useState(false)
   const [produtos, setProdutos] = useState<Record<string, number>>({})
   const [mensagem, setMensagem] = useState<{ tom: 'positivo' | 'erro'; titulo: string } | null>(null)
+  // Há algo digitado e não salvo: trocar de fornecedor (ou fechar a folha) pede confirmação.
+  const sujo = useRef(false)
+  const [descartar, setDescartar] = useState<{ seguir: () => void } | null>(null)
+  const seguirOuPerguntar = (seguir: () => void) => (sujo.current ? setDescartar({ seguir }) : seguir())
 
   const carregar = useCallback(async () => {
     try {
@@ -37,10 +41,14 @@ export default function TelaFornecedores() {
   }, [carregar])
 
   const visiveis = useMemo(() => (lista ? filtrar(lista, busca) : []), [lista, busca])
-  // Computador e tablet: o painel mostra o escolhido, ou o primeiro da lista (como no desenho).
-  const escolhido = lista && modo?.tipo === 'editar' ? (lista.find((f) => f.id === modo.id) ?? null) : null
   const emPainel = !celular
-  const atual: Fornecedor | null = modo?.tipo === 'novo' ? null : (escolhido ?? (emPainel ? (visiveis[0] ?? null) : null))
+  // Computador e tablet: o painel abre no primeiro da lista (como no desenho) e daí fica no que foi escolhido.
+  // A escolha é guardada, então buscar no meio de uma edição não troca o fornecedor nem perde o que foi digitado.
+  useEffect(() => {
+    if (emPainel && lista && !modo && lista[0]) setModo({ tipo: 'editar', id: lista[0].id })
+  }, [emPainel, lista, modo])
+  const escolhido = lista && modo?.tipo === 'editar' ? (lista.find((f) => f.id === modo.id) ?? null) : null
+  const atual: Fornecedor | null = modo?.tipo === 'novo' ? null : escolhido
   const painelNovo = modo?.tipo === 'novo'
 
   // Quantos produtos usam o fornecedor do painel.
@@ -89,15 +97,21 @@ export default function TelaFornecedores() {
   }
 
   function escolher(f: Fornecedor) {
-    setModo({ tipo: 'editar', id: f.id })
-    setMensagem(null)
-    if (celular) setJanela(true)
+    if (modo?.tipo === 'editar' && modo.id === f.id && emPainel) return
+    seguirOuPerguntar(() => {
+      setModo({ tipo: 'editar', id: f.id })
+      setMensagem(null)
+      if (celular) setJanela(true)
+    })
   }
 
   function novo() {
-    setModo({ tipo: 'novo' })
-    setMensagem(null)
-    if (celular) setJanela(true)
+    if (painelNovo && emPainel) return
+    seguirOuPerguntar(() => {
+      setModo({ tipo: 'novo' })
+      setMensagem(null)
+      if (celular) setJanela(true)
+    })
   }
 
   const sub = lista ? (busca.trim() ? `${visiveis.length} de ${plural(lista.length, 'fornecedor', 'fornecedores')}` : plural(lista.length, 'fornecedor', 'fornecedores')) : ''
@@ -149,12 +163,7 @@ export default function TelaFornecedores() {
             linhas={visiveis}
             chave={(f) => f.id}
             selecionada={painelNovo ? null : (atual?.id ?? null)}
-            aoSelecionar={(_c, f) => {
-              if (emPainel) {
-                setModo({ tipo: 'editar', id: f.id })
-                setMensagem(null)
-              } else escolher(f)
-            }}
+            aoSelecionar={(_c, f) => escolher(f)}
             aoAbrir={escolher}
             cartao={(f) => ({ titulo: f.razao_social, sub: [f.cnpj ? mascaraCnpj(f.cnpj) : null, cidadeUf(f)].filter(Boolean).join(' · ') })}
             vazio={<p className="py-8 text-center text-celula text-apagado">{lista.length === 0 ? 'Nenhum fornecedor cadastrado' : 'Nenhum fornecedor encontrado'}</p>}
@@ -173,7 +182,8 @@ export default function TelaFornecedores() {
                 focar={painelNovo}
                 aoSalvar={(f) => salvar(painelNovo ? null : atual!.id, f)}
                 aoExcluir={painelNovo ? undefined : () => excluir(atual!)}
-                aoCancelar={painelNovo ? () => setModo(null) : undefined}
+                aoCancelar={painelNovo ? () => seguirOuPerguntar(() => setModo(null)) : undefined}
+                aoMudarSujo={(s) => (sujo.current = s)}
               />
             ) : (
               <p className="my-auto text-center text-celula text-apagado">Nenhum fornecedor para editar</p>
@@ -183,7 +193,7 @@ export default function TelaFornecedores() {
       </div>
 
       {celular && janela && (
-        <Janela aberta titulo={painelNovo ? 'Novo fornecedor' : 'Editar fornecedor'} aoFechar={() => setJanela(false)}>
+        <Janela aberta titulo={painelNovo ? 'Novo fornecedor' : 'Editar fornecedor'} aoFechar={() => seguirOuPerguntar(() => setJanela(false))}>
           <Formulario
             fornecedor={painelNovo ? null : escolhido}
             todos={lista}
@@ -191,9 +201,26 @@ export default function TelaFornecedores() {
             focar={painelNovo}
             aoSalvar={(f) => salvar(painelNovo ? null : escolhido!.id, f)}
             aoExcluir={painelNovo || !escolhido ? undefined : () => excluir(escolhido)}
+            aoMudarSujo={(s) => (sujo.current = s)}
           />
         </Janela>
       )}
+      <SimNao
+        aberta={!!descartar}
+        titulo="Alterações não salvas"
+        pergunta="Descartar o que foi digitado?"
+        detalhe="O fornecedor aberto tem alterações que ainda não foram salvas."
+        rotuloSim="Descartar"
+        rotuloNao="Continuar editando"
+        perigo
+        aoSim={() => {
+          const d = descartar
+          sujo.current = false
+          setDescartar(null)
+          d?.seguir()
+        }}
+        aoNao={() => setDescartar(null)}
+      />
     </div>
   )
 }

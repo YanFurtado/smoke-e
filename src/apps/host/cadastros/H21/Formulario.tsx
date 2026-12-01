@@ -16,9 +16,11 @@ export interface FormularioProps {
   /** Foco no primeiro campo ao abrir (janela). No painel, só quando é novo. */
   focar?: boolean
   aoCancelar?: () => void
+  /** Avisa a tela quando há algo digitado que ainda não foi salvo. */
+  aoMudarSujo?: (sujo: boolean) => void
 }
 
-export function Formulario({ fornecedor, todos, produtos, aoSalvar, aoExcluir, focar, aoCancelar }: FormularioProps) {
+export function Formulario({ fornecedor, todos, produtos, aoSalvar, aoExcluir, focar, aoCancelar, aoMudarSujo }: FormularioProps) {
   const idForm = useId()
   const razao = useRef<HTMLInputElement>(null)
   const [f, setF] = useState<FormFornecedor>(() => (fornecedor ? formDe(fornecedor) : formVazio()))
@@ -29,6 +31,12 @@ export function Formulario({ fornecedor, todos, produtos, aoSalvar, aoExcluir, f
   useEffect(() => {
     if (focar) razao.current?.focus()
   }, [focar])
+
+  const sujo = JSON.stringify(f) !== JSON.stringify(fornecedor ? formDe(fornecedor) : formVazio())
+  useEffect(() => {
+    aoMudarSujo?.(sujo)
+    return () => aoMudarSujo?.(false)
+  }, [sujo]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function mudar<K extends keyof FormFornecedor>(campo: K, valor: FormFornecedor[K]) {
     setF((a) => ({ ...a, [campo]: valor }))

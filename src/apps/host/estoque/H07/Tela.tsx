@@ -21,6 +21,16 @@ function urlTela(codigo: string, busca = ''): string | null {
   return t ? `/host/${t.caminho}${busca}` : null
 }
 
+/** uuid novo por lista (a lista é o que define a transferência). */
+function novoUuid(): string {
+  const c = globalThis.crypto
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0
+    return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16)
+  })
+}
+
 const qtdValida = (s: string) => (/^\d+$/.test(s.trim()) && Number(s) > 0 ? Number(s) : null)
 
 export default function Tela() {
@@ -45,6 +55,9 @@ export default function Tela() {
   const [confirmar, setConfirmar] = useState(false)
   const [enviando, setEnviando] = useState(false)
   const liberar = useRef(false)
+  // Um uuid por lista: se a resposta se perde e o usuário toca de novo, a mesma lista vai com o mesmo uuid e o
+  // banco não move o estoque duas vezes. Lista diferente (mudou produto, quantidade, observação ou rota) = uuid novo.
+  const tentativa = useRef<{ assinatura: string; uuid: string } | null>(null)
   const pedido = useRef(0)
 
   useEffect(() => {
@@ -79,7 +92,7 @@ export default function Tela() {
   const errosItens = lista.map((i) => {
     const q = qtdValida(i.quantidade)
     if (q == null) return 'Quantidade inteira maior que zero'
-    if (q > i.produto.origem) return `Há ${i.produto.origem} ${noLocal(origem)}`
+    if (q > i.produto.origem) return `Há ${i.produto.origem} ${noLocal(origem)}${i.produto.reservado > 0 ? ` (${i.produto.reservado} em venda aberta)` : ''}`
     return null
   })
   const unidades = lista.reduce((s, i) => s + (qtdValida(i.quantidade) ?? 0), 0)
@@ -113,10 +126,14 @@ export default function Tela() {
     setEnviando(true)
     setFalha(null)
     const itens = lista.map((i) => ({ produto_id: i.produto.id, quantidade: qtdValida(i.quantidade)! }))
+    const assinatura = JSON.stringify([origem, destino, itens, observacao.trim()])
+    if (tentativa.current?.assinatura !== assinatura) tentativa.current = { assinatura, uuid: novoUuid() }
+    const uuidLocal = tentativa.current.uuid
     const motivo = `Transferir ${numero(unidades)} un. ${doLocal(origem)} ${paraLocal(destino)}`
     try {
-      await executar('estoque.transferir', motivo, (token) => transferir(lojaId, origem, destino, itens, observacao, token))
+      await executar('estoque.transferir', motivo, (token) => transferir(lojaId, origem, destino, itens, observacao, token, uuidLocal))
       setFeito(`Transferido: ${lista.length} ${lista.length === 1 ? 'produto' : 'produtos'}, ${numero(unidades)} un. ${doLocal(origem)} ${paraLocal(destino)}`)
+      tentativa.current = null
       setLista([])
       setObservacao('')
       void carregar()
@@ -178,7 +195,8 @@ export default function Tela() {
                 <div className="flex min-w-0 flex-col">
                   <span className="truncate text-corpo text-tinta">{p.descricao}</span>
                   <span className="truncate font-mono text-meta text-apagado">
-                    {p.codigo_formatado} · {origem} {p.origem} · {destino} {p.destino}/{p.minimoDestino}
+                    {p.codigo_formatado} · {origem} {p.origem}
+                    {p.reservado > 0 ? ` (+${p.reservado} reservado${p.reservado > 1 ? 's' : ''})` : ''} · {destino} {p.destino}/{p.minimoDestino}
                     {p.destinoPrecisa ? ' · precisa' : ''}
                   </span>
                 </div>
