@@ -171,6 +171,21 @@ describe('H07 · Transferir', () => {
     expect(m.transferir.mock.calls[0][6]).toBe(m.transferir.mock.calls[1][6])
   })
 
+  test('ES-04 · mudar só a observação depois de falhar mantém o uuid (a observação não identifica a lista)', async () => {
+    m.transferir.mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    await screen.findByText('Seda Zomo King Size Brown')
+    acrescentar('Seda Zomo King Size Rosa')
+    await transferirLista()
+    await screen.findByText('Sem conexão com o servidor')
+    fireEvent.change(screen.getByLabelText('Observação'), { target: { value: 'Reposição da gôndola' } })
+    await transferirLista()
+    await screen.findByText(/Transferido: 1 produto/)
+    expect(m.transferir).toHaveBeenCalledTimes(2)
+    expect(m.transferir.mock.calls[1][4]).toBe('Reposição da gôndola')
+    expect(m.transferir.mock.calls[1][6]).toBe(m.transferir.mock.calls[0][6])
+  })
+
   test('ES-04 · lista alterada ou nova depois de transferir usa uuid novo', async () => {
     m.transferir.mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
     abrir()

@@ -1,32 +1,38 @@
 // D16 · DAVs emitidos: filtros Todos / Finalizados / Cancelados / Importados / Devolvidos com contagem,
 // busca por número, cliente ou produto, período (começa hoje, data do servidor), tabela com todas as
 // colunas sem rolagem lateral (cartões no celular), detalhe ao lado e o menu ⋯ (também no clique direito
-// e na tecla Menu ou Shift+F10) com Reimpressão do cupom.
+// e na tecla Menu ou Shift+F10) com Reimpressão do cupom, WhatsApp, ticket de troca, importar no NFC-e e
+// alterar forma de pagamento (e Cancelar, Troca e Devolução quando as telas D17, D18 e D19 existem).
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Aviso, Filtros, Icone, reais, Situacao, Tabela, type ColunaTabela } from '@/ui'
 import { ErroRpc } from '@/lib/rpc'
 import { configAtual, imprimir, montarCupomDav } from '@/lib/dispositivos'
-import { caminhoDaTela, FUSO_DA_LOJA, useHoraServidor, useSessaoCaixa, useTeclasDaTela } from '@/apps/caixa/_moldura'
-import { lerDetalhe, listarDavs, type DavEmitido, type VendaDetalhe } from './banco'
+import { caminhoDaTela, FUSO_DA_LOJA, useConfirmar, useHoraServidor, useSessaoCaixa, useTeclasDaTela } from '@/apps/caixa/_moldura'
+import { importarNoNfce, lerDetalhe, lerTicketTroca, listarDavs, type DavEmitido, type VendaDetalhe } from './banco'
 import { Detalhe } from './Detalhe'
+import { JanelaAlterarPagamento } from './JanelaAlterarPagamento'
+import { JanelaWhatsapp } from './JanelaWhatsapp'
 import { MenuAcoes } from './MenuAcoes'
 import { BotaoPeriodo, type ValorPeriodo } from './Periodo'
 import { acoesDoDav, cupomDoDetalhe, FILTROS, passaNoFiltro, situacaoDoDav, type AcaoDav, type Filtro } from './regras'
+import { montarTicketTroca } from './ticket'
+import type { PropsJanelaVenda } from './tipos'
 
-// Janelas da Onda 2 (pdv-caixa): entram sozinhas quando a pasta existir, com esta forma.
-export interface PropsJanelaVenda {
-  vendaId: string
-  aberta: boolean
-  aoFechar: () => void
-  /** Gravou: a lista e o detalhe são relidos. */
-  aoConcluir?: () => void
-}
+export type { PropsJanelaVenda } from './tipos'
+
+// Janelas da Onda 2 (pdv-caixa): entram sozinhas quando a pasta existir, com a forma de PropsJanelaVenda.
 type ModuloJanela = Record<string, ComponentType<PropsJanelaVenda>>
 const d17 = Object.values(import.meta.glob<ModuloJanela>('../D17/index.ts', { eager: true }))[0]?.JanelaCancelarVenda
 const d18 = Object.values(import.meta.glob<ModuloJanela>('../D18/index.ts', { eager: true }))[0]?.JanelaTroca
 const d19 = Object.values(import.meta.glob<ModuloJanela>('../D19/index.ts', { eager: true }))[0]?.JanelaDevolucao
-const JANELAS: Partial<Record<AcaoDav, ComponentType<PropsJanelaVenda>>> = { cancelar: d17, troca: d18, devolucao: d19 }
+const JANELAS: Partial<Record<AcaoDav, ComponentType<PropsJanelaVenda>>> = {
+  cancelar: d17,
+  troca: d18,
+  devolucao: d19,
+  whatsapp: JanelaWhatsapp,
+  alterar_pagamento: JanelaAlterarPagamento,
+}
 const TELAS = { cancelar: !!d17, troca: !!d18, devolucao: !!d19 }
 
 export const RELEITURA_MS = 30_000
@@ -38,6 +44,7 @@ const numero6 = (n: number) => String(n).padStart(6, '0')
 export default function DavsEmitidos() {
   const navegar = useNavigate()
   const sessao = useSessaoCaixa()
+  const confirmar = useConfirmar()
   const hora = useHoraServidor()
   const lojaId = sessao.loja?.id ?? null
   const hoje = hora != null ? dataIso.format(new Date(hora)) : null
@@ -132,20 +139,58 @@ export default function DavsEmitidos() {
     { tecla: 'Esc', rotulo: 'Voltar', acao: voltar },
   ])
 
+  // Sempre do servidor: o detalhe em tela pode estar atrasado (DAV cancelado em outro terminal depois de aberto).
+  async function detalheDe(dav: DavEmitido): Promise<VendaDetalhe | null> {
+    try {
+      return await lerDetalhe(dav.id)
+    } catch (e) {
+      setAviso({ tom: 'erro', texto: mensagem(e) })
+      return null
+    }
+  }
+
   async function escolherAcao(acao: AcaoDav, dav: DavEmitido) {
     setMenu(null)
     setAviso(null)
-    if (acao === 'reimpressao') {
-      let v: VendaDetalhe
-      try {
-        v = detalhe?.id === dav.id ? detalhe : await lerDetalhe(dav.id)
-      } catch (e) {
-        setAviso({ tom: 'erro', texto: mensagem(e) })
+    if (acao === 'reimpressao' || acao === 'ticket') {
+      const v = await detalheDe(dav)
+      if (!v) return
+      // A lista pode estar atrasada: DAV cancelado em outro terminal não sai como cupom válido (valeria numa troca).
+      if (v.situacao === 'cancelada') {
+        setAviso({ tom: 'erro', texto: `DAV ${numero6(dav.numero)} está cancelado` })
+        setVersaoDetalhe((n) => n + 1)
+        void ler()
         return
       }
       try {
-        const r = await imprimir(montarCupomDav(cupomDoDetalhe(v), { colunas: configAtual().colunas }))
-        setAviso(r.aviso ? { tom: 'erro', texto: r.aviso } : { tom: 'positivo', texto: `DAV ${numero6(dav.numero)} enviado para a impressora` })
+        const colunas = configAtual().colunas
+        const loja = { fantasia: v.loja.nome_fantasia || v.loja.nome, linha: [v.loja.nome, [v.loja.cidade, v.loja.uf].filter(Boolean).join('-')].filter(Boolean).join(' · ') }
+        const doc = acao === 'reimpressao' ? montarCupomDav(cupomDoDetalhe(v), { colunas }) : montarTicketTroca(await lerTicketTroca(dav.id), loja, { colunas })
+        const r = await imprimir(doc)
+        const ok = acao === 'reimpressao' ? `DAV ${numero6(dav.numero)} enviado para a impressora` : `Ticket T${dav.numero} enviado para a impressora`
+        setAviso(r.aviso ? { tom: 'erro', texto: r.aviso } : { tom: 'positivo', texto: ok })
+      } catch (e) {
+        setAviso({ tom: 'erro', texto: mensagem(e) })
+      }
+      return
+    }
+    if (acao === 'importar') {
+      if (!sessao.terminal) {
+        setAviso({ tom: 'erro', texto: 'Este aparelho não tem terminal para emitir a NFC-e' })
+        return
+      }
+      const sim = await confirmar({
+        titulo: 'Importar no NFC-e',
+        pergunta: `Importar o DAV ${numero6(dav.numero)} no NFC-e?`,
+        detalhe: `A nota sai neste terminal (${sessao.terminal.nome}), com o mesmo cliente, itens e pagamentos. O DAV passa a Importado.`,
+        rotuloSim: 'Importar',
+      })
+      if (!sim) return
+      try {
+        await importarNoNfce(dav.id, sessao.terminal.id)
+        setAviso({ tom: 'positivo', texto: `DAV ${numero6(dav.numero)} importado no NFC-e` })
+        void ler()
+        setVersaoDetalhe((n) => n + 1)
       } catch (e) {
         setAviso({ tom: 'erro', texto: mensagem(e) })
       }
@@ -295,7 +340,8 @@ export default function DavsEmitidos() {
           vendaId={janela.vendaId}
           aberta
           aoFechar={() => setJanela(null)}
-          aoConcluir={() => {
+          aoConcluir={(texto) => {
+            if (texto) setAviso({ tom: 'positivo', texto })
             void ler()
             setVersaoDetalhe((n) => n + 1)
           }}

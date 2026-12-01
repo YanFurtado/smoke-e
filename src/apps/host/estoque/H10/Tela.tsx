@@ -9,6 +9,7 @@ import { Abas, Aviso, Botao, Campo, CampoSelecao, cx, Filtros, Icone, Janela, nu
 import { urlDaTela, urlProduto } from '../H08/caminho'
 import { useAutorizacao } from '../_comum/autorizacao'
 import { CURTO_LOCAL, dataBr, dataHora, doLocal, NOME_LOCAL, paraLocal } from '../_comum/locais'
+import { useDataDoServidor } from '../_comum/dataDoServidor'
 import { SeletorPeriodo } from '../_comum/SeletorPeriodo'
 import { contagensDasAbas, dataDeHoje, desfazer, listar, resumo, type Resumo, type Transferencia } from './dados'
 import { codigoTr, combina, daRota, montarMotivo, MOTIVOS_DESFAZER, periodoDaUrl, ROTULO_SITUACAO, situacaoDe, somaDesfeitos, totais, type Rota, type SituacaoTransf } from './regras'
@@ -35,7 +36,7 @@ export default function Tela() {
   const { executar, janela: janelaSenha } = useAutorizacao(lojaId)
   const celular = useTamanho() === 'celular'
 
-  const [hoje, setHoje] = useState<string | null>(null)
+  const { hoje, erro: erroHoje, tentarDeNovo } = useDataDoServidor(dataDeHoje)
   // Data futura na URL não vale: o fim para em hoje (o banco também recusa período no futuro).
   const periodo = useMemo(() => (hoje ? periodoDaUrl(busca.get('de'), busca.get('ate'), hoje) : null), [hoje, busca])
   const de = periodo?.de ?? null
@@ -43,6 +44,7 @@ export default function Tela() {
 
   const [res, setRes] = useState<Resumo | null>(null)
   const [lista, setLista] = useState<Transferencia[] | null>(null)
+  const [cortada, setCortada] = useState<{ total: number } | null>(null)
   const [abas, setAbas] = useState<{ frente?: number; fundo?: number }>({})
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -58,20 +60,14 @@ export default function Tela() {
   const [erroMotivo, setErroMotivo] = useState<string | null>(null)
   const [desfazendo, setDesfazendo] = useState(false)
 
-  // Abre no dia de hoje do servidor.
-  useEffect(() => {
-    dataDeHoje()
-      .then(setHoje)
-      .catch(() => setHoje(new Date().toISOString().slice(0, 10)))
-  }, [])
-
   // Só lê depois de saber o dia de hoje do servidor: nenhuma consulta sai com data futura.
   async function carregar() {
     if (!lojaId || !de || !ate) return
     try {
       const [r, l] = await Promise.all([resumo(lojaId, de, ate), listar(lojaId, de, ate)])
       setRes(r)
-      setLista(l)
+      setLista(l.transferencias)
+      setCortada(l.cortada ? { total: l.total } : null)
       setErro(null)
     } catch (e) {
       setErro(e instanceof ErroRpc ? e.message : 'Não foi possível carregar as transferências')
@@ -186,6 +182,12 @@ export default function Tela() {
         </div>
       </div>
 
+      {erroHoje && <Aviso tom="erro" titulo={erroHoje} acao={<Botao tamanho="compacto" onClick={tentarDeNovo}>Tentar de novo</Botao>} />}
+      {cortada && (
+        <Aviso tom="aviso" titulo="Lista incompleta">
+          O período tem {numero(cortada.total)} transferências e a lista mostra só {numero(lista?.length ?? 0)}, as mais recentes. Os quadros contam todas. Reduza o período para ver as outras.
+        </Aviso>
+      )}
       {erro && <Aviso tom="erro" titulo={erro} acao={<Botao tamanho="compacto" onClick={() => void carregar()}>Tentar de novo</Botao>} />}
       {aviso && <Aviso tom="positivo" titulo={aviso} />}
 
