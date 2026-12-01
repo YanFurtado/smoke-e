@@ -4,6 +4,7 @@
 // pagamento (F3) e Cancelar cupom (F6). A venda vive no servidor: cada item é gravado (lancar_item reserva
 // a frente) e a tela relê pelo tempo real do canal da loja.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Aviso, BarraBusca, BarraCelular, BlocoTotal, Botao, CupomTela, numeroItem, reais, Tecla } from '@/ui'
 import { focarComTextoSelecionado, useLeitorCodigo } from '@/lib/dispositivos'
@@ -14,6 +15,7 @@ import type { ProdutoBuscado } from './banco'
 import { BarraVendas, textoItens } from './BarraVendas'
 import { BuscaProduto, type ProdutoBusca } from '@/apps/caixa/venda/D03'
 import { MenuPrincipal } from '@/apps/caixa/venda/D11'
+import { ProdutoSemEstoque, type ProdutoParaAviso } from '@/apps/caixa/venda/D05'
 import { FormasPagamento, imprimirCupom } from '@/apps/caixa/venda/D07'
 import { CancelarD06, type ItemParaCancelar } from './encaixes'
 import { avisoSemTela, ehMovimento, JanelasDeCliente, JanelasDeMovimento, useDesativadasPeloCaixa, type AcaoMenu, type AcaoMovimento } from './janelas'
@@ -54,6 +56,8 @@ export default function VendaEmAndamento() {
   const [menuAberto, setMenuAberto] = useState(false)
   const [clienteAberto, setClienteAberto] = useState(false)
   const [pagamentoAberto, setPagamentoAberto] = useState(false)
+  // D05: produto recusado por falta de estoque na frente (o produto não entrou na venda)
+  const [semEstoque, setSemEstoque] = useState<{ produto: ProdutoParaAviso; mensagem: string; retorno: 'barra' | 'busca' } | null>(null)
   // mensagem da venda finalizada que acompanha a volta ao Caixa livre
   const avisoFinal = useRef<{ aviso: string; tom: 'positivo' | 'aviso'; texto?: string } | null>(null)
   const [movimento, setMovimento] = useState<AcaoMovimento | null>(null)
@@ -66,7 +70,7 @@ export default function VendaEmAndamento() {
   const campo = useRef<HTMLInputElement>(null)
   const fila = useRef<Promise<unknown>>(Promise.resolve())
 
-  const janelaAberta = busca !== null || cancelando !== null || menuAberto || clienteAberto || movimento !== null || pagamentoAberto
+  const janelaAberta = busca !== null || cancelando !== null || menuAberto || clienteAberto || movimento !== null || pagamentoAberto || semEstoque !== null
   const caixaLivre = modo === 'nfce' ? caminhoDaTela('N01') : caminhoDaTela('D02')
 
   const itensAtivos = useMemo(() => (detalhe?.itens ?? []).filter((i) => !i.cancelado), [detalhe])
@@ -83,6 +87,21 @@ export default function VendaEmAndamento() {
   const mostrarErro = useCallback((titulo: string, tom: 'erro' | 'aviso' | 'positivo' = 'erro', textoApoio?: string) => {
     setAviso({ titulo, tom, texto: textoApoio })
   }, [])
+
+  /** D05: relê o produto (frente e fundo de agora) e abre o aviso. `retorno`: de onde o Esc continua. */
+  const avisarSemEstoque = useCallback(
+    async (produto: ProdutoBuscado, erro: ErroRpc, retorno: 'barra' | 'busca') => {
+      const fresco = lojaId
+        ? await banco
+            .buscar(lojaId, produto.codigo_formatado, 5)
+            .then((lista) => lista.find((p) => p.id === produto.id) ?? null)
+            .catch(() => null)
+        : null
+      setAviso(null)
+      setSemEstoque({ produto: fresco ?? produto, mensagem: erro.message, retorno })
+    },
+    [lojaId],
+  )
 
   const lancarProduto = useCallback(
     async (produto: Pick<ProdutoBuscado, 'id' | 'foto_path' | 'marca'>, quantidade: number) => {
@@ -178,6 +197,7 @@ export default function VendaEmAndamento() {
         }
         // código de barras ou cadastro
         if (!lojaId) return
+        let lido: ProdutoBuscado | null = null
         try {
           const lista = await banco.buscar(lojaId, e.codigo)
           const produto = produtoExato(lista)
@@ -192,16 +212,17 @@ export default function VendaEmAndamento() {
             return
           }
           setTexto('')
+          lido = produto
           await lancarProduto(produto, e.quantidade)
           setAviso(null)
         } catch (err) {
           setTexto(bruto)
-          // D05 (Onda 2) desenha o aviso "Sem estoque na frente de loja. Há N no fundo de loja: peça a reposição"
-          mostrarErro(mensagemDe(err), err instanceof ErroRpc && err.codigo === 'sem_estoque_frente' ? 'aviso' : 'erro')
+          if (lido && err instanceof ErroRpc && err.codigo === 'sem_estoque_frente') await avisarSemEstoque(lido, err, 'barra')
+          else mostrarErro(mensagemDe(err), 'erro')
           void recarregar().catch(() => {})
         }
       }),
-    [enfileirar, lojaId, lancarProduto, mostrarErro, pedirCancelamento, recarregar],
+    [enfileirar, lojaId, lancarProduto, avisarSemEstoque, mostrarErro, pedirCancelamento, recarregar],
   )
 
   // Vindo do Caixa livre (moldura): location.state.lancar (Enter ou leitor) ou .abrirBusca (nome digitado).
@@ -234,12 +255,17 @@ export default function VendaEmAndamento() {
     ignorar: () => !!document.querySelector('[aria-modal="true"]'),
   })
 
-  const reabrirBusca = useRef<string | null>(null)
   const fecharAviso = () => {
     setAviso(null)
-    const termo = reabrirBusca.current
-    reabrirBusca.current = null
-    if (termo) setBusca({ termo, selecionar: true })
+    focarComTextoSelecionado(campo.current)
+  }
+
+  /** Esc na D05: pela busca (D03) o cadastro volta selecionado; pelo leitor, o texto da barra fica selecionado. */
+  const voltarDoSemEstoque = () => {
+    const s = semEstoque
+    // fecha a D05 primeiro (ela devolve o foco para a barra) e só então abre a busca, que pega o foco de volta
+    flushSync(() => setSemEstoque(null))
+    if (s?.retorno === 'busca') setBusca({ termo: s.produto.codigo_formatado, selecionar: true })
     else focarComTextoSelecionado(campo.current)
   }
 
@@ -452,15 +478,16 @@ export default function VendaEmAndamento() {
                 await lancarProduto(produto, quantidade)
                 setAviso(null)
               } catch (err) {
-                mostrarErro(mensagemDe(err), err instanceof ErroRpc && err.codigo === 'sem_estoque_frente' ? 'aviso' : 'erro')
-                // Esc no aviso volta para a busca com o cadastro selecionado (D05 completa na Onda 2)
-                reabrirBusca.current = produto.codigo_formatado
+                if (err instanceof ErroRpc && err.codigo === 'sem_estoque_frente') await avisarSemEstoque(produto, err, 'busca')
+                else mostrarErro(mensagemDe(err), 'erro')
               }
             })
           }}
           aoFechar={() => setBusca(null)}
         />
       }
+
+      {semEstoque && <ProdutoSemEstoque produto={semEstoque.produto} mensagem={semEstoque.mensagem} aoVoltar={voltarDoSemEstoque} />}
 
       {cancelando && CancelarD06 && (
         <CancelarD06

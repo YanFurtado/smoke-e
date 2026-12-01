@@ -156,7 +156,10 @@ test.describe('D04 · Venda em andamento', () => {
     await expect(cupom(b.pagina)).toContainText('Isqueiro')
     await expect(cupom(b.pagina)).not.toContainText('Narguilé')
     await lancarPelaBusca(b.pagina, '9001')
-    await expect(b.pagina.getByText('Sem estoque na frente de loja. Há 3 no fundo de loja: peça a reposição')).toBeVisible()
+    const aviso = b.pagina.getByRole('dialog', { name: 'Produto sem estoque' })
+    await expect(aviso).toContainText('Sem estoque na frente de loja')
+    await expect(aviso).toContainText('Há 3 no fundo de loja: peça a reposição')
+    await b.pagina.keyboard.press('Escape')
     await expect(cupom(b.pagina).getByRole('listitem')).toHaveCount(1)
   })
 
