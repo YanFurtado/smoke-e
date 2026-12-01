@@ -65,16 +65,13 @@ async function preparar(page: Page, o: { pedeSenha?: boolean } = {}) {
   await page.route('**/rest/v1/configuracoes?**', (r) => r.fulfill({ json: { troca_prazo_dias: 30, devolucao_pede_senha: !!o.pedeSenha, troca_volta_estoque: true } }))
   await simularRpc(page, 'autorizadores', [{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
   const autorizar = await simularRpc(page, 'autorizar', 'token-1')
-  // O banco grava e a tela lê de volta o que ele abateu e reembolsou (devoluções da venda): aqui o "banco" faz a conta da P10.
-  const gravadas: unknown[] = []
-  await page.route('**/rest/v1/devolucoes?**', (r) => r.fulfill({ json: gravadas }))
+  // O "banco" faz a conta da P10 e devolve {id, valor, abatido, reembolsado}, como registrar_devolucao.
   const devolver = await simularRpc(page, 'registrar_devolucao', (corpo) => {
     const c = corpo as { p_venda_id: string; p_itens: { venda_item_id: string; quantidade: number }[] }
     const base = (ITENS[c.p_venda_id] ?? []) as { venda_item_id: string; valor_unitario: number }[]
     const valor = Math.round(c.p_itens.reduce((t, i) => t + i.quantidade * (base.find((b) => b.venda_item_id === i.venda_item_id)?.valor_unitario ?? 0), 0) * 100) / 100
     const abatido = c.p_venda_id === 'v-1481' ? Math.min(valor, 324) : 0
-    gravadas.push({ id: 'dev-1', numero: 7, valor_total: valor, abatido_prazo: abatido, reembolsado: Math.round((valor - abatido) * 100) / 100 })
-    return 'dev-1'
+    return { id: 'dev-1', valor, abatido, reembolsado: Math.round((valor - abatido) * 100) / 100 }
   })
   await page.goto(vitrine())
   await expect(page.getByRole('radio', { name: /Todos/ })).toContainText('12', { timeout: 15_000 })
@@ -148,6 +145,8 @@ test.describe('D19 · Devolução', () => {
       p_forma_reembolso: 'dinheiro',
       p_terminal_id: 'term-pnz-01',
       p_token: 'token-1',
+      p_uuid_local: expect.any(String), // o banco repete a mesma devolução sem abater de novo
+      p_reembolso_esperado: 0, // a tela previu 0,00 ao cliente: o banco recusa se calcular outro
     })
     if (testInfo.project.name === 'celular') expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
@@ -164,7 +163,15 @@ test.describe('D19 · Devolução', () => {
     if (toque) await botao.tap()
     else await botao.click()
     await expect.poll(() => devolver.length).toBe(1)
-    expect(devolver[0]).toEqual({ p_venda_id: 'v-1477', p_itens: [{ venda_item_id: 'p2', quantidade: 1 }], p_forma_reembolso: 'forma', p_forma_id: 'f-pix', p_terminal_id: 'term-pnz-01' })
+    expect(devolver[0]).toEqual({
+      p_venda_id: 'v-1477',
+      p_itens: [{ venda_item_id: 'p2', quantidade: 1 }],
+      p_forma_reembolso: 'forma',
+      p_forma_id: 'f-pix',
+      p_terminal_id: 'term-pnz-01',
+      p_uuid_local: expect.any(String),
+      p_reembolso_esperado: 7.6,
+    })
   })
 
   test('CX-05 · teclado: Esc fecha a janela sem devolver', async ({ page }, testInfo) => {

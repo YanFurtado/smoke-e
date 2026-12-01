@@ -6,9 +6,9 @@ import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/ses
 import MolduraCaixa from '@/apps/caixa/_moldura/moldura'
 import { AGORA, detalheExemplo, LISTA } from '../D16/exemplo'
 import DavsEmitidos from '../D16/Tela'
-import { argsDaDevolucao, IDEMPOTENCIA_NO_BANCO, REEMBOLSO_ESPERADO_NO_BANCO, type DevolucaoGravada, type ItemTrocavel, type RegrasDevolucao } from './banco'
+import { argsDaDevolucao, type DevolucaoRegistrada, type ItemTrocavel, type RegrasDevolucao } from './banco'
 import { JanelaDevolucao, type PropsJanelaDevolucao } from './JanelaDevolucao'
-import { abatimentoDasParcelas, acaoDaSenha, devolucaoGravada, foraDoPrazo, mesmoAbatimento, opcoesDeReembolso, type Parcela } from './regras'
+import { abatimentoDasParcelas, acaoDaSenha, foraDoPrazo, mesmoAbatimento, opcoesDeReembolso, type Parcela } from './regras'
 
 const m = vi.hoisted(() => ({
   lerRegras: vi.fn(),
@@ -16,7 +16,6 @@ const m = vi.hoisted(() => ({
   lerVenda: vi.fn(),
   lerItens: vi.fn(),
   devolver: vi.fn(),
-  lerDevolucoesDaVenda: vi.fn(),
   autorizadores: vi.fn(),
   autorizar: vi.fn(),
   listarDavs: vi.fn(),
@@ -29,16 +28,15 @@ vi.mock('./banco', async (original) => ({
   lerVenda: m.lerVenda,
   lerItens: m.lerItens,
   devolver: m.devolver,
-  lerDevolucoesDaVenda: m.lerDevolucoesDaVenda,
 }))
 vi.mock('../D16/banco', async (original) => ({ ...(await original<typeof import('../D16/banco')>()), listarDavs: m.listarDavs, lerDetalhe: m.lerDetalhe }))
 vi.mock('@/lib/rpc', async (original) => ({ ...(await original<typeof import('@/lib/rpc')>()), autorizadores: m.autorizadores, autorizar: m.autorizar }))
 
 const REGRAS: RegrasDevolucao = { prazoDias: 30, pedeSenha: false, voltaEstoque: true, formaReembolso: 'escolher' }
 
-const gravada = (valorTotal: number, abatido: number, reembolsado: number, id = 'dev-1'): DevolucaoGravada => ({ id, numero: 7, valorTotal, abatido, reembolsado })
-/** A primeira leitura (retrato de antes) vem vazia; as seguintes trazem o que o banco gravou. */
-const bancoGrava = (g: DevolucaoGravada) => m.lerDevolucoesDaVenda.mockReset().mockResolvedValueOnce([]).mockResolvedValue([g])
+/** O que registrar_devolucao devolve: id, valor, abatido das parcelas e reembolsado (o que o banco calculou de verdade). */
+const gravada = (valor: number, abatido: number, reembolsado: number, id = 'dev-1'): DevolucaoRegistrada => ({ id, valor, abatido, reembolsado })
+const bancoGrava = (g: DevolucaoRegistrada) => m.devolver.mockReset().mockResolvedValue(g)
 
 // DAV 001455 a prazo em 2x de 162,00 (subtotal 334,00, desconto 10,00, pago 324,00).
 const PARCELAS: Parcela[] = [
@@ -122,7 +120,6 @@ beforeEach(() => {
   m.acharDavPorNumero.mockReset().mockResolvedValue({ id: 'v-1455', numero: 1455, situacao: 'finalizada' })
   m.lerVenda.mockReset().mockImplementation(async () => vendaPrazo())
   m.lerItens.mockReset().mockResolvedValue(ITENS_PRAZO)
-  m.devolver.mockReset().mockResolvedValue('dev-1')
   bancoGrava(gravada(43.65, 43.65, 0))
   m.autorizadores.mockReset().mockResolvedValue([{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
   m.autorizar.mockReset().mockResolvedValue('token-1')
@@ -501,7 +498,6 @@ describe('D19 · o banco é quem calcula: parcelas relidas, valores gravados e r
     fireEvent.click(within(screen.getByRole('region', { name: 'Reembolso' })).getByRole('radio', { name: 'Pix' }))
     confirmar()
     await waitFor(() => expect(aoDevolver).toHaveBeenCalledWith({ devolucaoId: 'dev-1', valor: 9.5, abatido: 0, volta: 9.5 }))
-    expect(m.lerDevolucoesDaVenda).toHaveBeenCalledWith('v-1470')
     expect(String(aoConcluir.mock.calls[0][0]).replace(/ /g, ' ')).toBe('Devolução registrada: R$ 9,50 · R$ 9,50 em Pix')
   })
 
@@ -520,36 +516,24 @@ describe('D19 · o banco é quem calcula: parcelas relidas, valores gravados e r
     expect(aoFechar).toHaveBeenCalled()
   })
 
-  it('CX-05 · não deu para ler o que o banco gravou: avisa para conferir e não fecha sozinha', async () => {
-    m.lerDevolucoesDaVenda.mockReset().mockResolvedValueOnce([]).mockRejectedValue(new Error('Failed to fetch'))
-    const aoFechar = vi.fn()
-    await abrir({ aoFechar })
-    marcar('Dichavador metal 4 partes 50 mm')
-    confirmar()
-    expect(await screen.findByText(/Não deu para ler os valores gravados/)).toBeInTheDocument()
-    expect(aoFechar).not.toHaveBeenCalled()
-  })
-
-  it('CX-05 · reembolso diferente do esperado (recusa do banco): relê a venda e não grava', async () => {
-    m.devolver.mockRejectedValue(new ErroRpc('reembolso_diferente', 'O reembolso mudou: confira o abatimento das parcelas'))
+  it('CX-05 · o banco recusa (reembolso_mudou) porque uma parcela foi paga no meio: relê a venda, mostra a conta nova e não fecha', async () => {
+    m.devolver.mockReset().mockRejectedValue(new ErroRpc('reembolso_mudou', 'O valor a devolver mudou para R$ 20,00 (uma parcela foi paga durante o atendimento). Confira e confirme de novo'))
     await abrir()
     marcar('Dichavador metal 4 partes 50 mm')
     confirmar()
-    expect(await screen.findByText('O reembolso mudou: confira o abatimento das parcelas')).toBeInTheDocument()
+    expect(await screen.findByText(/O valor a devolver mudou para R\$ 20,00/)).toBeInTheDocument()
     expect(m.lerVenda.mock.calls.length).toBeGreaterThanOrEqual(3)
     expect(screen.getByRole('button', { name: /Confirmar devolução/ })).toBeEnabled()
+    expect(m.devolver.mock.calls[0][0].reembolsoEsperado).toBe(0)
   })
 
-  it('CX-05 · os dois parâmetros novos do banco só vão com a flag ligada (hoje desligadas)', () => {
+  it('CX-05 · o banco recebe o uuid da devolução e o reembolso esperado (inclusive zero)', () => {
     const pedido = { vendaId: 'v', itens: [{ itemId: 'i', quantidade: 1 }], forma: 'dinheiro' as const, uuidLocal: 'u-1', reembolsoEsperado: 12.5 }
-    expect(IDEMPOTENCIA_NO_BANCO).toBe(false)
-    expect(REEMBOLSO_ESPERADO_NO_BANCO).toBe(false)
-    const hoje = argsDaDevolucao(pedido)
-    expect(hoje).not.toHaveProperty('p_uuid_local')
-    expect(hoje).not.toHaveProperty('p_reembolso_esperado')
-    const depois = argsDaDevolucao(pedido, { uuid: true, esperado: true })
-    expect(depois).toMatchObject({ p_uuid_local: 'u-1', p_reembolso_esperado: 12.5 })
-    expect(argsDaDevolucao({ ...pedido, reembolsoEsperado: 0 }, { uuid: true, esperado: true })).toHaveProperty('p_reembolso_esperado', 0)
+    expect(argsDaDevolucao(pedido)).toMatchObject({ p_venda_id: 'v', p_forma_reembolso: 'dinheiro', p_uuid_local: 'u-1', p_reembolso_esperado: 12.5 })
+    expect(argsDaDevolucao({ ...pedido, reembolsoEsperado: 0 })).toHaveProperty('p_reembolso_esperado', 0)
+    const sem = argsDaDevolucao({ ...pedido, uuidLocal: undefined, reembolsoEsperado: undefined })
+    expect(sem).not.toHaveProperty('p_uuid_local')
+    expect(sem).not.toHaveProperty('p_reembolso_esperado')
   })
 
   it('CX-05 · mesmoAbatimento compara parcela a parcela, o abatido e o que volta', () => {
@@ -563,8 +547,8 @@ describe('D19 · o banco é quem calcula: parcelas relidas, valores gravados e r
 
 describe('D19 · duplo envio e resposta perdida (risco de abater e reembolsar em dobro)', () => {
   it('CX-05 · dois envios no mesmo instante mandam uma devolução só', async () => {
-    let liberar: (id: string) => void = () => {}
-    m.devolver.mockReturnValue(new Promise<string>((r) => (liberar = r)))
+    let liberar: (g: DevolucaoRegistrada) => void = () => {}
+    m.devolver.mockReset().mockReturnValue(new Promise<DevolucaoRegistrada>((r) => (liberar = r)))
     await abrir()
     marcar('Dichavador metal 4 partes 50 mm')
     const form = document.getElementById(screen.getByRole('button', { name: /Confirmar devolução/ }).getAttribute('form') as string) as HTMLFormElement
@@ -574,74 +558,51 @@ describe('D19 · duplo envio e resposta perdida (risco de abater e reembolsar em
       await Promise.resolve()
     })
     await waitFor(() => expect(m.devolver).toHaveBeenCalledTimes(1))
-    await act(async () => liberar('dev-1'))
+    await act(async () => liberar(gravada(43.65, 43.65, 0)))
     expect(m.devolver).toHaveBeenCalledTimes(1)
   })
 
-  it('CX-05 · o mesmo uuid em todas as tentativas; outra lista de itens, outro uuid', async () => {
-    m.devolver.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor')).mockResolvedValue('dev-1')
-    m.lerDevolucoesDaVenda.mockReset().mockResolvedValue([])
-    await abrir()
-    marcar('Dichavador metal 4 partes 50 mm')
-    confirmar()
-    await screen.findByText('Sem resposta do servidor. A devolução não foi registrada: confirme de novo')
-    confirmar()
-    await waitFor(() => expect(m.devolver).toHaveBeenCalledTimes(2))
-    expect(m.devolver.mock.calls[0][0].uuidLocal).toBe(m.devolver.mock.calls[1][0].uuidLocal)
-  })
-
-  it('CX-05 · sem resposta, mas o banco gravou: relê as devoluções da venda e conclui sem devolver de novo', async () => {
-    m.lerDevolucoesDaVenda.mockReset().mockResolvedValueOnce([]).mockResolvedValue([gravada(43.65, 43.65, 0, 'dev-9')])
-    m.devolver.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+  it('CX-05 · sem resposta: avisa, libera o botão e a nova tentativa manda o mesmo uuid; o banco devolve a devolução que já fez', async () => {
+    m.devolver
+      .mockReset()
+      .mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+      .mockResolvedValue({ ...gravada(43.65, 43.65, 0, 'dev-9'), repetida: true })
     const aoDevolver = vi.fn()
-    await abrir({ aoDevolver })
+    const aoConcluir = vi.fn()
+    await abrir({ aoDevolver, aoConcluir })
     marcar('Dichavador metal 4 partes 50 mm')
     confirmar()
-    await waitFor(() => expect(aoDevolver).toHaveBeenCalledWith(expect.objectContaining({ devolucaoId: 'dev-9', abatido: 43.65, volta: 0 })))
-    expect(m.devolver).toHaveBeenCalledTimes(1)
-  })
-
-  it('CX-05 · sem resposta e nada gravado (só as de antes): libera o botão e a nova tentativa sai', async () => {
-    m.lerDevolucoesDaVenda.mockReset().mockResolvedValue([gravada(43.65, 43.65, 0, 'dev-antiga')])
-    m.devolver.mockRejectedValueOnce(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo')).mockResolvedValue('dev-1')
-    await abrir()
-    marcar('Dichavador metal 4 partes 50 mm')
-    confirmar()
-    expect(await screen.findByText('Sem resposta do servidor. A devolução não foi registrada: confirme de novo')).toBeInTheDocument()
+    expect(await screen.findByText('Sem resposta do servidor. Confirme de novo: o banco não repete uma devolução já registrada')).toBeInTheDocument()
+    expect(aoDevolver).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: /Confirmar devolução/ })).toBeEnabled()
     confirmar()
-    await waitFor(() => expect(m.devolver).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(aoDevolver).toHaveBeenCalledWith({ devolucaoId: 'dev-9', valor: 43.65, abatido: 43.65, volta: 0 }))
+    expect(m.devolver).toHaveBeenCalledTimes(2)
+    expect(m.devolver.mock.calls[0][0].uuidLocal).toEqual(expect.any(String))
+    expect(m.devolver.mock.calls[0][0].uuidLocal).toBe(m.devolver.mock.calls[1][0].uuidLocal)
+    expect(String(aoConcluir.mock.calls[0][0])).toMatch(/^Devolução já estava registrada: /)
   })
 
-  it('CX-05 · sem resposta e a conferência também falha: botão travado até conferir', async () => {
-    m.lerDevolucoesDaVenda.mockReset().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue([gravada(43.65, 43.65, 0, 'dev-9')])
-    m.devolver.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
-    const aoDevolver = vi.fn()
-    await abrir({ aoDevolver })
+  it('CX-05 · erro do servidor também pede para confirmar de novo; outra lista de itens é outra devolução (outro uuid)', async () => {
+    m.devolver.mockReset().mockRejectedValueOnce(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo')).mockResolvedValue(gravada(324, 324, 0))
+    await abrir()
     marcar('Dichavador metal 4 partes 50 mm')
     confirmar()
-    expect(await screen.findByText('Conferindo se a devolução foi registrada')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Confirmar devolução/ })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Conferir de novo' }))
-    await waitFor(() => expect(aoDevolver).toHaveBeenCalledWith(expect.objectContaining({ devolucaoId: 'dev-9' })))
-    expect(m.devolver).toHaveBeenCalledTimes(1)
+    await screen.findByText('Sem resposta do servidor. Confirme de novo: o banco não repete uma devolução já registrada')
+    marcar('Isqueiro Zippo Classic Brushed Chrome')
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalledTimes(2))
+    expect(m.devolver.mock.calls[0][0].uuidLocal).not.toBe(m.devolver.mock.calls[1][0].uuidLocal)
   })
 
-  it('CX-05 · recusa de regra (caixa fechado) não é resposta perdida: libera o botão sem reler', async () => {
-    m.devolver.mockRejectedValue(new ErroRpc('caixa_fechado', 'Caixa fechado'))
+  it('CX-05 · recusa de regra (caixa fechado) mostra a mensagem do banco e libera o botão', async () => {
+    m.devolver.mockReset().mockRejectedValue(new ErroRpc('caixa_fechado', 'Caixa fechado'))
     await abrir()
     marcar('Dichavador metal 4 partes 50 mm')
     confirmar()
     expect(await screen.findByText('Caixa fechado')).toBeInTheDocument()
-    expect(m.lerDevolucoesDaVenda).toHaveBeenCalledTimes(1) // só o retrato de antes do envio
+    expect(screen.queryByText(/Sem resposta do servidor/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Confirmar devolução/ })).toBeEnabled()
-  })
-
-  it('CX-05 · a devolução gravada é a nova do mesmo valor, nunca uma que já existia', () => {
-    const antes = [{ id: 'a', valorTotal: 43.65 }]
-    expect(devolucaoGravada(antes, [{ id: 'a', valorTotal: 43.65 }], 43.65)).toBeNull()
-    expect(devolucaoGravada(antes, [{ id: 'a', valorTotal: 43.65 }, { id: 'b', valorTotal: 10 }], 43.65)).toBeNull()
-    expect(devolucaoGravada(antes, [{ id: 'a', valorTotal: 43.65 }, { id: 'b', valorTotal: 43.65 }], 43.65)?.id).toBe('b')
   })
 })
 
@@ -656,9 +617,16 @@ describe('D19 · Configurações › Forma de reembolso e quem já tem a permiss
     expect(opcoesDeReembolso(pagamentos, 'escolher').map((o) => o.id)).toEqual(['dinheiro', 'forma:f-pix', 'credito_cliente'])
     expect(opcoesDeReembolso(pagamentos, 'dinheiro').map((o) => o.id)).toEqual(['dinheiro'])
     expect(opcoesDeReembolso(pagamentos, 'credito_cliente').map((o) => o.id)).toEqual(['credito_cliente'])
-    expect(opcoesDeReembolso(pagamentos, 'forma_original').map((o) => o.id)).toEqual(['dinheiro', 'forma:f-pix'])
+    // forma original: o banco recebe forma + id da forma, dinheiro incluído (a venda paga em dinheiro volta pela forma Dinheiro)
+    const originais = opcoesDeReembolso(pagamentos, 'forma_original')
+    expect(originais.map((o) => [o.id, o.forma, o.formaId])).toEqual([
+      ['forma:f-din', 'forma', 'f-din'],
+      ['forma:f-pix', 'forma', 'f-pix'],
+    ])
     expect(opcoesDeReembolso([pagamentos[1]], 'forma_original').map((o) => o.id)).toEqual(['forma:f-pix'])
-    expect(opcoesDeReembolso([pagamentos[2]], 'forma_original').map((o) => o.id)).toEqual(['dinheiro'])
+    // toda a prazo (sem forma de volta): como o banco, usa as formas da própria venda; sem pagamento nenhum, Dinheiro
+    expect(opcoesDeReembolso([pagamentos[2]], 'forma_original').map((o) => o.id)).toEqual(['forma:f-pz'])
+    expect(opcoesDeReembolso([], 'forma_original').map((o) => o.id)).toEqual(['dinheiro'])
   })
 
   it('CX-05 · modo "dinheiro": só Dinheiro, já valendo; a devolução sai em dinheiro sem escolher', async () => {
@@ -686,6 +654,29 @@ describe('D19 · Configurações › Forma de reembolso e quem já tem a permiss
     confirmar()
     await waitFor(() => expect(m.devolver).toHaveBeenCalled())
     expect(m.devolver.mock.calls[0][0]).toMatchObject({ forma: 'forma', formaId: 'f-pix' })
+  })
+
+  it('CX-05 · modo "forma original" numa venda paga em dinheiro: o banco recebe forma + id da forma Dinheiro', async () => {
+    m.lerRegras.mockResolvedValue({ ...REGRAS, formaReembolso: 'forma_original' })
+    m.lerVenda.mockImplementation(async () => vendaPix({ pagamentos: [{ id: 'pg1', forma_id: 'f-din', forma: 'Dinheiro', tipo: 'dinheiro', valor: 17.1, parcelas: 1, ativo: true }] }))
+    m.lerItens.mockResolvedValue(ITENS_PIX)
+    bancoGrava(gravada(7.6, 0, 7.6))
+    await abrir({ vendaId: 'v-1470' })
+    marcar('OCB King Size Slim Premium')
+    expect(within(screen.getByRole('region', { name: 'Reembolso' })).getByRole('radio', { name: 'Dinheiro' })).toBeChecked()
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalled())
+    expect(m.devolver.mock.calls[0][0]).toMatchObject({ forma: 'forma', formaId: 'f-din' })
+  })
+
+  it('CX-05 · a loja fixou a forma e o banco recusa outra (forma_reembolso_fixa): a mensagem fica no campo da forma', async () => {
+    m.devolver.mockReset().mockRejectedValue(new ErroRpc('forma_reembolso_fixa', 'Esta loja devolve só em dinheiro'))
+    comoPix()
+    await abrir({ vendaId: 'v-1470' })
+    marcar('OCB King Size Slim Premium')
+    fireEvent.click(within(screen.getByRole('region', { name: 'Reembolso' })).getByRole('radio', { name: 'Pix' }))
+    confirmar()
+    expect(await screen.findByText('Esta loja devolve só em dinheiro')).toBeInTheDocument()
   })
 
   it('CX-05 · modo "crédito do cliente" numa venda sem cliente: pede o cliente do crédito', async () => {

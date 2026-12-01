@@ -90,33 +90,24 @@ function formasPagas(pagamentos: PagamentoDaVenda[]): OpcaoReembolso[] {
 }
 
 /**
- * Configurações › Troca e devolução › Forma de reembolso decide o que a tela oferece:
+ * Configurações › Troca e devolução › Forma de reembolso decide o que a tela oferece (o banco faz valer a mesma regra):
  * - escolher: Dinheiro, as formas em que a venda foi paga e Crédito do cliente;
  * - dinheiro / credito_cliente: só essa;
- * - forma_original: só as formas em que a venda foi paga (dinheiro conta como a forma de quem pagou em dinheiro); venda sem
- *   forma de volta (toda a prazo ou em crédito) cai em Dinheiro, que é o que sobra para devolver.
+ * - forma_original: só as formas em que a venda foi paga, dinheiro incluído (volta como forma, com o id da forma); venda
+ *   toda a prazo ou em crédito usa as formas dela mesma, como o banco; sem nenhuma, Dinheiro.
  */
 export function opcoesDeReembolso(pagamentos: PagamentoDaVenda[], modo: ModoReembolso = 'escolher'): OpcaoReembolso[] {
   if (modo === 'dinheiro') return [DINHEIRO]
   if (modo === 'credito_cliente') return [CREDITO]
-  const formas = formasPagas(pagamentos)
   if (modo === 'forma_original') {
-    const pagouEmDinheiro = pagamentos.some((p) => p.ativo && p.tipo === 'dinheiro')
-    const originais = [...(pagouEmDinheiro ? [DINHEIRO] : []), ...formas]
-    return originais.length > 0 ? originais : [DINHEIRO]
+    const daForma = (p: PagamentoDaVenda): OpcaoReembolso => ({ id: `forma:${p.forma_id}`, rotulo: p.forma, forma: 'forma', formaId: p.forma_id })
+    const unicas = (lista: PagamentoDaVenda[]) => lista.filter((p, i) => lista.findIndex((x) => x.forma_id === p.forma_id) === i).map(daForma)
+    const ativas = pagamentos.filter((p) => p.ativo)
+    const originais = unicas(ativas.filter((p) => p.tipo !== 'prazo' && p.tipo !== 'credito_cliente'))
+    const todas = originais.length > 0 ? originais : unicas(ativas)
+    return todas.length > 0 ? todas : [DINHEIRO]
   }
-  return [DINHEIRO, ...formas, CREDITO]
-}
-
-export interface DevolucaoDaVenda {
-  id: string
-  valorTotal: number
-}
-
-/** A devolução que uma tentativa sem resposta pode ter gravado: uma nova, do mesmo valor, que não existia antes. */
-export function devolucaoGravada<T extends DevolucaoDaVenda>(antes: DevolucaoDaVenda[], depois: T[], valor: number): T | null {
-  const ids = new Set(antes.map((d) => d.id))
-  return depois.find((d) => !ids.has(d.id) && arredondar(d.valorTotal) === arredondar(valor)) ?? null
+  return [DINHEIRO, ...formasPagas(pagamentos), CREDITO]
 }
 
 /** Erros em que não dá para saber se o banco gravou (sem resposta, erro do servidor depois de enviado). */
