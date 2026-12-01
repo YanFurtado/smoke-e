@@ -65,7 +65,17 @@ async function preparar(page: Page, o: { pedeSenha?: boolean } = {}) {
   await page.route('**/rest/v1/configuracoes?**', (r) => r.fulfill({ json: { troca_prazo_dias: 30, devolucao_pede_senha: !!o.pedeSenha, troca_volta_estoque: true } }))
   await simularRpc(page, 'autorizadores', [{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
   const autorizar = await simularRpc(page, 'autorizar', 'token-1')
-  const devolver = await simularRpc(page, 'registrar_devolucao', 'dev-1')
+  // O banco grava e a tela lê de volta o que ele abateu e reembolsou (devoluções da venda): aqui o "banco" faz a conta da P10.
+  const gravadas: unknown[] = []
+  await page.route('**/rest/v1/devolucoes?**', (r) => r.fulfill({ json: gravadas }))
+  const devolver = await simularRpc(page, 'registrar_devolucao', (corpo) => {
+    const c = corpo as { p_venda_id: string; p_itens: { venda_item_id: string; quantidade: number }[] }
+    const base = (ITENS[c.p_venda_id] ?? []) as { venda_item_id: string; valor_unitario: number }[]
+    const valor = Math.round(c.p_itens.reduce((t, i) => t + i.quantidade * (base.find((b) => b.venda_item_id === i.venda_item_id)?.valor_unitario ?? 0), 0) * 100) / 100
+    const abatido = c.p_venda_id === 'v-1481' ? Math.min(valor, 324) : 0
+    gravadas.push({ id: 'dev-1', numero: 7, valor_total: valor, abatido_prazo: abatido, reembolsado: Math.round((valor - abatido) * 100) / 100 })
+    return 'dev-1'
+  })
   await page.goto(vitrine())
   await expect(page.getByRole('radio', { name: /Todos/ })).toContainText('12', { timeout: 15_000 })
   return { autorizar, devolver }

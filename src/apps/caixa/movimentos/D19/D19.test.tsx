@@ -1,14 +1,14 @@
 // D19 · Devolução (CX-05, P10): itens pelo valor pago de fato; venda a prazo abate a parcela em aberto mais nova.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ErroRpc } from '@/lib/rpc'
 import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
 import MolduraCaixa from '@/apps/caixa/_moldura/moldura'
 import { AGORA, detalheExemplo, LISTA } from '../D16/exemplo'
 import DavsEmitidos from '../D16/Tela'
-import type { ItemTrocavel, RegrasDevolucao } from './banco'
+import { argsDaDevolucao, IDEMPOTENCIA_NO_BANCO, REEMBOLSO_ESPERADO_NO_BANCO, type DevolucaoGravada, type ItemTrocavel, type RegrasDevolucao } from './banco'
 import { JanelaDevolucao, type PropsJanelaDevolucao } from './JanelaDevolucao'
-import { abatimentoDasParcelas, acaoDaSenha, foraDoPrazo, opcoesDeReembolso, type Parcela } from './regras'
+import { abatimentoDasParcelas, acaoDaSenha, devolucaoGravada, foraDoPrazo, mesmoAbatimento, opcoesDeReembolso, type Parcela } from './regras'
 
 const m = vi.hoisted(() => ({
   lerRegras: vi.fn(),
@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   lerVenda: vi.fn(),
   lerItens: vi.fn(),
   devolver: vi.fn(),
+  lerDevolucoesDaVenda: vi.fn(),
   autorizadores: vi.fn(),
   autorizar: vi.fn(),
   listarDavs: vi.fn(),
@@ -28,11 +29,16 @@ vi.mock('./banco', async (original) => ({
   lerVenda: m.lerVenda,
   lerItens: m.lerItens,
   devolver: m.devolver,
+  lerDevolucoesDaVenda: m.lerDevolucoesDaVenda,
 }))
 vi.mock('../D16/banco', async (original) => ({ ...(await original<typeof import('../D16/banco')>()), listarDavs: m.listarDavs, lerDetalhe: m.lerDetalhe }))
 vi.mock('@/lib/rpc', async (original) => ({ ...(await original<typeof import('@/lib/rpc')>()), autorizadores: m.autorizadores, autorizar: m.autorizar }))
 
-const REGRAS: RegrasDevolucao = { prazoDias: 30, pedeSenha: false, voltaEstoque: true }
+const REGRAS: RegrasDevolucao = { prazoDias: 30, pedeSenha: false, voltaEstoque: true, formaReembolso: 'escolher' }
+
+const gravada = (valorTotal: number, abatido: number, reembolsado: number, id = 'dev-1'): DevolucaoGravada => ({ id, numero: 7, valorTotal, abatido, reembolsado })
+/** A primeira leitura (retrato de antes) vem vazia; as seguintes trazem o que o banco gravou. */
+const bancoGrava = (g: DevolucaoGravada) => m.lerDevolucoesDaVenda.mockReset().mockResolvedValueOnce([]).mockResolvedValue([g])
 
 // DAV 001455 a prazo em 2x de 162,00 (subtotal 334,00, desconto 10,00, pago 324,00).
 const PARCELAS: Parcela[] = [
@@ -117,6 +123,7 @@ beforeEach(() => {
   m.lerVenda.mockReset().mockImplementation(async () => vendaPrazo())
   m.lerItens.mockReset().mockResolvedValue(ITENS_PRAZO)
   m.devolver.mockReset().mockResolvedValue('dev-1')
+  bancoGrava(gravada(43.65, 43.65, 0))
   m.autorizadores.mockReset().mockResolvedValue([{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
   m.autorizar.mockReset().mockResolvedValue('token-1')
   m.listarDavs.mockReset().mockResolvedValue([])
@@ -227,6 +234,8 @@ describe('D19 · Devolução de venda a prazo (P10)', () => {
       clienteId: undefined,
       terminalId: TERMINAL_01.id,
       token: null,
+      uuidLocal: expect.any(String),
+      reembolsoEsperado: 0,
     })
     expect(aoDevolver).toHaveBeenCalledWith({ devolucaoId: 'dev-1', valor: 43.65, abatido: 43.65, volta: 0 })
     expect(String(aoConcluir.mock.calls[0][0]).replace(/ /g, ' ')).toBe('Devolução registrada: R$ 43,65 · R$ 43,65 abatidos das parcelas')
@@ -260,6 +269,7 @@ describe('D19 · Devolução com reembolso', () => {
 
   it('CX-05 · dinheiro: o banco recebe forma dinheiro e o aviso diz quanto voltou', async () => {
     comoPix()
+    bancoGrava(gravada(7.6, 0, 7.6))
     const aoConcluir = vi.fn()
     await abrir({ vendaId: 'v-1470', aoConcluir })
     marcar('OCB King Size Slim Premium')
@@ -439,5 +449,275 @@ describe('D19 · ligação com o D16 (menu ⋯)', () => {
     fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Devolução' }))
     expect(await screen.findByRole('dialog', { name: 'Devolução' })).toBeInTheDocument()
     expect(m.lerItens).toHaveBeenCalledWith('v-1479')
+  })
+})
+
+describe('D19 · o banco é quem calcula: parcelas relidas, valores gravados e reembolso esperado', () => {
+  it('CX-05 · relê as parcelas antes de enviar: se mudaram (baixa em outro terminal), mostra a conta nova e não envia', async () => {
+    const mudadas = PARCELAS.map((p) => (p.parcela === 2 ? { ...p, principal_aberto: 20 } : p))
+    m.lerVenda
+      .mockResolvedValueOnce(vendaPrazo())
+      .mockResolvedValue(vendaPrazo({ titulos: mudadas.map((p, i) => ({ id: `t${i}`, vencimento: p.vencimento, parcela: p.parcela, total_parcelas: 2, valor: 162, principal_aberto: p.principal_aberto, situacao: p.situacao })) }))
+    await abrir()
+    marcar('Dichavador metal 4 partes 50 mm') // 43,65: era tudo abatimento; agora a parcela 2/2 só tem 20,00 e 1/2 recebe o resto
+    confirmar()
+    expect(await screen.findByText('As parcelas mudaram desde que a tela abriu. Confira o novo abatimento e confirme de novo')).toBeInTheDocument()
+    expect(m.devolver).not.toHaveBeenCalled()
+    const tabela = within(screen.getByRole('region', { name: 'Reembolso' })).getByRole('table', { name: 'Parcelas em aberto' })
+    expect(within(within(tabela).getAllByRole('row')[2]).getAllByRole('cell')[2]).toHaveTextContent('20,00')
+    // a conta nova já está na tela: confirmar de novo envia
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalled())
+    expect(m.devolver.mock.calls[0][0].reembolsoEsperado).toBe(0)
+  })
+
+  it('CX-05 · parcelas iguais às da tela: relê e envia sem aviso', async () => {
+    await abrir()
+    marcar('Dichavador metal 4 partes 50 mm')
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalled())
+    expect(m.lerVenda).toHaveBeenCalledTimes(2) // abrir + releitura das parcelas
+    expect(screen.queryByText(/As parcelas mudaram/)).not.toBeInTheDocument()
+  })
+
+  it('CX-05 · venda que não é a prazo não precisa reler as parcelas', async () => {
+    comoPix()
+    bancoGrava(gravada(7.6, 0, 7.6))
+    await abrir({ vendaId: 'v-1470' })
+    marcar('OCB King Size Slim Premium')
+    fireEvent.click(within(screen.getByRole('region', { name: 'Reembolso' })).getByRole('radio', { name: 'Dinheiro' }))
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalled())
+    expect(m.lerVenda).toHaveBeenCalledTimes(1)
+  })
+
+  it('CX-05 · o que o banco gravou é o que vale: abatido e reembolsado do banco no aviso e em aoDevolver', async () => {
+    comoPix()
+    bancoGrava(gravada(9.5, 0, 9.5))
+    const aoDevolver = vi.fn()
+    const aoConcluir = vi.fn()
+    await abrir({ vendaId: 'v-1470', aoDevolver, aoConcluir })
+    marcar('Seda Zomo King Size Rosa')
+    fireEvent.click(within(screen.getByRole('region', { name: 'Reembolso' })).getByRole('radio', { name: 'Pix' }))
+    confirmar()
+    await waitFor(() => expect(aoDevolver).toHaveBeenCalledWith({ devolucaoId: 'dev-1', valor: 9.5, abatido: 0, volta: 9.5 }))
+    expect(m.lerDevolucoesDaVenda).toHaveBeenCalledWith('v-1470')
+    expect(String(aoConcluir.mock.calls[0][0]).replace(/ /g, ' ')).toBe('Devolução registrada: R$ 9,50 · R$ 9,50 em Pix')
+  })
+
+  it('CX-05 · o banco gravou outro valor que o previsto: a janela fica aberta dizendo quanto devolver e só fecha em Concluir', async () => {
+    bancoGrava(gravada(43.65, 23.65, 20)) // previsto: 43,65 abatidos e 0 ao cliente
+    const aoFechar = vi.fn()
+    const aoDevolver = vi.fn()
+    await abrir({ aoFechar, aoDevolver })
+    marcar('Dichavador metal 4 partes 50 mm')
+    confirmar()
+    expect(await screen.findByText(/A devolução saiu diferente do previsto/)).toBeInTheDocument()
+    expect(screen.getByText(/abatido das parcelas R\$ 23,65 \(previsto R\$ 43,65\); devolver ao cliente R\$ 20,00 em Dinheiro \(previsto R\$ 0,00\)/)).toBeInTheDocument()
+    expect(aoDevolver).toHaveBeenCalledWith({ devolucaoId: 'dev-1', valor: 43.65, abatido: 23.65, volta: 20 })
+    expect(aoFechar).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Concluir' }))
+    expect(aoFechar).toHaveBeenCalled()
+  })
+
+  it('CX-05 · não deu para ler o que o banco gravou: avisa para conferir e não fecha sozinha', async () => {
+    m.lerDevolucoesDaVenda.mockReset().mockResolvedValueOnce([]).mockRejectedValue(new Error('Failed to fetch'))
+    const aoFechar = vi.fn()
+    await abrir({ aoFechar })
+    marcar('Dichavador metal 4 partes 50 mm')
+    confirmar()
+    expect(await screen.findByText(/Não deu para ler os valores gravados/)).toBeInTheDocument()
+    expect(aoFechar).not.toHaveBeenCalled()
+  })
+
+  it('CX-05 · reembolso diferente do esperado (recusa do banco): relê a venda e não grava', async () => {
+    m.devolver.mockRejectedValue(new ErroRpc('reembolso_diferente', 'O reembolso mudou: confira o abatimento das parcelas'))
+    await abrir()
+    marcar('Dichavador metal 4 partes 50 mm')
+    confirmar()
+    expect(await screen.findByText('O reembolso mudou: confira o abatimento das parcelas')).toBeInTheDocument()
+    expect(m.lerVenda.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(screen.getByRole('button', { name: /Confirmar devolução/ })).toBeEnabled()
+  })
+
+  it('CX-05 · os dois parâmetros novos do banco só vão com a flag ligada (hoje desligadas)', () => {
+    const pedido = { vendaId: 'v', itens: [{ itemId: 'i', quantidade: 1 }], forma: 'dinheiro' as const, uuidLocal: 'u-1', reembolsoEsperado: 12.5 }
+    expect(IDEMPOTENCIA_NO_BANCO).toBe(false)
+    expect(REEMBOLSO_ESPERADO_NO_BANCO).toBe(false)
+    const hoje = argsDaDevolucao(pedido)
+    expect(hoje).not.toHaveProperty('p_uuid_local')
+    expect(hoje).not.toHaveProperty('p_reembolso_esperado')
+    const depois = argsDaDevolucao(pedido, { uuid: true, esperado: true })
+    expect(depois).toMatchObject({ p_uuid_local: 'u-1', p_reembolso_esperado: 12.5 })
+    expect(argsDaDevolucao({ ...pedido, reembolsoEsperado: 0 }, { uuid: true, esperado: true })).toHaveProperty('p_reembolso_esperado', 0)
+  })
+
+  it('CX-05 · mesmoAbatimento compara parcela a parcela, o abatido e o que volta', () => {
+    const a = abatimentoDasParcelas(PARCELAS, 43.65)
+    expect(mesmoAbatimento(a, abatimentoDasParcelas(PARCELAS, 43.65))).toBe(true)
+    expect(mesmoAbatimento(a, abatimentoDasParcelas(PARCELAS, 40))).toBe(false)
+    expect(mesmoAbatimento(a, abatimentoDasParcelas(PARCELAS.map((p) => (p.parcela === 2 ? { ...p, principal_aberto: 20 } : p)), 43.65))).toBe(false)
+    expect(mesmoAbatimento(a, abatimentoDasParcelas([PARCELAS[0]], 43.65))).toBe(false)
+  })
+})
+
+describe('D19 · duplo envio e resposta perdida (risco de abater e reembolsar em dobro)', () => {
+  it('CX-05 · dois envios no mesmo instante mandam uma devolução só', async () => {
+    let liberar: (id: string) => void = () => {}
+    m.devolver.mockReturnValue(new Promise<string>((r) => (liberar = r)))
+    await abrir()
+    marcar('Dichavador metal 4 partes 50 mm')
+    const form = document.getElementById(screen.getByRole('button', { name: /Confirmar devolução/ }).getAttribute('form') as string) as HTMLFormElement
+    await act(async () => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(m.devolver).toHaveBeenCalledTimes(1))
+    await act(async () => liberar('dev-1'))
+    expect(m.devolver).toHaveBeenCalledTimes(1)
+  })
+
+  it('CX-05 · o mesmo uuid em todas as tentativas; outra lista de itens, outro uuid', async () => {
+    m.devolver.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor')).mockResolvedValue('dev-1')
+    m.lerDevolucoesDaVenda.mockReset().mockResolvedValue([])
+    await abrir()
+    marcar('Dichavador metal 4 partes 50 mm')
+    confirmar()
+    await screen.findByText('Sem resposta do servidor. A devolução não foi registrada: confirme de novo')
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalledTimes(2))
+    expect(m.devolver.mock.calls[0][0].uuidLocal).toBe(m.devolver.mock.calls[1][0].uuidLocal)
+  })
+
+  it('CX-05 · sem resposta, mas o banco gravou: relê as devoluções da venda e conclui sem devolver de novo', async () => {
+    m.lerDevolucoesDaVenda.mockReset().mockResolvedValueOnce([]).mockResolvedValue([gravada(43.65, 43.65, 0, 'dev-9')])
+    m.devolver.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    const aoDevolver = vi.fn()
+    await abrir({ aoDevolver })
+    marcar('Dichavador metal 4 partes 50 mm')
+    confirmar()
+    await waitFor(() => expect(aoDevolver).toHaveBeenCalledWith(expect.objectContaining({ devolucaoId: 'dev-9', abatido: 43.65, volta: 0 })))
+    expect(m.devolver).toHaveBeenCalledTimes(1)
+  })
+
+  it('CX-05 · sem resposta e nada gravado (só as de antes): libera o botão e a nova tentativa sai', async () => {
+    m.lerDevolucoesDaVenda.mockReset().mockResolvedValue([gravada(43.65, 43.65, 0, 'dev-antiga')])
+    m.devolver.mockRejectedValueOnce(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo')).mockResolvedValue('dev-1')
+    await abrir()
+    marcar('Dichavador metal 4 partes 50 mm')
+    confirmar()
+    expect(await screen.findByText('Sem resposta do servidor. A devolução não foi registrada: confirme de novo')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Confirmar devolução/ })).toBeEnabled()
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalledTimes(2))
+  })
+
+  it('CX-05 · sem resposta e a conferência também falha: botão travado até conferir', async () => {
+    m.lerDevolucoesDaVenda.mockReset().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue([gravada(43.65, 43.65, 0, 'dev-9')])
+    m.devolver.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    const aoDevolver = vi.fn()
+    await abrir({ aoDevolver })
+    marcar('Dichavador metal 4 partes 50 mm')
+    confirmar()
+    expect(await screen.findByText('Conferindo se a devolução foi registrada')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Confirmar devolução/ })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Conferir de novo' }))
+    await waitFor(() => expect(aoDevolver).toHaveBeenCalledWith(expect.objectContaining({ devolucaoId: 'dev-9' })))
+    expect(m.devolver).toHaveBeenCalledTimes(1)
+  })
+
+  it('CX-05 · recusa de regra (caixa fechado) não é resposta perdida: libera o botão sem reler', async () => {
+    m.devolver.mockRejectedValue(new ErroRpc('caixa_fechado', 'Caixa fechado'))
+    await abrir()
+    marcar('Dichavador metal 4 partes 50 mm')
+    confirmar()
+    expect(await screen.findByText('Caixa fechado')).toBeInTheDocument()
+    expect(m.lerDevolucoesDaVenda).toHaveBeenCalledTimes(1) // só o retrato de antes do envio
+    expect(screen.getByRole('button', { name: /Confirmar devolução/ })).toBeEnabled()
+  })
+
+  it('CX-05 · a devolução gravada é a nova do mesmo valor, nunca uma que já existia', () => {
+    const antes = [{ id: 'a', valorTotal: 43.65 }]
+    expect(devolucaoGravada(antes, [{ id: 'a', valorTotal: 43.65 }], 43.65)).toBeNull()
+    expect(devolucaoGravada(antes, [{ id: 'a', valorTotal: 43.65 }, { id: 'b', valorTotal: 10 }], 43.65)).toBeNull()
+    expect(devolucaoGravada(antes, [{ id: 'a', valorTotal: 43.65 }, { id: 'b', valorTotal: 43.65 }], 43.65)?.id).toBe('b')
+  })
+})
+
+describe('D19 · Configurações › Forma de reembolso e quem já tem a permissão', () => {
+  const pagamentos = [
+    { forma_id: 'f-din', forma: 'Dinheiro', tipo: 'dinheiro', ativo: true },
+    { forma_id: 'f-pix', forma: 'Pix', tipo: 'pix', ativo: true },
+    { forma_id: 'f-pz', forma: 'PRAZO', tipo: 'prazo', ativo: true },
+  ]
+
+  it('CX-05 · cada modo mostra só o que a configuração permite', () => {
+    expect(opcoesDeReembolso(pagamentos, 'escolher').map((o) => o.id)).toEqual(['dinheiro', 'forma:f-pix', 'credito_cliente'])
+    expect(opcoesDeReembolso(pagamentos, 'dinheiro').map((o) => o.id)).toEqual(['dinheiro'])
+    expect(opcoesDeReembolso(pagamentos, 'credito_cliente').map((o) => o.id)).toEqual(['credito_cliente'])
+    expect(opcoesDeReembolso(pagamentos, 'forma_original').map((o) => o.id)).toEqual(['dinheiro', 'forma:f-pix'])
+    expect(opcoesDeReembolso([pagamentos[1]], 'forma_original').map((o) => o.id)).toEqual(['forma:f-pix'])
+    expect(opcoesDeReembolso([pagamentos[2]], 'forma_original').map((o) => o.id)).toEqual(['dinheiro'])
+  })
+
+  it('CX-05 · modo "dinheiro": só Dinheiro, já valendo; a devolução sai em dinheiro sem escolher', async () => {
+    m.lerRegras.mockResolvedValue({ ...REGRAS, formaReembolso: 'dinheiro' })
+    comoPix()
+    bancoGrava(gravada(9.5, 0, 9.5))
+    await abrir({ vendaId: 'v-1470' })
+    marcar('Seda Zomo King Size Rosa')
+    const radios = within(screen.getByRole('region', { name: 'Reembolso' })).getAllByRole('radio')
+    expect(radios.map((r) => (r as HTMLInputElement).labels?.[0]?.textContent)).toEqual(['Dinheiro'])
+    expect(radios[0]).toBeChecked()
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalled())
+    expect(m.devolver.mock.calls[0][0]).toMatchObject({ forma: 'dinheiro' })
+  })
+
+  it('CX-05 · modo "forma original" numa venda paga no Pix: só Pix, volta pela forma do pagamento', async () => {
+    m.lerRegras.mockResolvedValue({ ...REGRAS, formaReembolso: 'forma_original' })
+    comoPix()
+    bancoGrava(gravada(7.6, 0, 7.6))
+    await abrir({ vendaId: 'v-1470' })
+    marcar('OCB King Size Slim Premium')
+    const radios = within(screen.getByRole('region', { name: 'Reembolso' })).getAllByRole('radio')
+    expect(radios).toHaveLength(1)
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalled())
+    expect(m.devolver.mock.calls[0][0]).toMatchObject({ forma: 'forma', formaId: 'f-pix' })
+  })
+
+  it('CX-05 · modo "crédito do cliente" numa venda sem cliente: pede o cliente do crédito', async () => {
+    m.lerRegras.mockResolvedValue({ ...REGRAS, formaReembolso: 'credito_cliente' })
+    comoPix()
+    await abrir({ vendaId: 'v-1470' })
+    marcar('OCB King Size Slim Premium')
+    expect(screen.getByText('Cliente para o crédito')).toBeInTheDocument()
+    confirmar()
+    expect(await screen.findByText('Informe um cliente cadastrado')).toBeInTheDocument()
+    expect(m.devolver).not.toHaveBeenCalled()
+  })
+
+  it('CX-05 · quem já tem a permissão da senha não vê o campo nem digita senha (senha ligada)', async () => {
+    definirSessaoTeste({ nome: 'Carla', perfil: 'supervisor_caixa', terminal: TERMINAL_01, permissoes: ['venda.devolucao', 'venda.devolucao_autorizar'] })
+    m.lerRegras.mockResolvedValue({ ...REGRAS, pedeSenha: true })
+    await abrir()
+    marcar('Dichavador metal 4 partes 50 mm')
+    expect(screen.queryByRole('group', { name: 'Senha do supervisor' })).not.toBeInTheDocument()
+    confirmar()
+    await waitFor(() => expect(m.devolver).toHaveBeenCalled())
+    expect(m.autorizadores).not.toHaveBeenCalled()
+    expect(m.autorizar).not.toHaveBeenCalled()
+    expect(m.devolver.mock.calls[0][0].token).toBeNull()
+  })
+
+  it('CX-05 · fora do prazo: quem tem venda.troca_fora_prazo também passa direto; quem não tem vê o campo', async () => {
+    definirSessaoTeste({ nome: 'Carla', perfil: 'supervisor_caixa', terminal: TERMINAL_01, permissoes: ['venda.devolucao', 'venda.troca_fora_prazo'] })
+    m.lerVenda.mockImplementation(async () => vendaPrazo({ data_limite_troca: '2026-11-20' }))
+    await abrir()
+    expect(await screen.findByText('Fora do prazo de devolução')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Senha do supervisor' })).not.toBeInTheDocument()
+    expect(m.autorizadores).not.toHaveBeenCalled()
   })
 })

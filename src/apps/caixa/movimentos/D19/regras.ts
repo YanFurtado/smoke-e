@@ -65,11 +65,20 @@ export interface OpcaoReembolso {
   formaId?: string
 }
 
-/**
- * Dinheiro, as formas em que a venda foi paga (Pix, Débito, Crédito: volta na mesma forma, sem repetir dinheiro) e
- * Crédito do cliente (pede cliente). PRAZO e Crédito do cliente da venda não entram como forma de volta.
- */
-export function opcoesDeReembolso(pagamentos: { forma_id: string; forma: string; tipo: string; ativo: boolean }[]): OpcaoReembolso[] {
+export type ModoReembolso = 'escolher' | 'dinheiro' | 'credito_cliente' | 'forma_original'
+
+interface PagamentoDaVenda {
+  forma_id: string
+  forma: string
+  tipo: string
+  ativo: boolean
+}
+
+const DINHEIRO: OpcaoReembolso = { id: 'dinheiro', rotulo: 'Dinheiro', forma: 'dinheiro' }
+const CREDITO: OpcaoReembolso = { id: 'credito_cliente', rotulo: 'Crédito do cliente', forma: 'credito_cliente' }
+
+/** As formas em que a venda foi paga (Pix, Débito, Crédito), cada uma uma vez; PRAZO e Crédito do cliente da venda não voltam por si. */
+function formasPagas(pagamentos: PagamentoDaVenda[]): OpcaoReembolso[] {
   const vistas = new Set<string>()
   const formas: OpcaoReembolso[] = []
   for (const p of pagamentos) {
@@ -77,10 +86,53 @@ export function opcoesDeReembolso(pagamentos: { forma_id: string; forma: string;
     vistas.add(p.forma_id)
     formas.push({ id: `forma:${p.forma_id}`, rotulo: p.forma, forma: 'forma', formaId: p.forma_id })
   }
-  return [{ id: 'dinheiro', rotulo: 'Dinheiro', forma: 'dinheiro' }, ...formas, { id: 'credito_cliente', rotulo: 'Crédito do cliente', forma: 'credito_cliente' }]
+  return formas
 }
+
+/**
+ * Configurações › Troca e devolução › Forma de reembolso decide o que a tela oferece:
+ * - escolher: Dinheiro, as formas em que a venda foi paga e Crédito do cliente;
+ * - dinheiro / credito_cliente: só essa;
+ * - forma_original: só as formas em que a venda foi paga (dinheiro conta como a forma de quem pagou em dinheiro); venda sem
+ *   forma de volta (toda a prazo ou em crédito) cai em Dinheiro, que é o que sobra para devolver.
+ */
+export function opcoesDeReembolso(pagamentos: PagamentoDaVenda[], modo: ModoReembolso = 'escolher'): OpcaoReembolso[] {
+  if (modo === 'dinheiro') return [DINHEIRO]
+  if (modo === 'credito_cliente') return [CREDITO]
+  const formas = formasPagas(pagamentos)
+  if (modo === 'forma_original') {
+    const pagouEmDinheiro = pagamentos.some((p) => p.ativo && p.tipo === 'dinheiro')
+    const originais = [...(pagouEmDinheiro ? [DINHEIRO] : []), ...formas]
+    return originais.length > 0 ? originais : [DINHEIRO]
+  }
+  return [DINHEIRO, ...formas, CREDITO]
+}
+
+export interface DevolucaoDaVenda {
+  id: string
+  valorTotal: number
+}
+
+/** A devolução que uma tentativa sem resposta pode ter gravado: uma nova, do mesmo valor, que não existia antes. */
+export function devolucaoGravada<T extends DevolucaoDaVenda>(antes: DevolucaoDaVenda[], depois: T[], valor: number): T | null {
+  const ids = new Set(antes.map((d) => d.id))
+  return depois.find((d) => !ids.has(d.id) && arredondar(d.valorTotal) === arredondar(valor)) ?? null
+}
+
+/** Erros em que não dá para saber se o banco gravou (sem resposta, erro do servidor depois de enviado). */
+export const CODIGOS_INCERTOS = ['sem_conexao', 'erro_servidor']
 
 export function motivoDaSenha(acao: string | undefined, numeroVenda: number): string {
   const dav = `DAV ${String(numeroVenda).padStart(6, '0')}`
   return acao === 'venda.troca_fora_prazo' ? `Devolução fora do prazo (${dav})` : `Devolução do ${dav}`
+}
+
+/** As duas contas (a da tela e a de parcelas relidas) abatem o mesmo em cada parcela e devolvem o mesmo ao cliente. */
+export function mesmoAbatimento(a: { linhas: LinhaParcela[]; abatido: number; volta: number }, b: { linhas: LinhaParcela[]; abatido: number; volta: number }): boolean {
+  return (
+    a.abatido === b.abatido &&
+    a.volta === b.volta &&
+    a.linhas.length === b.linhas.length &&
+    a.linhas.every((l, i) => l.parcela === b.linhas[i].parcela && l.emAberto === b.linhas[i].emAberto && l.depois === b.linhas[i].depois)
+  )
 }

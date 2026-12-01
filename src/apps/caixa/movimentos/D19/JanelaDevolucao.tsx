@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Aviso, Botao, Campo, cx, Icone, Janela, Opcao, reais } from '@/ui'
 import { ErroRpc } from '@/lib/rpc'
+import { useSessao } from '@/lib/sessao'
 import { FUSO_DA_LOJA, useHoraServidor, useSessaoCaixa } from '@/apps/caixa/_moldura'
 import { IdentificarCliente } from '@/apps/caixa/clientes/D13'
 import { CadastroRapido } from '@/apps/caixa/clientes/D14'
@@ -12,8 +13,8 @@ import { ItensDevolvidos } from '../D18/ItensDevolvidos'
 import { numeroDoTicket } from '../D18/regras'
 import { CamposSupervisor, useSupervisor } from '../D16/supervisor'
 import type { PropsJanelaVenda } from '../D16/tipos'
-import { acharDavPorNumero, devolver, lerItens, lerRegras, lerVenda, type ItemTrocavel, type RegrasDevolucao, type VendaDetalhe } from './banco'
-import { abatimentoDasParcelas, acaoDaSenha, dataDoServidor, foraDoPrazo, motivoDaSenha, opcoesDeReembolso, valorDosItens } from './regras'
+import { acharDavPorNumero, devolver, lerDevolucoesDaVenda, lerItens, lerRegras, lerVenda, type DevolucaoGravada, type ItemTrocavel, type RegrasDevolucao, type VendaDetalhe } from './banco'
+import { abatimentoDasParcelas, acaoDaSenha, CODIGOS_INCERTOS, dataDoServidor, devolucaoGravada, foraDoPrazo, mesmoAbatimento, motivoDaSenha, opcoesDeReembolso, valorDosItens } from './regras'
 
 const CODIGOS_SENHA = ['senha_supervisor', 'senha_administrador']
 const numero6 = (n: number) => String(n).padStart(6, '0')
@@ -49,9 +50,15 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
   const sessao = useSessaoCaixa()
   const hora = useHoraServidor()
   const sup = useSupervisor()
+  const { temPermissao } = useSessao()
   const campoOrigem = useRef<HTMLInputElement>(null)
   const campoSenha = useRef<HTMLInputElement>(null)
   const botaoCliente = useRef<HTMLButtonElement>(null)
+  // Trava síncrona contra duplo envio (o estado `enviando` só vale no próximo render).
+  const emVoo = useRef(false)
+  // A mesma devolução em todas as tentativas: mesmo uuid (idempotência no banco) e as devoluções de antes do primeiro envio.
+  const uuidLocal = useRef<string | null>(null)
+  const devolucoesDeAntes = useRef<DevolucaoGravada[] | null>(null)
   const lojaId = sessao.loja?.id ?? null
   const hoje = hora != null ? dataIso.format(new Date(hora)) : null
 
@@ -69,6 +76,10 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
   const [erroCliente, setErroCliente] = useState<string | undefined>()
   const [erro, setErro] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
+  // Sem resposta do servidor: a devolução pode ter sido gravada. O botão só volta depois de conferir.
+  const [incerto, setIncerto] = useState<{ valor: number } | null>(null)
+  // O que o banco gravou, mostrado quando difere do previsto (ou não deu para ler): quem devolve o dinheiro precisa saber o certo.
+  const [registrada, setRegistrada] = useState<{ aviso: string; diferente: string | null } | null>(null)
   const [f1, setF1] = useState(false)
   const [f2, setF2] = useState<string | null>(null)
 
@@ -86,6 +97,8 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
       setItens(i)
       setQtds({})
       setForma('')
+      uuidLocal.current = null
+      devolucoesDeAntes.current = null
       setNumeroDigitado(numero6(v.numero as number))
       setErro(null)
     } catch (e) {
@@ -105,8 +118,9 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
   useEffect(() => {
     if (!venda || !regras || hoje == null || previstoPara.current === venda.id) return
     previstoPara.current = venda.id
-    if (acaoPrevista) exigir(acaoPrevista)
-  }, [venda, regras, hoje, acaoPrevista, exigir])
+    // Quem já tem a permissão da ação não digita senha (o banco confere); a chave do banco, se vier, vale de qualquer jeito.
+    if (acaoPrevista && !temPermissao(acaoPrevista)) exigir(acaoPrevista)
+  }, [venda, regras, hoje, acaoPrevista, exigir, temPermissao])
 
   async function procurar() {
     const n = numeroDoTicket(numeroDigitado)
@@ -138,13 +152,51 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
   const valor = valorDosItens(escolhidos.map((i) => ({ valorUnitario: i.valorUnitario, quantidade: qtds[i.itemId] })))
   const aPrazo = !!venda && venda.titulos.some((t) => t.situacao === 'aberto')
   const conta = useMemo(() => (venda ? abatimentoDasParcelas(venda.titulos, valor) : { linhas: [], abatido: 0, volta: valor }), [venda, valor])
-  const opcoes = useMemo(() => opcoesDeReembolso(venda?.pagamentos ?? []), [venda])
-  const escolhida = opcoes.find((o) => o.id === forma)
+  const opcoes = useMemo(() => opcoesDeReembolso(venda?.pagamentos ?? [], regras?.formaReembolso ?? 'escolher'), [venda, regras])
+  // Configurações pode fixar a forma: com uma só opção, ela já vale.
+  const escolhida = opcoes.find((o) => o.id === forma) ?? (opcoes.length === 1 ? opcoes[0] : undefined)
   const pedeCliente = escolhida?.forma === 'credito_cliente' && conta.volta > 0 && !venda?.cliente
-  const pronto = !!venda && !!regras && escolhidos.length > 0 && !enviando
+  const pronto = !!venda && !!regras && escolhidos.length > 0 && !enviando && !incerto
+
+  const trocoDe = (n: number) => reais(n).replace(/\u00a0/g, ' ')
+
+  /** Fecha o fluxo com o que o banco gravou. Se difere do previsto, a janela fica com o aviso até o operador dar Concluir. */
+  function finalizar(id: string, real: DevolucaoGravada | null) {
+    const abatido = real?.abatido ?? conta.abatido
+    const reembolsado = real?.reembolsado ?? conta.volta
+    const total = real?.valorTotal ?? valor
+    const forma = escolhida?.rotulo ?? 'Dinheiro'
+    aoDevolver?.({ devolucaoId: id, valor: total, abatido, volta: reembolsado })
+    const partes = [`Devolução registrada: ${reais(total)}`]
+    if (abatido > 0) partes.push(`${reais(abatido)} abatidos das parcelas`)
+    if (reembolsado > 0) partes.push(`${reais(reembolsado)} em ${forma}`)
+    const aviso = partes.join(' · ')
+    aoConcluir?.(aviso)
+    const diferente = !real
+      ? 'Não deu para ler os valores gravados. Confira o abatimento e o reembolso no DAV antes de devolver qualquer valor.'
+      : real.abatido !== conta.abatido || real.reembolsado !== conta.volta
+        ? `A devolução saiu diferente do previsto: abatido das parcelas ${trocoDe(real.abatido)} (previsto ${trocoDe(conta.abatido)}); devolver ao cliente ${trocoDe(real.reembolsado)} em ${forma} (previsto ${trocoDe(conta.volta)}).`
+        : null
+    if (diferente) setRegistrada({ aviso, diferente })
+    else aoFechar()
+  }
+
+  /** Depois de um erro sem resposta: a devolução saiu? Compara as devoluções da venda com as de antes do envio. */
+  async function conferirGravacao(vendaId: string, valorDevolvido: number) {
+    try {
+      const depois = await lerDevolucoesDaVenda(vendaId)
+      const achada = devolucaoGravada(devolucoesDeAntes.current ?? [], depois, valorDevolvido)
+      setIncerto(null)
+      if (achada) finalizar(achada.id, achada)
+      else setErro('Sem resposta do servidor. A devolução não foi registrada: confirme de novo')
+    } catch {
+      setIncerto({ valor: valorDevolvido })
+      setErro('Sem conexão. Ainda não dá para saber se a devolução foi registrada')
+    }
+  }
 
   async function executar() {
-    if (!pronto || !venda) return
+    if (emVoo.current || !pronto || !venda) return
     setErro(null)
     if (conta.volta > 0 && !escolhida) {
       setErroForma('Escolha a forma de reembolso')
@@ -156,14 +208,28 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
       botaoCliente.current?.scrollIntoView?.({ block: 'center' })
       return
     }
+    emVoo.current = true
     setEnviando(true)
+    let enviada = false
     try {
+      // As parcelas podem ter mudado (baixa em outro terminal) depois que a janela abriu: a conta mostrada precisa ser a de agora.
+      if (venda.titulos.length > 0) {
+        const fresca = await lerVenda(venda.id)
+        if (!mesmoAbatimento(abatimentoDasParcelas(fresca.titulos, valor), conta)) {
+          setVenda(fresca)
+          setErro('As parcelas mudaram desde que a tela abriu. Confira o novo abatimento e confirme de novo')
+          return
+        }
+      }
       const r = await sup.conferir(motivoDaSenha(sup.acao, venda.numero as number))
       if (!r.ok) {
         campoSenha.current?.focus()
         return
       }
-      const devolucaoId = await devolver({
+      if (devolucoesDeAntes.current == null) devolucoesDeAntes.current = await lerDevolucoesDaVenda(venda.id)
+      uuidLocal.current ??= crypto.randomUUID()
+      enviada = true
+      const id = await devolver({
         vendaId: venda.id,
         itens: escolhidos.map((i) => ({ itemId: i.itemId, quantidade: qtds[i.itemId] })),
         forma: conta.volta > 0 && escolhida ? escolhida.forma : 'dinheiro',
@@ -171,13 +237,16 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
         clienteId: pedeCliente ? clienteCredito?.id : undefined,
         terminalId: sessao.terminal?.id,
         token: r.token,
+        uuidLocal: uuidLocal.current,
+        reembolsoEsperado: conta.volta,
       })
-      aoDevolver?.({ devolucaoId, valor, abatido: conta.abatido, volta: conta.volta })
-      const partes = [`Devolução registrada: ${reais(valor)}`]
-      if (conta.abatido > 0) partes.push(`${reais(conta.abatido)} abatidos das parcelas`)
-      if (conta.volta > 0 && escolhida) partes.push(`${reais(conta.volta)} em ${escolhida.rotulo}`)
-      aoConcluir?.(partes.join(' · '))
-      aoFechar()
+      let real: DevolucaoGravada | null = null
+      try {
+        real = (await lerDevolucoesDaVenda(venda.id)).find((d) => d.id === id) ?? null
+      } catch {
+        /* sem conexão agora: finalizar avisa que os valores gravados não foram lidos */
+      }
+      finalizar(id, real)
     } catch (e) {
       const codigo = e instanceof ErroRpc ? e.codigo : ''
       if (CODIGOS_SENHA.includes(codigo)) {
@@ -191,10 +260,19 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
       } else if (codigo === 'quantidade_invalida' || codigo === 'lista_vazia') {
         setErro(mensagem(e))
         void carregar(venda.id)
+      } else if (codigo === 'reembolso_diferente') {
+        // O banco calculou outro reembolso (parcela baixada no meio): relê e mostra a conta nova antes de qualquer envio.
+        setErro(mensagem(e))
+        void lerVenda(venda.id).then(setVenda)
+      } else if (enviada && (!(e instanceof ErroRpc) || CODIGOS_INCERTOS.includes(codigo))) {
+        // Pode ter gravado: o botão fica travado até conferir (a devolução duplicada abateria e reembolsaria duas vezes).
+        setIncerto({ valor })
+        await conferirGravacao(venda.id, valor)
       } else {
         setErro(mensagem(e))
       }
     } finally {
+      emVoo.current = false
       setEnviando(false)
     }
   }
@@ -206,6 +284,9 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
   }
 
   function mudarQtd(item: ItemTrocavel, nova: number) {
+    // Outra lista de itens é outra devolução: novo uuid e novo retrato das devoluções.
+    uuidLocal.current = null
+    devolucoesDeAntes.current = null
     setQtds((q) => ({ ...q, [item.itemId]: Math.max(0, Math.min(item.disponivel, nova)) }))
     setErro(null)
   }
@@ -225,13 +306,37 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
         largura={1040}
         focoInicial={venda ? undefined : campoOrigem}
         rodape={
-          <Botao type="submit" form={idForm} variante="principal" tecla="Enter" disabled={venda ? !pronto : buscando || !numeroDigitado.trim()}>
-            {!venda ? (buscando ? 'Procurando' : 'Procurar venda') : enviando ? 'Devolvendo' : 'Confirmar devolução'}
-          </Botao>
+          registrada ? (
+            <Botao variante="principal" tecla="Enter" onClick={aoFechar}>
+              Concluir
+            </Botao>
+          ) : (
+            <Botao type="submit" form={idForm} variante="principal" tecla="Enter" disabled={venda ? !pronto : buscando || !numeroDigitado.trim()}>
+              {!venda ? (buscando ? 'Procurando' : 'Procurar venda') : enviando ? 'Devolvendo' : 'Confirmar devolução'}
+            </Botao>
+          )
         }
       >
         <form id={idForm} onSubmit={enviar} noValidate className="flex flex-col gap-5">
           {erro && <Aviso tom="erro" titulo={erro} />}
+          {incerto && (
+            <Aviso
+              tom="aviso"
+              titulo="Conferindo se a devolução foi registrada"
+              acao={
+                <Botao tamanho="compacto" onClick={() => venda && void conferirGravacao(venda.id, incerto.valor)}>
+                  Conferir de novo
+                </Botao>
+              }
+            >
+              O servidor não respondeu. O botão volta quando as devoluções da venda forem conferidas: não devolva de novo antes disso.
+            </Aviso>
+          )}
+          {registrada && (
+            <Aviso tom={registrada.diferente ? 'aviso' : 'positivo'} titulo={registrada.aviso}>
+              {registrada.diferente}
+            </Aviso>
+          )}
           <div className="grid items-start gap-4 tablet:grid-cols-[200px_minmax(0,1fr)]">
             <Campo
               ref={campoOrigem}
@@ -269,7 +374,7 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
             </Aviso>
           )}
 
-          {venda && (
+          {venda && !registrada && (
             <div className="grid gap-6 tablet:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] tablet:gap-8">
               <div className="flex min-w-0 flex-col gap-4">
                 <ItensDevolvidos titulo="Itens a devolver" itens={itens} qtds={qtds} aoMudar={mudarQtd} preco={precoDe} ordem={ordem} />
@@ -292,6 +397,7 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
 
               <section aria-label="Reembolso" className="flex min-w-0 flex-col gap-3 tablet:border-l tablet:border-linha tablet:pl-8">
                 <h3 className="text-destaque font-medium">Reembolso</h3>
+                <p className="-mt-2 text-meta text-apagado">Valores previstos: o banco confirma ao gravar.</p>
                 {aPrazo && (
                   <div className="flex items-center gap-3 rounded-controle bg-campo px-4 py-3 text-corpo">
                     <Icone nome="calendario" className="shrink-0 text-secundario" />
@@ -335,10 +441,12 @@ function Aberta({ vendaId, aoFechar, aoConcluir, aoDevolver }: Omit<PropsJanelaD
                         key={o.id}
                         name={`forma-${idForma}`}
                         rotulo={o.rotulo}
-                        checked={forma === o.id}
+                        checked={escolhida?.id === o.id}
                         disabled={conta.volta <= 0}
                         onChange={() => {
                           setForma(o.id)
+                          uuidLocal.current = null
+                          devolucoesDeAntes.current = null
                           setErroForma(undefined)
                           setErroCliente(undefined)
                         }}
