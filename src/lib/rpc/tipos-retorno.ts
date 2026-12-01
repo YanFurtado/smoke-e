@@ -218,6 +218,15 @@ export interface ResumoCaixa {
   movimentos: { id: Uuid; tipo: 'sangria' | 'suprimento' | 'credito_cliente'; valor: number; justificativa: string | null; destino: string | null; usuario: string; criado_em: DataHoraISO }[]
   vendas_abertas: number
   davs_sem_nota: number
+  /** NFC-e do caixa aguardando autorização da SEFAZ (P15); com alguma, o caixa não fecha */
+  nfce_aguardando?: number
+  /** DAVs finalizados e depois cancelados neste caixa (quantidade e valor) */
+  davs_cancelados?: number
+  davs_cancelados_valor?: number
+  nfce_canceladas?: number
+  /** PRAZO vendido no caixa, o abatido por devolução/troca e o líquido (prazo_liquido = bruto − abatido) */
+  prazo_bruto?: number
+  prazo_abatido?: number
   agora: DataHoraISO
 }
 

@@ -18,10 +18,16 @@ export async function cancelarNfce(args: Args<'cancelar_nfce'>): Promise<Retorno
   return await chamar('cancelar_nfce', args)
 }
 
-/** Ambiente, CSC (só se existe), certificado (validade), séries por terminal, opção IBS/CBS, versão RTC e contingências pendentes.
+/** Configuração fiscal da loja: ambiente, produção liberada (quando e por quem), CSC e certificado (só se existem; nunca o valor), séries por terminal, IBS/CBS, contingências e NFC-e aguardando autorização.
  * Telas: H25 · situação: pronta */
 export async function configFiscal(args: Args<'config_fiscal'>): Promise<Retorno<'config_fiscal'>> {
   return await chamar('config_fiscal', args)
+}
+
+/** Chamada pela função fiscal-segredos com o JWT de quem está logado antes de gravar CSC ou certificado: confere fiscal.configurar (ou token) e grava em autorizacoes quem trocou.
+ * Telas: H25,fiscal-segredos · situação: pronta */
+export async function fiscalAutorizarSegredos(args: Args<'fiscal_autorizar_segredos'>): Promise<Retorno<'fiscal_autorizar_segredos'>> {
+  return await chamar('fiscal_autorizar_segredos', args)
 }
 
 /** Só service_role: grava certificado e CSC já cifrados (v1:); validade e titular do certificado vão para fiscal_config.
