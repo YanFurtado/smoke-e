@@ -50,7 +50,7 @@ export interface Resumo {
   aPagar: number
   /** Crédito de troca (P11) aplicado: o banco abate primeiro, até o total. */
   troca: number
-  /** Quanto o crédito de troca passa do total (vira crédito do cliente ao finalizar). */
+  /** Quanto o crédito de troca passa do total e vira crédito do cliente ao finalizar (0 quando a configuração soma ao troco). */
   sobra: number
   /** Crédito de troca aplicado mais os pagamentos lançados. */
   pago: number
@@ -58,19 +58,32 @@ export interface Resumo {
   troco: number
 }
 
-export function resumir(v: { total: number; creditoTroca: number; desconto: number; acrescimo: number; pagamentos: PagamentoLancado[] }): Resumo {
+/**
+ * `sobraViraCredito` = Configurações › "sobra da troca vira crédito" (padrão ligado). Desligada, o banco soma a sobra
+ * ao troco (finalizar_venda): a tela mostra como troco e não pede o cliente.
+ */
+export function resumir(v: {
+  total: number
+  creditoTroca: number
+  desconto: number
+  acrescimo: number
+  pagamentos: PagamentoLancado[]
+  sobraViraCredito?: boolean
+}): Resumo {
   const aPagar = Math.max(centavos(v.total) - centavos(v.desconto) + centavos(v.acrescimo), 0)
   const trocaTotal = Math.max(centavos(v.creditoTroca), 0)
   const troca = Math.min(trocaTotal, aPagar)
   const devido = aPagar - troca
+  const sobra = trocaTotal - troca
+  const sobraEmTroco = v.sobraViraCredito === false
   const lancado = v.pagamentos.reduce((s, p) => s + centavos(p.valor), 0)
   return {
     aPagar: reaisDe(aPagar),
     troca: reaisDe(troca),
-    sobra: reaisDe(trocaTotal - troca),
+    sobra: reaisDe(sobraEmTroco ? 0 : sobra),
     pago: reaisDe(troca + lancado),
     restante: reaisDe(Math.max(devido - lancado, 0)),
-    troco: reaisDe(Math.max(lancado - devido, 0)),
+    troco: reaisDe(Math.max(lancado - devido, 0) + (sobraEmTroco ? sobra : 0)),
   }
 }
 

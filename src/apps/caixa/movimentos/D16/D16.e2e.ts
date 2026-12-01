@@ -82,9 +82,10 @@ test.describe('D16 · DAVs emitidos', () => {
     await page.keyboard.press('Shift+F10')
     const menu = page.getByRole('menu', { name: 'Ações do DAV 001485' })
     await expect(menu.getByRole('menuitem', { name: 'Reimpressão do cupom' })).toBeFocused()
-    await page.keyboard.press('ArrowDown') // os outros ainda estão apagados: fica na reimpressão
+    await page.keyboard.press('ArrowDown') // WhatsApp, ticket, importar e alterar pagamento estão ligados
+    await expect(menu.getByRole('menuitem', { name: 'Enviar por WhatsApp' })).toBeFocused()
+    await page.keyboard.press('ArrowUp')
     await expect(menu.getByRole('menuitem', { name: 'Reimpressão do cupom' })).toBeFocused()
-    await expect(menu.getByRole('menuitem', { name: 'Cancelar cupom' })).toHaveAttribute('aria-disabled', 'true')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu')).toHaveCount(0)
     await page.keyboard.press('Escape')
@@ -96,5 +97,109 @@ test.describe('D16 · DAVs emitidos', () => {
     await abrir(page)
     await page.getByText('Pedro Brandão').click({ button: 'right' })
     await expect(page.getByRole('menu', { name: 'Ações do DAV 001485' })).toBeVisible()
+  })
+
+  async function abrirMenuDe(page: Page, numero: string) {
+    await page.getByRole('button', { name: `Ações do DAV ${numero}` }).filter({ visible: true }).first().click()
+    await expect(page.getByRole('menu', { name: `Ações do DAV ${numero}` })).toBeVisible()
+  }
+
+  test('CX-04 · DAV cancelado: reimpressão, WhatsApp e ticket apagados no menu', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'computador', 'mouse')
+    await abrir(page)
+    await page.getByRole('radio', { name: /Cancelados/ }).click()
+    await abrirMenuDe(page, '001484')
+    const menu = page.getByRole('menu')
+    for (const item of ['Reimpressão do cupom', 'Enviar por WhatsApp', 'Imprimir ticket para troca']) {
+      await expect(menu.getByRole('menuitem', { name: item })).toHaveAttribute('aria-disabled', 'true')
+    }
+  })
+
+  test('CX-04 · busca "001479" vai ao banco como 1479', async ({ page }) => {
+    const { lista } = await abrir(page)
+    await page.getByRole('searchbox', { name: 'Buscar DAV' }).fill('001479')
+    await expect.poll(() => lista.some((c) => (c as { p_busca?: string }).p_busca === '1479')).toBe(true)
+  })
+
+  test('CX-04 · WhatsApp: valida DDD + número e abre a conversa com o resumo', { tag: '@captura' }, async ({ page }, testInfo) => {
+    await page.addInitScript(() => {
+      ;(window as unknown as { __abertas: string[] }).__abertas = []
+      window.open = ((url: string) => {
+        ;(window as unknown as { __abertas: string[] }).__abertas.push(String(url))
+        return null
+      }) as typeof window.open
+    })
+    await abrir(page)
+    await escolher1479(page, !!testInfo.project.use.hasTouch)
+    const celular = testInfo.project.name === 'celular'
+    if (celular) await detalhe(page).getByRole('button', { name: 'Ações do DAV' }).tap()
+    else await page.getByRole('button', { name: 'Ações do DAV 001479' }).click()
+    await page.getByRole('menuitem', { name: 'Enviar por WhatsApp' }).click()
+    const j = page.getByRole('dialog', { name: /WhatsApp · DAV 001479/ })
+    await expect(j.getByLabel('Telefone com DDD')).toHaveValue('(87) 99643-1180')
+    await capturarTela(page, 'D16-whatsapp', testInfo, { paginaInteira: false })
+    await j.getByLabel('Telefone com DDD').fill('996431180')
+    await j.getByRole('button', { name: /Abrir WhatsApp/ }).click()
+    await expect(j.getByText('Informe o DDD e o número')).toBeVisible()
+    await j.getByLabel('Telefone com DDD').fill('87996431180')
+    await j.getByRole('button', { name: /Abrir WhatsApp/ }).click()
+    await expect(page.getByText('Conversa aberta no WhatsApp com o resumo do DAV 001479')).toBeVisible()
+    const abertas = await page.evaluate(() => (window as unknown as { __abertas: string[] }).__abertas)
+    expect(abertas).toHaveLength(1)
+    expect(abertas[0]).toContain('https://wa.me/5587996431180?text=')
+  })
+
+  test('CX-04 · Importar no NFC-e: confirma e chama o banco com o terminal do aparelho', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
+    await abrir(page)
+    const chamadas = await simularRpc(page, 'importar_dav_nfce', 'nfce-1')
+    await page.getByText('Pedro Brandão').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Importar no NFC-e' }).click()
+    const sn = page.getByRole('dialog')
+    await expect(sn.getByText('Importar o DAV 001485 no NFC-e?')).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('DAV 001485 importado no NFC-e')).toBeVisible()
+    expect(chamadas).toEqual([{ p_venda_id: 'v-1485', p_terminal_id: 'term-pnz-01' }])
+  })
+
+  test('CX-04 · Alterar forma de pagamento: soma igual ao total, senha do supervisor e token na RPC', { tag: '@captura' }, async ({ page }, testInfo) => {
+    await simularRpc(page, 'formas_pagamento_caixa', [
+      { id: 'f-dinheiro', nome: 'Dinheiro', tipo: 'dinheiro', ordem: 1, aceita_troco: true, max_parcelas: 1, permite_parcelar: false, saldo_cliente: 0 },
+      { id: 'f-pix', nome: 'Pix', tipo: 'pix', ordem: 2, aceita_troco: false, max_parcelas: 1, permite_parcelar: false, saldo_cliente: 0 },
+      { id: 'f-debito', nome: 'Débito', tipo: 'debito', ordem: 3, aceita_troco: false, max_parcelas: 1, permite_parcelar: false, saldo_cliente: 0 },
+    ])
+    await simularRpc(page, 'autorizadores', [{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }])
+    const autorizar = await simularRpc(page, 'autorizar', 'token-1')
+    const alterar = await simularRpc(page, 'alterar_forma_pagamento', null)
+    await abrir(page)
+    await escolher1479(page, !!testInfo.project.use.hasTouch)
+    const celular = testInfo.project.name === 'celular'
+    if (celular) await detalhe(page).getByRole('button', { name: 'Ações do DAV' }).tap()
+    else await page.getByRole('button', { name: 'Ações do DAV 001479' }).click()
+    await page.getByRole('menuitem', { name: 'Alterar forma de pagamento' }).click()
+    const j = page.getByRole('dialog', { name: 'Alterar forma de pagamento' })
+    await expect(j.getByLabel('Pix')).toHaveValue('66,00')
+    await j.getByLabel('Pix').fill('40')
+    await j.getByLabel('Débito').fill('26')
+    await expect(j.getByText('Confere com o total')).toBeVisible()
+    await capturarTela(page, 'D16-alterar-pagamento', testInfo, { paginaInteira: false })
+    await j.getByRole('button', { name: /Continuar/ }).click()
+    const s = page.getByRole('dialog', { name: 'Senha do supervisor' })
+    await expect(s.getByLabel('Quem autoriza')).toHaveValue('u-carla')
+    await s.getByLabel('Senha').fill('abc123')
+    await s.getByRole('button', { name: /Autorizar/ }).click()
+    await expect(page.getByText('Forma de pagamento do DAV 001479 alterada')).toBeVisible()
+    expect(autorizar).toEqual([{ p_acao: 'venda.alterar_pagamento', p_autorizador_id: 'u-carla', p_senha: 'abc123', p_motivo: 'Alterar forma de pagamento do DAV 001479' }])
+    expect(alterar).toEqual([
+      {
+        p_venda_id: 'v-1479',
+        p_pagamentos: [
+          { forma_id: 'f-pix', valor: 40, parcelas: 1 },
+          { forma_id: 'f-debito', valor: 26, parcelas: 1 },
+        ],
+        p_token: 'token-1',
+      },
+    ])
+    if (celular) expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 })

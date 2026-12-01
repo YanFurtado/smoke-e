@@ -2,6 +2,8 @@
 // novo, desconto por unidade e no item, total da venda antes → depois) e avisa quando o desconto passa do máximo
 // sem senha. Confirmar chama alterar_preco_item; se o banco pedir a senha do supervisor, abre a D09 na hora
 // (useAutorizacao) e repete com o token. Enter no número vai para o preço, Enter no preço confirma, Esc volta.
+// O item escolhido é guardado pelo id: se o cupom mudar por baixo (item cancelado, renumerado), a troca vale para o
+// MESMO item que o operador viu, ou não vale (item que saiu do cupom).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSessaoCaixa } from '@/apps/caixa/_moldura'
 import { FotoProduto } from '@/apps/caixa/venda/D03'
@@ -37,6 +39,7 @@ export interface AlterarValorProps {
 }
 
 const dinheiro = (n: number) => reais(n, { simbolo: false })
+const MSG_ITEM_SAIU = 'O item saiu do cupom. Escolha o item de novo'
 
 export function AlterarValor({ itens, totalVenda, itemInicial, aoConcluir }: AlterarValorProps) {
   const { loja } = useSessaoCaixa()
@@ -45,11 +48,22 @@ export function AlterarValor({ itens, totalVenda, itemInicial, aoConcluir }: Alt
   const [erro, setErro] = useState<string | null>(null)
   const [trabalhando, setTrabalhando] = useState(false)
   const [limites, setLimites] = useState<Record<string, number>>({})
+  // id do item que o operador escolheu (ao passar para o preço); enquanto ele só digita o número, vale o número
+  const [idEscolhido, setIdEscolhido] = useState<string | null>(null)
   const campoNumero = useRef<HTMLInputElement>(null)
   const campoPreco = useRef<HTMLInputElement>(null)
 
-  const n = lerNumeroDoItem(numeroTexto)
-  const item = n != null ? (itens[n - 1] ?? null) : null
+  const nDigitado = lerNumeroDoItem(numeroTexto)
+  const item = idEscolhido ? (itens.find((i) => i.id === idEscolhido) ?? null) : nDigitado != null ? (itens[nDigitado - 1] ?? null) : null
+  const itemSaiu = idEscolhido != null && item == null
+  // o número que vale agora (o cupom pode ter sido renumerado)
+  const n = item ? itens.indexOf(item) + 1 : nDigitado
+  const fixarItem = () => setIdEscolhido((id) => id ?? item?.id ?? null)
+
+  // cupom renumerado por baixo: o campo acompanha o número do item escolhido
+  useEffect(() => {
+    if (idEscolhido && item) setNumeroTexto((t) => (lerNumeroDoItem(t) === n ? t : String(n)))
+  }, [idEscolhido, item, n])
   const novo = lerDinheiro(precoTexto)
   const limite = item ? (limites[item.produtoId] ?? LIMITE_PADRAO) : LIMITE_PADRAO
 
@@ -76,16 +90,22 @@ export function AlterarValor({ itens, totalVenda, itemInicial, aoConcluir }: Alt
 
   const irParaPreco = () => {
     if (n == null || !item) {
-      setErro(n == null ? 'Informe o número do item' : `Não há item ${numeroItem(n)} no cupom`)
+      setErro(itemSaiu ? MSG_ITEM_SAIU : n == null ? 'Informe o número do item' : `Não há item ${numeroItem(n)} no cupom`)
       return
     }
     setErro(null)
+    fixarItem()
     campoPreco.current?.focus()
     campoPreco.current?.select()
   }
 
   const confirmar = async () => {
     if (trabalhando) return
+    if (itemSaiu) {
+      setErro(MSG_ITEM_SAIU)
+      campoNumero.current?.focus()
+      return
+    }
     if (!item || n == null) return irParaPreco()
     if (novo == null || novo <= 0) {
       setErro('Informe o novo preço unitário, maior que zero (ex.: 16,50)')
@@ -134,6 +154,7 @@ export function AlterarValor({ itens, totalVenda, itemInicial, aoConcluir }: Alt
               value={numeroTexto}
               onChange={(e) => {
                 setNumeroTexto(e.target.value)
+                setIdEscolhido(null) // mudou o número: escolhe de novo
                 setErro(null)
               }}
               onFocus={(e) => e.target.select()}
@@ -161,7 +182,9 @@ export function AlterarValor({ itens, totalVenda, itemInicial, aoConcluir }: Alt
                   </div>
                 </>
               ) : (
-                <span className="text-celula text-apagado">{n != null ? `Não há item ${numeroItem(n)} no cupom` : 'Digite o número do item no cupom'}</span>
+                <span className="text-celula text-apagado">
+                  {itemSaiu ? MSG_ITEM_SAIU : n != null ? `Não há item ${numeroItem(n)} no cupom` : 'Digite o número do item no cupom'}
+                </span>
               )}
             </div>
           </div>
@@ -175,10 +198,14 @@ export function AlterarValor({ itens, totalVenda, itemInicial, aoConcluir }: Alt
             value={precoTexto}
             disabled={!item}
             onChange={(e) => {
+              fixarItem()
               setPrecoTexto(e.target.value)
               setErro(null)
             }}
-            onFocus={(e) => e.target.select()}
+            onFocus={(e) => {
+              fixarItem()
+              e.target.select()
+            }}
           />
 
           {item && efeito && novo != null && (

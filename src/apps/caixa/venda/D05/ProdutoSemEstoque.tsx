@@ -1,6 +1,7 @@
 // D05 · Produto sem estoque na frente: janela sobre a venda com o aviso do banco ("Sem estoque na frente de loja.
 // Há 14 no fundo de loja: peça a reposição" ou "Em falta na frente e no fundo"), as quantidades e o alerta de estoque
-// baixo. O produto não entrou na venda. Esc (ou Voltar à busca) devolve à busca com o texto selecionado.
+// baixo. A linha "Disponível na frente" é frente menos o que está reservado em vendas abertas (o que dá para vender agora).
+// O produto não entrou na venda. Esc (ou Voltar à busca) devolve à busca com o texto selecionado.
 import { useRef } from 'react'
 import { FotoProduto, type ProdutoBusca } from '@/apps/caixa/venda/D03'
 import { Aviso, Botao, Janela, cx, reais } from '@/ui'
@@ -62,7 +63,7 @@ export function ProdutoSemEstoque({ produto, mensagem, aoVoltar }: ProdutoSemEst
         </Aviso>
 
         <dl aria-label="Estoque do produto" className="flex flex-col gap-2 text-celula">
-          <Linha rotulo="Frente de loja" valor={frente} tom={frente === 0 ? 'text-erro' : undefined} />
+          <Linha rotulo="Disponível na frente" valor={frente} tom={frente === 0 ? 'text-erro' : undefined} />
           {Number(produto.reservado) > 0 && <Linha rotulo="Reservado em vendas abertas" valor={Number(produto.reservado)} />}
           <Linha rotulo="Fundo de loja" valor={Number(produto.fundo)} />
           <Linha rotulo="Mínimo na frente" valor={minimo} />

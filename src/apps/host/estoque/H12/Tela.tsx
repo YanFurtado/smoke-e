@@ -2,23 +2,24 @@
 // NF-e, o banco lê fornecedor, número, data, valor e itens (e liga por código de barras ou código do fornecedor),
 // cada item sem ligação é escolhido, cadastrado ou fica de fora, e Dar entrada grava tudo numa transação só:
 // estoque do destino (Fundo já marcado), custo com histórico, fornecedor, conta a pagar com vencimento editável.
-import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { lazy, Suspense, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ErroRpc } from '@/lib/rpc'
 import { useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, Icone, numero, Opcao, reais, SimNao, Janela, useTeclas } from '@/ui'
-import { urlDaTela } from '../H08/caminho'
+import { urlDaTela, urlProduto } from '../H08/caminho'
 import { useAutorizacao } from '../_comum/autorizacao'
 import { dataBr as dataBrLocal, NOME_LOCAL, noLocal, type LocalEstoque } from '../_comum/locais'
 import { darEntrada, dataDeHoje, lerArquivoXml, lerNota, type XmlCompraLido } from './dados'
 import { ItensDaNota } from './Itens'
 import { JanelaCadastrar, JanelaEscolher } from './Janelas'
-import { dataBr, diasEntre, erroVencimento, formatarCnpj, formatarNumeroNota, isoDeBr, mascaraData, montarItens, motivoDeNaoEntrar, pendencias, vencimentoPadrao, type Escolha, type ItemNota } from './regras'
+import { dataBr, diasEntre, erroVencimento, formatarCnpj, formatarNumeroNota, isoDeBr, mascaraData, montarItens, motivoDeNaoEntrar, novosDaNota, pendencias, vencimentoPadrao, type Escolha, type ItemNota } from './regras'
 
 // A lista do estoque fica atrás da janela, como na prévia.
 const ListaEstoque = lazy(() => import('../H06/Tela'))
 
 interface Resultado {
+  novos: { id: string; nome: string }[]
   numero: string
   entraram: number
   destino: LocalEstoque
@@ -33,7 +34,6 @@ export default function Tela() {
   const { executar, janela: janelaSenha } = useAutorizacao(lojaId)
   const entrada = useRef<HTMLInputElement>(null)
 
-  const [hoje, setHoje] = useState<string | null>(null)
   const [nomeArquivo, setNomeArquivo] = useState<string | null>(null)
   const [xml, setXml] = useState<string | null>(null)
   const [nota, setNota] = useState<XmlCompraLido | null>(null)
@@ -51,12 +51,6 @@ export default function Tela() {
   const [resultado, setResultado] = useState<Resultado | null>(null)
   const [descartar, setDescartar] = useState(false)
 
-  useEffect(() => {
-    dataDeHoje()
-      .then(setHoje)
-      .catch(() => setHoje(new Date().toISOString().slice(0, 10)))
-  }, [])
-
   const urlEstoque = urlDaTela('H06') ?? '/host'
   const sair = () => navegar(urlEstoque)
   // Com uma nota lida e ainda não gravada, fechar pergunta antes de perder as escolhas.
@@ -70,12 +64,15 @@ export default function Tela() {
     try {
       const texto = await lerArquivoXml(arquivo)
       const lida = await lerNota(lojaId, texto)
+      // Sem emissão na nota, o prazo conta de hoje; hoje é a data do servidor (nunca a do computador).
+      const base = lida.data_emissao ?? (await dataDeHoje().catch(() => null))
+      if (!base) throw new Error('Não foi possível obter a data do servidor para sugerir o vencimento. Tente de novo')
       setXml(texto)
       setNomeArquivo(arquivo.name)
       setNota(lida)
       setEscolhas({})
       setDestino('fundo')
-      setVencTexto(dataBr(vencimentoPadrao(lida.data_emissao, hoje ?? new Date().toISOString().slice(0, 10))))
+      setVencTexto(dataBr(vencimentoPadrao(lida.data_emissao, base)))
       setErroEntrada(null)
     } catch (e) {
       setErroLeitura(e instanceof Error && e.message ? e.message : 'Não foi possível ler o arquivo')
@@ -108,7 +105,7 @@ export default function Tela() {
     setErroEntrada(null)
     try {
       await darEntrada({ lojaId, xml, itens: montarItens(nota.itens, escolhas), destino, vencimento })
-      setResultado({ numero: nota.numero, entraram: p?.entram ?? 0, destino, valor: nota.valor_total, vencimento })
+      setResultado({ novos: novosDaNota(nota.itens, escolhas), numero: nota.numero, entraram: p?.entram ?? 0, destino, valor: nota.valor_total, vencimento })
     } catch (e) {
       // nota repetida (resposta perdida e novo toque): o banco já tem a nota; o aviso de nota importada explica
       if (e instanceof ErroRpc && e.codigo === 'nota_repetida') setNota({ ...nota, ja_importada: true })
@@ -131,11 +128,12 @@ export default function Tela() {
   const conteudo = !nota ? (
     <Dropzone lendo={lendo} erro={erroLeitura} arrastando={arrastando} setArrastando={setArrastando} aoSoltar={aoSoltar} escolher={() => entrada.current?.click()} />
   ) : resultado ? (
-    <Concluido r={resultado} />
+    <Concluido r={resultado} completar={(id) => navegar(urlProduto(id))} />
   ) : (
     <Conferir
       nota={nota}
       nomeArquivo={nomeArquivo ?? ''}
+      erroLeitura={erroLeitura}
       trocarArquivo={() => entrada.current?.click()}
       escolhas={escolhas}
       acoes={{
@@ -267,6 +265,7 @@ function Dado({ rotulo, children, sub, direita }: { rotulo: string; children: Re
 function Conferir({
   nota,
   nomeArquivo,
+  erroLeitura,
   trocarArquivo,
   escolhas,
   acoes,
@@ -281,6 +280,8 @@ function Conferir({
 }: {
   nota: XmlCompraLido
   nomeArquivo: string
+  /** Falha ao trocar o arquivo: a nota anterior continua aberta e o erro aparece aqui. */
+  erroLeitura: string | null
   trocarArquivo: () => void
   escolhas: Record<number, Escolha>
   acoes: React.ComponentProps<typeof ItensDaNota>['acoes']
@@ -309,6 +310,8 @@ function Conferir({
           Trocar arquivo
         </Botao>
       </div>
+
+      {erroLeitura && <Aviso tom="erro" titulo={`Não foi possível trocar o arquivo: ${erroLeitura}`}>A nota {formatarNumeroNota(nota.numero)} continua aberta.</Aviso>}
 
       {nota.ja_importada && (
         <Aviso tom="erro" titulo="Esta nota já foi importada">
@@ -377,12 +380,27 @@ function Conferir({
   )
 }
 
-function Concluido({ r }: { r: Resultado }) {
+function Concluido({ r, completar }: { r: Resultado; completar: (id: string) => void }) {
   return (
     <div className="flex flex-col gap-3" data-testid="h12-concluido">
       <Aviso tom="positivo" titulo={`Nota ${formatarNumeroNota(r.numero)} importada`}>
         {r.entraram} {r.entraram === 1 ? 'item deu' : 'itens deram'} entrada {noLocal(r.destino)}. A conta a pagar de {reais(r.valor)} vence em {dataBrLocal(r.vencimento)}.
       </Aviso>
+      {r.novos.length > 0 && (
+        <Aviso tom="aviso" titulo={`${r.novos.length} ${r.novos.length === 1 ? 'produto novo está' : 'produtos novos estão'} com os dados fiscais pendentes`}>
+          Ficam fora do site e sem CSOSN e CFOP até você completar o cadastro. Sem isso a nota fiscal de venda pode ser recusada.
+          <ul className="mt-2 flex flex-col gap-1" aria-label="Produtos com dados fiscais pendentes">
+            {r.novos.map((n) => (
+              <li key={n.id} className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate text-tinta">{n.nome}</span>
+                <Botao tamanho="compacto" onClick={() => completar(n.id)} aria-label={`Completar o cadastro de ${n.nome}`}>
+                  Completar cadastro
+                </Botao>
+              </li>
+            ))}
+          </ul>
+        </Aviso>
+      )}
     </div>
   )
 }

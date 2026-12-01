@@ -31,7 +31,12 @@ vi.mock('@/lib/rpc', async (original) => {
     fichaCliente: async ({ p_cliente_id }: { p_cliente_id: string }) => fichaDe(p_cliente_id),
   }
 })
-vi.mock('../D04/banco', async (original) => ({ ...(await original<typeof import('../D04/banco')>()), assinarLoja: () => () => {} }))
+// tempo real de verdade (o servidor em memória avisa cada mudança), como no canal da loja
+vi.mock('../D04/banco', async (original) => ({
+  ...(await original<typeof import('../D04/banco')>()),
+  assinarLoja: (_loja: string, _t: unknown, _u: string, aoMudar: (m: { tabela: string; terminalId?: string }) => void) =>
+    estado.srv.assinar((m) => aoMudar({ tabela: m.tabela, terminalId: m.venda.terminal_id })),
+}))
 // o limite vem de configuracoes (REST) e do cadastro; aqui, do servidor em memória (padrão da loja: 5%)
 vi.mock('./banco', async (original) => ({
   ...(await original<typeof import('./banco')>()),
@@ -227,6 +232,64 @@ describe('D12 · Alterar valor do item (F10)', () => {
     await tecla('Escape')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(itemDe(v, 4).preco).toBe(18)
+  })
+
+  it('VE-07 · o item escolhido vale pelo id: com o cupom renumerado por baixo (item 1 cancelado), a troca vai para a Essência (agora item 3) e não para a Piteira que passou a ser o 4', async () => {
+    const v = vendaDe100()
+    montar()
+    await esperar()
+    await abrirF10('4')
+    fireEvent.keyDown(campoNumero(), { key: 'Enter' }) // fixa o item 4 (Essência Zomo Love)
+    await esperar()
+    const essencia = itemDe(v, 4)
+    const piteira = itemDe(v, 5)
+    await digitarPreco('17,40')
+    // outra janela do mesmo terminal cancela o item 1: o cupom é renumerado
+    await act(async () => void estado.srv.cancelarItem(itemDe(v, 1).id))
+    await waitFor(() => expect(campoNumero()).toHaveValue('3'))
+    expect(janela()).toHaveTextContent('Essência Zomo Love 66 50 g')
+    expect(janela()).toHaveTextContent('Item 003 · 2 × R$ 18,00')
+    await confirmar()
+    expect(estado.preco).toEqual([{ p_item_id: essencia.id, p_preco_unitario: 17.4 }])
+    expect(essencia.preco).toBe(17.4)
+    expect(piteira.preco).toBe(25) // o item que passou a ser o 4 não foi tocado
+  })
+
+  it('VE-07 · o item escolhido saiu do cupom (cancelado noutra janela): avisa, bloqueia o preço e não altera nenhum outro item', async () => {
+    const v = vendaDe100()
+    montar()
+    await esperar()
+    await abrirF10('4')
+    fireEvent.keyDown(campoNumero(), { key: 'Enter' })
+    await esperar()
+    await digitarPreco('17,40')
+    await act(async () => void estado.srv.cancelarItem(itemDe(v, 4).id))
+    await waitFor(() => expect(janela()).toHaveTextContent('O item saiu do cupom. Escolha o item de novo'))
+    expect(campoPreco()).toBeDisabled()
+    expect(within(janela()).getByRole('button', { name: /Confirmar/ })).toBeDisabled()
+    fireEvent.keyDown(campoNumero(), { key: 'Enter' })
+    await esperar()
+    expect(within(janela()).getByRole('alert')).toHaveTextContent('O item saiu do cupom')
+    expect(estado.preco).toHaveLength(0)
+    // escolher de novo (número digitado) volta a valer pelo número
+    fireEvent.change(campoNumero(), { target: { value: '3' } })
+    await esperar()
+    expect(janela()).toHaveTextContent('Isqueiro Clipper Largo Estampado')
+    expect(campoPreco()).toBeEnabled()
+  })
+
+  it('VE-07 · digitar só o número e passar direto ao preço (toque) também fixa o item', async () => {
+    const v = vendaDe100()
+    montar()
+    await esperar()
+    await abrirF10('2')
+    fireEvent.focus(campoPreco()) // toque no campo de preço, sem Enter no número
+    const papelito = itemDe(v, 2)
+    await act(async () => void estado.srv.cancelarItem(itemDe(v, 1).id)) // o Papelito passa a ser o 1
+    await waitFor(() => expect(campoNumero()).toHaveValue('1'))
+    await digitarPreco('14,50')
+    await confirmar()
+    expect(estado.preco[0]).toMatchObject({ p_item_id: papelito.id, p_preco_unitario: 14.5 })
   })
 
   it('VE-07 · limite do próprio produto vale no lugar do da loja (produto com 10%: 8,3% passa sem senha)', async () => {

@@ -1,7 +1,7 @@
 // H11 · Rastrear produto: contas e textos puros (sem banco), testados à parte.
 // Cada movimento do banco é de um local. A transferência (e a desfeita) gera dois movimentos, um em cada local,
 // com a mesma origem; na linha do tempo viram um evento só (Fundo → Frente) e o saldo mostra os dois locais.
-import { NOME_LOCAL, type LocalEstoque } from '../_comum/locais'
+import { NOME_LOCAL, noLocal, type LocalEstoque } from '../_comum/locais'
 
 export type TipoMovimento =
   | 'estoque_inicial'
@@ -187,50 +187,99 @@ export interface ConferenciaLocal {
   erro?: string
 }
 
+export interface OpcoesConferencia {
+  /** O período vai até hoje: o saldo final tem de ser o saldo atual. */
+  ateHoje: boolean
+  /** O período começa no cadastro do produto (ou antes): o primeiro saldo tem de ser zero. */
+  desdeCadastro: boolean
+}
+
 /**
  * Confere os movimentos de cada local entre si e com o saldo atual:
  * - cada linha: saldo depois − saldo antes = quantidade;
- * - a corrente fecha: o saldo depois de uma linha é o saldo antes da seguinte (sem movimento faltando);
- *   conferido sem depender da ordem das linhas, pela diferença entre as listas de saldos antes e depois;
+ * - a corrente fecha, na ordem do horário: o saldo depois de um movimento é o saldo antes do seguinte, sem
+ *   movimento faltando. Só movimentos do mesmo horário podem trocar de lugar para fechar a corrente;
  * - a soma das quantidades leva do saldo inicial ao final;
- * - se o período vai até hoje, o saldo final é o saldo atual do local.
+ * - período a partir do cadastro: o saldo inicial é zero (sem movimento, o saldo atual também);
+ * - período até hoje: o saldo final é o saldo atual do local (sem movimento, vale o que o período antes deixou,
+ *   que só se sabe quando o período começa no cadastro: saldo atual zero).
  */
-export function conferirSaldos(movs: Movimento[], saldosAtuais: Record<LocalEstoque, number>, ateHoje: boolean): ConferenciaLocal[] {
-  return (['frente', 'fundo'] as const).map((local) => conferirLocal(local, movs.filter((m) => m.local === local), saldosAtuais[local], ateHoje))
+export function conferirSaldos(movs: Movimento[], saldosAtuais: Record<LocalEstoque, number>, opcoes: OpcoesConferencia): ConferenciaLocal[] {
+  return (['frente', 'fundo'] as const).map((local) => conferirLocal(local, movs.filter((m) => m.local === local), saldosAtuais[local], opcoes))
 }
 
-function conferirLocal(local: LocalEstoque, linhas: Movimento[], saldoAtual: number, ateHoje: boolean): ConferenciaLocal {
-  const atual = ateHoje ? saldoAtual : null
+/** Instante em microssegundos (o banco guarda microssegundos; o Date só chega aos milissegundos). */
+export function instanteEmMicros(iso: string): number {
+  const fracao = /\.(\d+)/.exec(iso)?.[1] ?? ''
+  const semFracao = iso.replace(/\.\d+/, '')
+  return Date.parse(semFracao) * 1000 + Number(fracao.padEnd(6, '0').slice(0, 6))
+}
+
+/** Ordem que encadeia os movimentos do mesmo horário a partir do saldo corrente (null = livre); null se não há. */
+function encadear(restantes: Movimento[], corrente: number | null, ate: Movimento[] = []): Movimento[] | null {
+  if (restantes.length === 0) return ate
+  for (let i = 0; i < restantes.length; i++) {
+    const m = restantes[i]
+    if (corrente !== null && m.saldo_antes !== corrente) continue
+    const r = encadear([...restantes.slice(0, i), ...restantes.slice(i + 1)], m.saldo_depois, [...ate, m])
+    if (r) return r
+  }
+  return null
+}
+
+/** Grupo grande demais para tentar todas as ordens: só vale na ordem em que veio. */
+function naOrdemDada(g: Movimento[], corrente: number | null): Movimento[] | null {
+  let c = corrente
+  for (const m of g) {
+    if (c !== null && m.saldo_antes !== c) return null
+    c = m.saldo_depois
+  }
+  return g
+}
+
+function conferirLocal(local: LocalEstoque, linhas: Movimento[], saldoAtual: number, o: OpcoesConferencia): ConferenciaLocal {
+  const atual = o.ateHoje ? saldoAtual : null
   const base = { local, movimentos: linhas.length, soma: linhas.reduce((s, m) => s + m.quantidade, 0), atual }
-  if (linhas.length === 0) return { ...base, inicio: null, fim: null, ok: true }
   const falha = (erro: string, inicio: number | null = null, fim: number | null = null): ConferenciaLocal => ({ ...base, inicio, fim, ok: false, erro })
+
+  if (linhas.length === 0) {
+    // Sem movimento desde o cadastro até hoje, o estoque só pode ser zero.
+    if (o.ateHoje && o.desdeCadastro && saldoAtual !== 0) return falha(`Não há nenhum movimento ${noLocal(local)}, mas o saldo atual é ${saldoAtual}`)
+    return { ...base, inicio: null, fim: null, ok: true }
+  }
 
   const ruim = linhas.find((m) => m.saldo_depois - m.saldo_antes !== m.quantidade)
   if (ruim) return falha(`O movimento de ${ruim.criado_em.slice(0, 10)} não fecha: ${ruim.saldo_antes} ${ruim.quantidade > 0 ? '+' : '−'} ${Math.abs(ruim.quantidade)} não dá ${ruim.saldo_depois}`)
 
-  // saldos antes − saldos depois (como listas): sobra o saldo inicial; o contrário, o final.
-  const dif = new Map<number, number>()
-  for (const m of linhas) {
-    dif.set(m.saldo_antes, (dif.get(m.saldo_antes) ?? 0) + 1)
-    dif.set(m.saldo_depois, (dif.get(m.saldo_depois) ?? 0) - 1)
+  // Do mais velho ao mais novo (a RPC devolve do mais novo ao mais velho). Grupos de mesmo horário podem se reordenar.
+  const ordenadas = linhas
+    .map((m, i) => ({ m, i, t: instanteEmMicros(m.criado_em) }))
+    .sort((a, b) => a.t - b.t || b.i - a.i)
+  const grupos: Movimento[][] = []
+  let ultimoT: number | null = null
+  for (const { m, t } of ordenadas) {
+    if (t === ultimoT) grupos[grupos.length - 1].push(m)
+    else grupos.push([m])
+    ultimoT = t
   }
-  const sobraAntes = [...dif].filter(([, n]) => n > 0)
-  const sobraDepois = [...dif].filter(([, n]) => n < 0)
-  const nAntes = sobraAntes.reduce((s, [, n]) => s + n, 0)
-  const nDepois = sobraDepois.reduce((s, [, n]) => s - n, 0)
-  let inicio: number
-  let fim: number
-  if (nAntes === 0 && nDepois === 0) {
-    // soma zero: volta ao mesmo saldo; o final é o do movimento mais recente
-    const ultimo = linhas.reduce((a, b) => (b.criado_em > a.criado_em ? b : a))
-    fim = ultimo.saldo_depois
-    inicio = fim
-  } else if (nAntes === 1 && nDepois === 1) {
-    inicio = sobraAntes[0][0]
-    fim = sobraDepois[0][0]
-  } else {
-    return falha('Falta movimento na linha do tempo: os saldos não se encadeiam')
+  const cadeia: Movimento[] = []
+  let corrente: number | null = null
+  for (const g of grupos) {
+    const ordem: Movimento[] | null = g.length <= 8 ? encadear(g, corrente) : naOrdemDada(g, corrente)
+    if (!ordem) {
+      const p = g[0]
+      return falha(
+        corrente === null
+          ? `Os movimentos de ${p.criado_em.slice(0, 16).replace('T', ' ')} não se encadeiam`
+          : `Falta movimento na linha do tempo: depois de ${corrente} vem um movimento que parte de ${p.saldo_antes} (${p.criado_em.slice(0, 16).replace('T', ' ')})`,
+      )
+    }
+    cadeia.push(...ordem)
+    corrente = ordem[ordem.length - 1].saldo_depois
   }
+  const inicio = cadeia[0].saldo_antes
+  const fim = cadeia[cadeia.length - 1].saldo_depois
+  if (o.desdeCadastro && inicio !== 0) return falha(`O primeiro movimento parte de ${inicio}, não de zero: falta movimento antes dele`, inicio, fim)
   if (fim - inicio !== base.soma) return falha('A soma dos movimentos não leva do saldo inicial ao final', inicio, fim)
   if (atual !== null && fim !== atual) return falha(`O último movimento deixa ${fim}, mas o saldo atual é ${atual}`, inicio, fim)
   return { ...base, inicio, fim, ok: true }

@@ -22,7 +22,15 @@ describe('H12 · dados', () => {
 
   test('ES-06 · XML que declara ISO-8859-1 sai com os acentos certos', async () => {
     const xml = '<?xml version="1.0" encoding="ISO-8859-1"?><emit><xNome>Distribuidora Sertão Tabacaria</xNome></emit>'
-    expect(await lerArquivoXml(arquivo(latin1(xml)))).toBe(xml)
+    expect(await lerArquivoXml(arquivo(latin1(xml)))).toBe(xml.replace('ISO-8859-1', 'UTF-8'))
+  })
+
+  test('ES-06 · depois de decodificar, a declaração do arquivo vira UTF-8 (o banco não pode reler como ISO)', async () => {
+    const iso = '<?xml version="1.0" encoding="ISO-8859-1"?><emit><xNome>Sertão</xNome></emit>'
+    expect(await lerArquivoXml(arquivo(latin1(iso)))).toBe('<?xml version="1.0" encoding="UTF-8"?><emit><xNome>Sertão</xNome></emit>')
+    const aspas = "<?xml version='1.0' encoding='windows-1252' standalone='yes'?><a/>"
+    expect(await lerArquivoXml(arquivo(latin1(aspas)))).toBe("<?xml version='1.0' encoding='UTF-8' standalone='yes'?><a/>")
+    expect(await lerArquivoXml(arquivo(utf8('<a>encoding="ISO-8859-1"</a>')))).toBe('<a>encoding="ISO-8859-1"</a>') // só a declaração do início
   })
 
   test('ES-06 · arquivo grande demais para uma nota é recusado', async () => {
@@ -50,7 +58,12 @@ describe('H12 · dados', () => {
       p_id: null,
       p_loja_id: 'loja-pnz',
       p_token: 'tok',
-      p_dados: { descricao: 'Seda Slim', codigo_barras: null, unidade: 'UN', custo: 2.9, preco_venda: 6.9 },
+      // fora do site até completar os dados fiscais
+      p_dados: { descricao: 'Seda Slim', codigo_barras: null, unidade: 'UN', custo: 2.9, preco_venda: 6.9, visivel_site: false },
     })
+    await cadastrarProduto('loja-pnz', { descricao: 'Fumo', codigo_barras: '', unidade: 'UN', custo: 5, preco_venda: 9, ncm: '24039900', cest: '0200100', origem: 0 }, null)
+    expect(r.salvarProduto).toHaveBeenLastCalledWith(
+      expect.objectContaining({ p_dados: expect.objectContaining({ visivel_site: false, ncm: '24039900', cest: '0200100', origem: 0 }) }),
+    )
   })
 })
