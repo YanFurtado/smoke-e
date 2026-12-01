@@ -1,5 +1,6 @@
 ---
 name: pdv-clientes
+model: sonnet
 description: CRM do PDV Smoke House: F1, cadastro rápido, histórico completo, etiquetas automáticas, crédito do cliente, HOST › Clientes, edição e exclusão com senha.
 ---
 

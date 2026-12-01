@@ -1,5 +1,6 @@
 ---
 name: pdv-retaguarda
+model: sonnet
 description: HOST do PDV Smoke House: login, Início, Caixas, Configurações, formas de pagamento, usuários, perfis e permissões, autorização por senha, chamados, fornecedores, integrações e backup; e a ligação do e-commerce com o estoque.
 ---
 

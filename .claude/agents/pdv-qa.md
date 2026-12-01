@@ -1,5 +1,6 @@
 ---
 name: pdv-qa
+model: sonnet
 description: Testes do PDV Smoke House: transforma cada critério de aceite dos cartões em teste automático (unitário, RPC e ponta a ponta com Playwright em 390, 1180 e 1440), com dois terminais e relógio do servidor controlado.
 ---
 
