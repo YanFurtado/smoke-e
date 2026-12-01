@@ -1,7 +1,7 @@
 // Produtos de exemplo do H07 (Fundo → Frente) para testes, vitrine e capturas. Não entram no app.
 import type { ProdutoTransf } from './dados'
 
-const p = (codigo: number, descricao: string, origem: number, destino: number, minimoDestino: number): ProdutoTransf => ({
+const p = (codigo: number, descricao: string, origem: number, destino: number, minimoDestino: number, reservado = 0): ProdutoTransf => ({
   id: `prod-${codigo}`,
   codigo_formatado: String(codigo).padStart(6, '0'),
   descricao,
@@ -9,6 +9,7 @@ const p = (codigo: number, descricao: string, origem: number, destino: number, m
   codigo_barras: null,
   ativo: true,
   origem,
+  reservado,
   destino,
   minimoDestino,
   destinoPrecisa: minimoDestino > 0 && destino <= minimoDestino,
