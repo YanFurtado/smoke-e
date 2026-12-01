@@ -29,6 +29,13 @@ export const LOJAS_EXEMPLO: LinhaLojaLojas[] = [
     promo_3por2: true,
     bairros: [],
     provisorio: true,
+    nome_fantasia: 'Smoke House Tabacaria',
+    razao_social: null as unknown as string,
+    cnpj: null as unknown as string,
+    descricao_curta: 'Tabacaria, vinhos e Tattoo Supply · retirada na loja',
+    mapa_url: 'https://www.google.com/maps/search/?api=1&query=Tabacaria%20Smoke%20House%20Lem&query_place_id=ChIJvbZQ37l3SpMRnX-nYZvazKI',
+    google_nota: 5,
+    google_avaliacoes: 58,
   },
   {
     codigo: 'PNZ',
@@ -51,6 +58,13 @@ export const LOJAS_EXEMPLO: LinhaLojaLojas[] = [
       { nome: 'Areia Branca', taxa: 7 },
     ],
     provisorio: true,
+    nome_fantasia: 'Smoke House Tabacaria',
+    razao_social: null as unknown as string,
+    cnpj: null as unknown as string,
+    descricao_curta: '13 anos no Centro · entrega em 20 a 60 min',
+    mapa_url: 'https://www.google.com/maps/search/?api=1&query=Tabacaria%20Smoke%20House&query_place_id=ChIJywkeWURwcwcRpd-Y7FuCcsg',
+    google_nota: 4.6,
+    google_avaliacoes: 88,
   },
 ]
 

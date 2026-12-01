@@ -1,9 +1,8 @@
 /*
   Dados públicos da loja no formato das telas: lojas (E02, topo, rodapé) e categorias (topo, E07).
   Lê lojaLojas() e lojaCategorias() (src/lib/rpc/loja.ts, ECO-01)
-  e completa o que o banco ainda não devolve. Pedido ao pdv-banco (via orquestrador): acrescentar em
-  loja_lojas() a nota e as avaliações do Google, a descrição curta da vitrine, o link do mapa e o CNPJ
-  (público: a loja virtual tem de mostrar o CNPJ, Decreto 7.962/2013), para tirar o COMPLEMENTO daqui.
+  Nota e avaliações do Google, descrição curta, mapa e CNPJ vêm do banco (loja_config); enquanto um campo
+  estiver vazio lá, vale o COMPLEMENTO abaixo (CNPJ vazio sai "a informar" no rodapé).
 */
 import type { Retorno } from '@/lib/rpc/_base'
 import { slugDe } from './slug'
@@ -113,6 +112,23 @@ function cep(c: string | null): string {
   return d.length === 8 ? `${d.slice(0, 5)}-${d.slice(5)}` : (c ?? '')
 }
 
+const numero = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
+const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+/** Campos públicos que o banco já devolve; vazio no banco = vale o complemento. */
+function doBanco(l: LinhaLojaLojas, extra: (typeof COMPLEMENTO)[Sigla]): Pick<LojaPublica, 'notaValor' | 'nota' | 'avaliacoes' | 'descricao' | 'mapa' | 'cnpj'> {
+  const notaValor = numero(l.google_nota) ?? extra.notaValor
+  const cnpj = texto(l.cnpj)?.replace(/\D/g, '') ?? null
+  return {
+    notaValor,
+    nota: notaValor.toFixed(1).replace('.', ','),
+    avaliacoes: numero(l.google_avaliacoes) ?? extra.avaliacoes,
+    descricao: texto(l.descricao_curta) ?? extra.descricao,
+    mapa: texto(l.mapa_url) ?? extra.mapa,
+    cnpj: cnpj && cnpj.length === 14 ? cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : extra.cnpj,
+  }
+}
+
 export function paraLojaPublica(l: LinhaLojaLojas): LojaPublica | null {
   const sigla = l.codigo.toLowerCase()
   if (!ehSigla(sigla)) return null
@@ -130,12 +146,12 @@ export function paraLojaPublica(l: LinhaLojaLojas): LojaPublica | null {
     whatsapp: l.whatsapp.replace(/\D/g, ''),
     whatsappRotulo: rotuloWhatsapp(l.whatsapp),
     horario: lerHorario(l.horarios),
-    nota: extra.notaValor.toFixed(1).replace('.', ','),
     prazoEntrega: l.eta || 'a combinar com a loja',
     descontoPixPct: Number(l.desconto_pix_pct) || 0,
     promo3por2: !!l.promo_3por2,
     provisorio: !!l.provisorio,
     ...extra,
+    ...doBanco(l, extra),
   }
 }
 
