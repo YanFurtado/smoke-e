@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ErroRpc, type ExtratoCliente } from '@/lib/rpc'
-import { useSessao } from '@/lib/sessao'
+import { autorizacaoCancelada, useAutorizacao, useSessao } from '@/lib/sessao'
 import { Abas, Aviso, BarraCelular, Botao, Quadro, cx, reais, useTamanho, useTeclas, type TomAviso } from '@/ui'
 import { AbaCompras } from './AbaCompras'
 import { AbaParcelas } from './AbaParcelas'
@@ -27,7 +27,6 @@ import {
   type ReciboLinha,
   type ResumoPrazo,
 } from './regras'
-import { CANCELADO, useAutorizacao } from './useAutorizacao'
 
 type Mensagem = { tom: TomAviso; titulo: string; texto?: string }
 
@@ -66,7 +65,7 @@ export default function TelaFichaPrazo() {
   const [produtosDe, setProdutosDe] = useState<string | null>(null)
   const [janela, setJanela] = useState<'limite' | 'cobrar' | null>(null)
   const [mensagem, setMensagem] = useState<Mensagem | null>(null)
-  const aut = useAutorizacao(lojaId ?? undefined)
+  const aut = useAutorizacao({ lojaId })
 
   const carregarTudo = useCallback(async () => {
     if (!lojaId || !clienteId) return
@@ -164,7 +163,7 @@ export default function TelaFichaPrazo() {
       )
       await carregarTudo()
     } catch (e) {
-      if (e instanceof ErroRpc && e.codigo === CANCELADO) return
+      if (autorizacaoCancelada(e)) return
       throw e
     }
   }
