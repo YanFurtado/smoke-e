@@ -146,7 +146,7 @@ export async function lojaColaboradorLink(args: Args<'loja_colaborador_link'>): 
   return await chamar('loja_colaborador_link', args)
 }
 
-/** Público (anon): registra o pedido como venda aberta com reserva da Frente (P6). Valida 18+, WhatsApp, bairro, estoque; calcula 3 por 2, 5% no Pix e taxa no servidor; sem boleto (P7). Colaborador do link pelo slug ou login (validado de novo aqui). Devolve código e a mensagem do WhatsApp.
+/** Público (anon): registra o pedido como venda aberta com reserva da Frente (P6). Valida 18+, WhatsApp, bairro, estoque; calcula 3 por 2, 5% no Pix e taxa no servidor; sem boleto (P7). Colaborador por colaborador_id (de eco_colaborador_do_link) ou pelo link (slug ou login), validado de novo aqui. Devolve código e a mensagem do WhatsApp.
  * Telas: E08,E09,E10,E11,E12,E15 · situação: pronta · público (anon) */
 export async function lojaCriarPedido(args: Args<'loja_criar_pedido'>): Promise<PedidoCriado> {
   return primeira(await chamar('loja_criar_pedido', args)) as unknown as PedidoCriado
