@@ -114,12 +114,13 @@ canal.subscribe(async (s) => { if (s === 'SUBSCRIBED') await canal.track({ termi
 | `loja.pedidos` | Pedidos do site | supervisor | Administrador, Gerente, Supervisor de caixa |
 | `loja.equipe` | Colaboradores, metas e comissões | administrador | Administrador, Gerente |
 
-## RPCs (139: 133 prontas)
+## RPCs (154: 149 prontas)
 
-Não implementadas (assinatura final, o banco responde `nao_implementado`): `cancelar_nfce`, `colaborador_venda_balcao`, `definir_senha_usuario`, `fazer_backup`, `inutilizar_numeracao`.
+Não implementadas (assinatura final, o banco responde `nao_implementado`): `cancelar_nfce`, `colaborador_venda_balcao`, `fazer_backup`, `inutilizar_numeracao`.
 
 | RPC | Wrapper | Área | Telas | Situação | Acesso | O que faz |
 |---|---|---|---|---|---|---|
+| `abandonar_nfce_rejeitada` | `abandonarNfceRejeitada` | fiscal | N07 | pronta | logado | P15: desiste da NFC-e rejeitada (senha do supervisor): a venda é cancelada (estoque e crédito voltam; DAV importado volta a finalizado) e o número fica para inutilizar (fiscal_preparar_inutilizacao). |
 | `abrir_caixa` | `abrirCaixa` | caixa | D01, D23 | pronta | logado | Abre o caixa do usuário fixo do terminal conferindo a senha dele ("Senha incorreta"; "Usuário inativo"). Fundo de troco: o informado ou o sugerido em Regras do caixa. |
 | `abrir_chamado` | `abrirChamado` | retaguarda | H20, D11 | pronta | logado | Abre chamado para um usuário ou perfil (vendedor → supervisor; supervisor → vendedor ou gerente). |
 | `abrir_venda` | `abrirVenda` | vendas | D04, N01, D11 | pronta | logado | F7: abre venda no terminal (dav ou nfce). Se já há uma venda vazia, devolve ela. Máximo de 4 abertas por caixa e aplicativo. |
@@ -135,7 +136,7 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `buscar_clientes` | `buscarClientes` | clientes | D13, D07, D21, D19 | pronta | logado | F1: tipo_busca (cpf, cnpj, telefone, nome, recentes), só nome e telefone; documento_confere quando a busca foi pelo documento. Bolinho: aniversario_dias <= 7. |
 | `buscar_produtos` | `buscarProdutos` | estoque | D03, D05, N01, D18, D19, H09, H07 | pronta | logado | Busca do caixa: nome sem acento (por início de palavra; parte do nome se ligado em Configurações), código de barras ou cadastro. exato = Enter lança direto. |
 | `cadastrar_cliente` | `cadastrarCliente` | clientes | D14 | pronta | logado | F2: nome; CPF 11 ou CNPJ 14; documento ou telefone com DDD; documento sem repetir; nascimento ISO (a tela converte dd/mm/aaaa). |
-| `caixa_geral` | `caixaGeral` | financeiro | H23 | pronta | logado | Lançamentos do caixa geral e fluxo no período (fechamentos por forma, sangrias, suprimentos, baixas, contas pagas). |
+| `caixa_geral` | `caixaGeral` | financeiro | H23 | pronta | logado | Lançamentos do caixa geral e fluxo no período (fechamentos por forma, sangrias, suprimentos, baixas, contas pagas). Filtro opcional por operador. |
 | `caixas_do_dia` | `caixasDoDia` | caixa | H03, H02 | pronta | logado | Caixas do dia (e os abertos, só hoje) com terminal, operador, abertura, fechamento, vendido (PRAZO líquido) e situação. |
 | `cancelar_item` | `cancelarItem` | vendas | D06 | pronta | logado | Cancela o item (o cupom renumera os ativos). Pede token só se Configurações › cancelar item pede senha. |
 | `cancelar_nfce` | `cancelarNfce` | fiscal | N06 | nao_implementada | logado | Justificativa com 15+ caracteres, prazo da UF, token de fiscal.cancelar_nfce; evento 110111/110112. |
@@ -163,7 +164,7 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `definir_cliente_venda` | `definirClienteVenda` | vendas | D13, D07, N01 | pronta | logado | F1: põe ou tira (null) o cliente da venda aberta. Cliente bloqueado: "Vendas bloqueadas, fale com o gerente". |
 | `definir_cpf_nota` | `definirCpfNota` | vendas | N01 | pronta | logado | CPF/CNPJ na nota (NFC-e). Vazio tira. |
 | `definir_observacao_venda` | `definirObservacaoVenda` | vendas | D11, D04 | pronta | logado | F9: observação que sai impressa no cupom (até 300 caracteres). |
-| `definir_senha_usuario` | `definirSenhaUsuario` | acesso | H19 | nao_implementada | logado | Cria a conta no Auth ou troca a senha (mínimo do GoTrue: 6). Depende de função de borda com service role. |
+| `definir_senha_usuario` | `definirSenhaUsuario` | acesso | H19 | pronta | logado | Senha local (bcrypt, mínimo 4 dígitos) para Abrir caixa e Senha do supervisor. A conta para entrar (Auth) é criada pela função de borda usuarios-admin (criar_conta, mínimo 6 do GoTrue). |
 | `desfazer_baixa` | `desfazerBaixa` | prazo | H14, H16 | pronta | logado | Só no mesmo dia (hora do servidor), com motivo e senha do administrador. Todas as parcelas do recibo voltam com saldo, multa e juros de antes; o dinheiro sai da conta; recibo fica "Baixa desfeita". |
 | `desfazer_divergencia` | `desfazerDivergencia` | caixa | H03 | pronta | logado | Só no mesmo dia em que foi lançada (hora do servidor). O caixa volta a mostrar os valores do sistema. |
 | `desfazer_troca` | `desfazerTroca` | vendas | D18, D04 | pronta | logado | Desfaz a troca ainda não usada: produtos saem da frente de novo e o crédito some da venda. |
@@ -189,7 +190,16 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `fazer_backup` | `fazerBackup` | retaguarda | H18 | nao_implementada | logado | Gera o arquivo de backup sem as senhas (função de borda). |
 | `fechar_caixa` | `fecharCaixa` | caixa | D22 | pronta | logado | Fecha o caixa com a hora do servidor e lança no Caixa geral um registro por forma. Recusa "Há venda em andamento". Fechamento cego: p_valores_informados {"forma_id": valor}. |
 | `ficha_cliente` | `fichaCliente` | clientes | D13, H04, H05, D08 | pronta | logado | Etiquetas, cliente desde, compras, total, ticket médio, últimas 5, top 5, observação, crédito, prazo (limite, em aberto, disponível, vencido, bloqueado) e aniversário. |
-| `finalizar_venda` | `finalizarVenda` | vendas | D07, D07b, D08, N01, N02 | pronta | logado | Numa transação: caixa aberto, estoque da frente, formas (troco só em forma que aceita), crédito do cliente, PRAZO (limite, bloqueio, vencida pede token), desconto acima do limite pede token, número da loja (DAV) ou da série do terminal (NFC-e), baixa da frente, pagamentos, títulos e crédito. |
+| `finalizar_venda` | `finalizarVenda` | vendas | D07, D07b, D08, N01, N02 | pronta | logado | Numa transação: caixa aberto (NFC-e fica aguardando_autorizacao até a SEFAZ autorizar, P15), estoque da frente, formas (troco só em forma que aceita), crédito do cliente, PRAZO (limite, bloqueio, vencida pede token), desconto acima do limite pede token, número da loja (DAV) ou da série do terminal (NFC-e), baixa da frente, pagamentos, títulos e crédito. |
+| `fiscal_gravar_segredos` | `fiscalGravarSegredos` | fiscal | H25, servico-fiscal | pronta | só serviço | Só service_role: grava certificado e CSC já cifrados (v1:); validade e titular do certificado vão para fiscal_config. |
+| `fiscal_gravar_tabelas_rtc` | `fiscalGravarTabelasRtc` | fiscal | H25, servico-fiscal | pronta | só serviço | Só service_role: grava CST, cClassTrib e NCM vigentes com a versão e atualiza a versão em uso. |
+| `fiscal_preparar_emissao` | `fiscalPrepararEmissao` | fiscal | N01, N02, N05, N07 | pronta | logado | Payload da NFC-e para o nfe-service (sem segredos), com IBS/CBS por item e hora do servidor. |
+| `fiscal_preparar_evento` | `fiscalPrepararEvento` | fiscal | N04, N06 | pronta | logado | Consulta ou cancelamento (110111/110112): justificativa 15+, prazo da UF pela hora do servidor, token de fiscal.cancelar_nfce. Devolve o pacote para o serviço. |
+| `fiscal_preparar_inutilizacao` | `fiscalPrepararInutilizacao` | fiscal | N07, H25 | pronta | logado | Inutilização de faixa já tirada da série, sem nota autorizada, pendente ou em contingência; token de fiscal.inutilizar. |
+| `fiscal_registrar_evento` | `fiscalRegistrarEvento` | fiscal | servico-fiscal | pronta | só serviço | Só service_role: retorno do evento; cancelamento registrado marca a NFC-e cancelada. |
+| `fiscal_registrar_inutilizacao` | `fiscalRegistrarInutilizacao` | fiscal | servico-fiscal | pronta | só serviço | Só service_role: retorno da inutilização; homologada marca as NFC-e rejeitadas da faixa como inutilizadas. |
+| `fiscal_registrar_tributos` | `fiscalRegistrarTributos` | fiscal | servico-fiscal | pronta | só serviço | Só service_role: grava os tributos aproximados (Lei 12.741) devolvidos pelo serviço por item. |
+| `fiscal_segredos_loja` | `fiscalSegredosLoja` | fiscal | servico-fiscal | pronta | só serviço | Só service_role: segredos cifrados da loja (certificado, senha v1:, CSC v1:, id do CSC) para o nfe-service. |
 | `formas_pagamento_caixa` | `formasPagamentoCaixa` | financeiro | D07, D08, D20, D21, H15, N01 | pronta | logado | Formas ativas da loja; PRAZO só com venda a prazo ligada; Crédito do cliente só com saldo (mostra o saldo). |
 | `gerar_codigo_barras` | `gerarCodigoBarras` | estoque | H08 | pronta | logado | Código interno começando com 2 (EAN-13), sem conflitar com códigos de fábrica 789. |
 | `historico_cliente` | `historicoCliente` | clientes | D15 | pronta | logado | Topo, compras por mês com itens, 10 mais comprados, gasto por mês (12 meses) e como paga. Período: 30d, 90d, 12m, tudo. |
@@ -207,11 +217,11 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `loja_catalogo` | `lojaCatalogo` | loja | E03, E04, E05, E06, E08, C05 | pronta | público (anon) | Público (anon): produtos ativos e visíveis no site da loja (PNZ ou LEM) com preço, foto e disponível na Frente de loja (frente − reservado, P6). Sem custo. |
 | `loja_categorias` | `lojaCategorias` | loja | E03, E04, E07 | pronta | público (anon) | Público (anon): categorias visíveis no site com a contagem de produtos. |
 | `loja_colaborador_link` | `lojaColaboradorLink` | loja | E15, E09 | pronta | público (anon) | Público (anon): resolve o link do colaborador (#pnz-vendedor-carla) para o nome a mostrar. |
-| `loja_criar_pedido` | `lojaCriarPedido` | loja | E08, E09, E10, E11, E12, E15 | pronta | público (anon) | Público (anon): registra o pedido como venda aberta com reserva da Frente (P6). Valida 18+, WhatsApp, bairro, estoque; calcula 3 por 2, 5% no Pix e taxa no servidor; sem boleto (P7). Colaborador do link pelo slug ou login (validado de novo aqui). Devolve código e a mensagem do WhatsApp. |
-| `loja_lojas` | `lojaLojas` | loja | E02, E03, E10, E13, E15 | pronta | público (anon) | Público (anon): sigla, nome, cidade/UF, endereço, WhatsApp, horários, prazo, aberta agora (hora do servidor), desconto Pix, 3 por 2, bairros com taxa e se os dados ainda são provisórios. Sem CNPJ, IE ou CSC. |
+| `loja_criar_pedido` | `lojaCriarPedido` | loja | E08, E09, E10, E11, E12, E15 | pronta | público (anon) | Público (anon): registra o pedido como venda aberta com reserva da Frente (P6). Valida 18+, WhatsApp, bairro, estoque; calcula 3 por 2, 5% no Pix e taxa no servidor; sem boleto (P7). Colaborador por colaborador_id (de eco_colaborador_do_link) ou pelo link (slug ou login), validado de novo aqui. Devolve código e a mensagem do WhatsApp. |
+| `loja_lojas` | `lojaLojas` | loja | E02, E03, E10, E13, E15 | pronta | público (anon) | Público (anon): sigla, nome, nome fantasia, razão social e CNPJ (nulos = "a informar"; Decreto 7.962/2013), cidade/UF, endereço, WhatsApp, descrição, mapa, nota e avaliações do Google, horários, prazo, aberta agora, Pix, 3 por 2, bairros com taxa e se os dados ainda são provisórios. Sem IE e CSC. |
 | `meus_chamados` | `meusChamados` | retaguarda | H20, H01 | pronta | logado | Cada usuário vê só os chamados dele (abertos e em andamento, ou concluídos no período). |
 | `minha_sessao` | `minhaSessao` | acesso | todas | pronta | logado | Usuário logado, perfil, lojas visíveis (com cidade e UF), terminal fixo e permissões efetivas. |
-| `nfce_atualizar` | `nfceAtualizar` | fiscal | servico-fiscal | pronta | só serviço | Só service_role: grava o retorno da SEFAZ (autorizada, contingência, rejeitada…). |
+| `nfce_atualizar` | `nfceAtualizar` | fiscal | servico-fiscal | pronta | só serviço | Só service_role: grava o retorno da SEFAZ. Autorizada ou contingência finaliza a venda (P15); rejeitada deixa aguardando com o mesmo número. |
 | `nfce_pendentes` | `nfcePendentes` | fiscal | servico-fiscal | pronta | só serviço | Só service_role: notas pendentes e em contingência para transmitir. |
 | `pagar_comissoes` | `pagarComissoes` | loja | O06, O03 | pronta | logado | Marca como pagas as comissões a receber do colaborador e devolve o total. |
 | `pagar_conta` | `pagarConta` | financeiro | O03, H23 | pronta | logado | Paga (ou paga parte de) uma conta a pagar, saindo da conta escolhida, na data de hoje. |
@@ -231,13 +241,15 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `relatorio` | `relatorio` | relatorios | H23, H24 | parcial | logado | Prontos: vendas_periodo (forma de cada venda; faturado e quantidade de pagamentos por forma), produtos_vendidos (margem), sangrias_suprimentos, entrada_saida_estoque, historico_custo, transferencias, precos_alterados. Fechamento usa resumo_caixa. Os demais devolvem nao_implementado. |
 | `resumo_caixa` | `resumoCaixa` | caixa | D22, H03, H24 | pronta | logado | Recebido por forma, vendido no DAV e no NFC-e, recebido de clientes, devoluções, sangrias, suprimentos, total, dinheiro na gaveta, divergências, vendas abertas e DAVs sem nota. |
 | `salvar_ajustes_loja` | `salvarAjustesLoja` | loja | O08 | pronta | logado | Comissão %, margem estimada, desconto Pix, 3 por 2, horários e prazo de entrega da loja. |
+| `salvar_aliquota_sn` | `salvarAliquotaSn` | fiscal | H25 | pronta | logado | Alíquotas efetivas de IBS e CBS do Simples (PGDAS-D) da competência. |
 | `salvar_bairro_entrega` | `salvarBairroEntrega` | loja | O08 | pronta | logado | Bairro atendido e taxa de entrega. |
 | `salvar_categoria` | `salvarCategoria` | estoque | H08 | pronta | logado | Categoria com NCM sugerido e padrões fiscais (P5). |
 | `salvar_cliente` | `salvarCliente` | clientes | H05, H04 | pronta | logado | Identificação, contato e relacionamento (Sempre VIP, bloquear vendas, observação). Valida e-mail, nome sem repetir, dígitos do documento e nascimento no passado. |
 | `salvar_colaborador` | `salvarColaborador` | loja | O06, O08 | pronta | logado | Nome, loja (PNZ/LEM), link (slug), PIN 4-6 números (guardado com bcrypt), meta, comissão própria, cor, ativo, usuário do PDV. |
-| `salvar_config_fiscal` | `salvarConfigFiscal` | fiscal | H25 | pronta | logado | Ambiente (1 produção, 2 homologação), CSC e id, opção IBS/CBS (dentro_das, por_fora). O certificado A1 vai pelo serviço fiscal. |
+| `salvar_config_fiscal` | `salvarConfigFiscal` | fiscal | H25 | pronta | logado | Ambiente (produção só depois de liberar_producao pelo administrador), id do CSC, opção IBS/CBS, CRT, cAtivSN, datas e chaves do IBS/CBS, ST retido, prazo de cancelamento. CSC e certificado não passam por aqui (fiscal_gravar_segredos, cifrado v1:). |
 | `salvar_configuracoes` | `salvarConfiguracoes` | retaguarda | H18, D11 | pronta | logado | Grava as regras da loja (só os campos enviados). Limites: vencimento 1-120, parcelas 1-3, multa até 2%, juros até 10%. |
 | `salvar_conta_pagar` | `salvarContaPagar` | financeiro | O03, H23 | pronta | logado | Nova conta a pagar ou edição (descrição, categoria, fornecedor, documento, valor, vencimento). |
+| `salvar_dados_publicos_loja` | `salvarDadosPublicosLoja` | loja | H18, O08 | pronta | logado | Descrição curta, link do mapa, nota e avaliações do Google. CNPJ e razão social ficam em salvar_empresa. |
 | `salvar_empresa` | `salvarEmpresa` | retaguarda | H18 | pronta | logado | Razão social, fantasia, CNPJ (dígitos conferidos), IE, regime, IBPT e endereço da loja. |
 | `salvar_evento_agenda` | `salvarEventoAgenda` | loja | O07 | pronta | logado | Novo compromisso ou edição: titulo, tipo, data, hora, loja (PNZ, LEM, ALL), responsável. |
 | `salvar_forma_pagamento` | `salvarFormaPagamento` | financeiro | H17 | pronta | logado | Tipo (credito, debito, pix, dinheiro, vale, outro), nome no caixa, maquininha ou conta (obrigatória em crédito/débito/PIX), taxa 0-30%, recebe em, troco, parcelamento, ativa. Nome + conta sem repetir. PRAZO e Crédito do cliente só ligam/desligam. |
@@ -256,6 +268,9 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `terminal_info` | `terminalInfo` | caixa | D01, D02, D22, D23, N01 | pronta | logado | Terminal, loja, usuário fixo, caixa aberto, fundo de troco sugerido e aviso das 23:30. |
 | `ticket_troca` | `ticketTroca` | vendas | D16 | pronta | logado | Ticket sem preços: T + número da venda e data limite da troca. |
 | `transferencias_resumo` | `transferenciasResumo` | estoque | H10 | pronta | logado | Quadros (transferências, unidades, valor a custo, itens desfeitos) e dias com transferência para marcar no calendário. |
+| `usuarios_admin_ligar_conta` | `usuariosAdminLigarConta` | acesso | usuarios-admin | pronta | só serviço | Só service_role: liga a conta criada no Auth ao usuário (auth_id e e-mail). |
+| `usuarios_admin_preparar` | `usuariosAdminPreparar` | acesso | H19, usuarios-admin | pronta | logado | Chamada pela função de borda usuarios-admin com o JWT de quem está logado: confere usuarios.gerenciar (ou token), usuário, e-mail e senha (mínimo 6 do GoTrue). |
+| `usuarios_senhas` | `usuariosSenhas` | acesso | H19 | pronta | logado | Por usuário: tem conta no Auth (entra no sistema) e tem senha (Abrir caixa/autorizar). Sem expor hash. |
 | `venda_detalhe` | `vendaDetalhe` | vendas | D16, D10, D17, D18, D19, N04, N08, D15 | pronta | logado | Venda completa: loja (cabeçalho do cupom), terminal, operador, cliente, itens (com cancelados), pagamentos, títulos, cancelamento, devoluções, NFC-e e ticket de troca. |
 | `vendas_abertas` | `vendasAbertas` | vendas | D04, N01, D22 | pronta | logado | Vendas abertas do terminal no aplicativo, em ordem (Venda 1, 2…), com itens, total e primeiro nome do cliente. |
 | `vendas_emitidas` | `vendasEmitidas` | vendas | D16, N04, N08 | pronta | logado | Lista do período (começa hoje). Filtros: todos, finalizados, cancelados, importados, devolvidos (DAV); autorizadas, canceladas, contingencia, rejeitadas (NFC-e). Busca por número, cliente ou produto. |

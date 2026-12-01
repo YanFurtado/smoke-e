@@ -1864,6 +1864,7 @@ export type Database = {
           loja_id: string
           nfce_id: string | null
           protocolo: string | null
+          situacao: string
           tipo: string
           usuario_id: string | null
           xml_path: string | null
@@ -1878,6 +1879,7 @@ export type Database = {
           loja_id: string
           nfce_id?: string | null
           protocolo?: string | null
+          situacao?: string
           tipo: string
           usuario_id?: string | null
           xml_path?: string | null
@@ -1892,6 +1894,7 @@ export type Database = {
           loja_id?: string
           nfce_id?: string | null
           protocolo?: string | null
+          situacao?: string
           tipo?: string
           usuario_id?: string | null
           xml_path?: string | null
@@ -1924,39 +1927,109 @@ export type Database = {
           },
         ]
       }
+      fiscal_aliquotas_sn: {
+        Row: {
+          competencia: string
+          fonte: string
+          informado_em: string
+          informado_por: string | null
+          loja_id: string
+          p_cbs_sn: number
+          p_ibs_sn: number
+        }
+        Insert: {
+          competencia: string
+          fonte?: string
+          informado_em?: string
+          informado_por?: string | null
+          loja_id: string
+          p_cbs_sn: number
+          p_ibs_sn: number
+        }
+        Update: {
+          competencia?: string
+          fonte?: string
+          informado_em?: string
+          informado_por?: string | null
+          loja_id?: string
+          p_cbs_sn?: number
+          p_ibs_sn?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fiscal_aliquotas_sn_informado_por_fkey"
+            columns: ["informado_por"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fiscal_aliquotas_sn_loja_id_fkey"
+            columns: ["loja_id"]
+            referencedRelation: "lojas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       fiscal_config: {
         Row: {
           ambiente: number
           atualizado_em: string
           atualizado_por: string | null
+          cancelamento_prazo_min: number
+          cativsn: string
           certificado_titular: string | null
           certificado_validade: string | null
+          crt: number
           csc_id: string | null
+          exigir_st_retido: boolean
+          ibscbs_informar_desde: string
           ibscbs_opcao: string
+          ibscbs_teste_homologacao: boolean
           loja_id: string
+          producao_liberada_em: string | null
+          producao_liberada_por: string | null
           rtc_versao: string | null
+          simples_com_gibscbs: boolean
         }
         Insert: {
           ambiente?: number
           atualizado_em?: string
           atualizado_por?: string | null
+          cancelamento_prazo_min?: number
+          cativsn?: string
           certificado_titular?: string | null
           certificado_validade?: string | null
+          crt?: number
           csc_id?: string | null
+          exigir_st_retido?: boolean
+          ibscbs_informar_desde?: string
           ibscbs_opcao?: string
+          ibscbs_teste_homologacao?: boolean
           loja_id: string
+          producao_liberada_em?: string | null
+          producao_liberada_por?: string | null
           rtc_versao?: string | null
+          simples_com_gibscbs?: boolean
         }
         Update: {
           ambiente?: number
           atualizado_em?: string
           atualizado_por?: string | null
+          cancelamento_prazo_min?: number
+          cativsn?: string
           certificado_titular?: string | null
           certificado_validade?: string | null
+          crt?: number
           csc_id?: string | null
+          exigir_st_retido?: boolean
+          ibscbs_informar_desde?: string
           ibscbs_opcao?: string
+          ibscbs_teste_homologacao?: boolean
           loja_id?: string
+          producao_liberada_em?: string | null
+          producao_liberada_por?: string | null
           rtc_versao?: string | null
+          simples_com_gibscbs?: boolean
         }
         Relationships: [
           {
@@ -1971,6 +2044,12 @@ export type Database = {
             referencedRelation: "lojas"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "fiscal_config_producao_liberada_por_fkey"
+            columns: ["producao_liberada_por"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
         ]
       }
       fiscal_segredos: {
@@ -1979,6 +2058,7 @@ export type Database = {
           certificado_path: string | null
           certificado_senha: string | null
           csc: string | null
+          csc_id: string | null
           loja_id: string
         }
         Insert: {
@@ -1986,6 +2066,7 @@ export type Database = {
           certificado_path?: string | null
           certificado_senha?: string | null
           csc?: string | null
+          csc_id?: string | null
           loja_id: string
         }
         Update: {
@@ -1993,6 +2074,7 @@ export type Database = {
           certificado_path?: string | null
           certificado_senha?: string | null
           csc?: string | null
+          csc_id?: string | null
           loja_id?: string
         }
         Relationships: [
@@ -2260,7 +2342,9 @@ export type Database = {
       }
       inutilizacoes: {
         Row: {
+          autorizador_id: string | null
           criado_em: string
+          cstat: string | null
           id: string
           justificativa: string
           loja_id: string
@@ -2270,9 +2354,13 @@ export type Database = {
           serie: number
           situacao: string
           usuario_id: string | null
+          xml_path: string | null
+          xmotivo: string | null
         }
         Insert: {
+          autorizador_id?: string | null
           criado_em?: string
+          cstat?: string | null
           id?: string
           justificativa: string
           loja_id: string
@@ -2282,9 +2370,13 @@ export type Database = {
           serie: number
           situacao?: string
           usuario_id?: string | null
+          xml_path?: string | null
+          xmotivo?: string | null
         }
         Update: {
+          autorizador_id?: string | null
           criado_em?: string
+          cstat?: string | null
           id?: string
           justificativa?: string
           loja_id?: string
@@ -2294,8 +2386,16 @@ export type Database = {
           serie?: number
           situacao?: string
           usuario_id?: string | null
+          xml_path?: string | null
+          xmotivo?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "inutilizacoes_autorizador_id_fkey"
+            columns: ["autorizador_id"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "inutilizacoes_loja_id_fkey"
             columns: ["loja_id"]
@@ -2446,9 +2546,13 @@ export type Database = {
           codigo: string
           codigo_ibge: string
           criado_em: string
+          descricao_curta: string | null
           endereco: string | null
+          google_avaliacoes: number | null
+          google_nota: number | null
           id: string
           ie: string | null
+          mapa_url: string | null
           nome: string
           nome_fantasia: string
           numero: string | null
@@ -2470,9 +2574,13 @@ export type Database = {
           codigo: string
           codigo_ibge: string
           criado_em?: string
+          descricao_curta?: string | null
           endereco?: string | null
+          google_avaliacoes?: number | null
+          google_nota?: number | null
           id?: string
           ie?: string | null
+          mapa_url?: string | null
           nome: string
           nome_fantasia: string
           numero?: string | null
@@ -2494,9 +2602,13 @@ export type Database = {
           codigo?: string
           codigo_ibge?: string
           criado_em?: string
+          descricao_curta?: string | null
           endereco?: string | null
+          google_avaliacoes?: number | null
+          google_nota?: number | null
           id?: string
           ie?: string | null
+          mapa_url?: string | null
           nome?: string
           nome_fantasia?: string
           numero?: string | null
@@ -2629,13 +2741,16 @@ export type Database = {
           danfe_path: string | null
           dh_cont: string | null
           dh_emi: string | null
+          ibscbs_modo: string | null
           id: string
           loja_id: string
           motivo_contingencia: string | null
           numero: number
           protocolo: string | null
+          rtc_versao: string | null
           serie: number
           situacao: string
+          tentativas: number
           terminal_id: string | null
           tp_emis: number
           tributos_aprox: number | null
@@ -2653,13 +2768,16 @@ export type Database = {
           danfe_path?: string | null
           dh_cont?: string | null
           dh_emi?: string | null
+          ibscbs_modo?: string | null
           id?: string
           loja_id: string
           motivo_contingencia?: string | null
           numero: number
           protocolo?: string | null
+          rtc_versao?: string | null
           serie: number
           situacao?: string
+          tentativas?: number
           terminal_id?: string | null
           tp_emis?: number
           tributos_aprox?: number | null
@@ -2677,13 +2795,16 @@ export type Database = {
           danfe_path?: string | null
           dh_cont?: string | null
           dh_emi?: string | null
+          ibscbs_modo?: string | null
           id?: string
           loja_id?: string
           motivo_contingencia?: string | null
           numero?: number
           protocolo?: string | null
+          rtc_versao?: string | null
           serie?: number
           situacao?: string
+          tentativas?: number
           terminal_id?: string | null
           tp_emis?: number
           tributos_aprox?: number | null
@@ -2709,6 +2830,88 @@ export type Database = {
             foreignKeyName: "nfce_venda_id_fkey"
             columns: ["venda_id"]
             referencedRelation: "vendas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nfce_itens_tributos: {
+        Row: {
+          base: number
+          cclass_trib: string | null
+          cst: string | null
+          modo: string
+          n_item: number
+          nfce_id: string
+          p_cbs: number | null
+          p_cbs_sn: number | null
+          p_ibs_mun: number | null
+          p_ibs_sn: number | null
+          p_ibs_uf: number | null
+          rtc_versao: string | null
+          tributos_aprox: number | null
+          v_cbs: number | null
+          v_cbs_sn: number | null
+          v_ibs: number | null
+          v_ibs_mun: number | null
+          v_ibs_sn: number | null
+          v_ibs_uf: number | null
+          venda_item_id: string | null
+        }
+        Insert: {
+          base: number
+          cclass_trib?: string | null
+          cst?: string | null
+          modo: string
+          n_item: number
+          nfce_id: string
+          p_cbs?: number | null
+          p_cbs_sn?: number | null
+          p_ibs_mun?: number | null
+          p_ibs_sn?: number | null
+          p_ibs_uf?: number | null
+          rtc_versao?: string | null
+          tributos_aprox?: number | null
+          v_cbs?: number | null
+          v_cbs_sn?: number | null
+          v_ibs?: number | null
+          v_ibs_mun?: number | null
+          v_ibs_sn?: number | null
+          v_ibs_uf?: number | null
+          venda_item_id?: string | null
+        }
+        Update: {
+          base?: number
+          cclass_trib?: string | null
+          cst?: string | null
+          modo?: string
+          n_item?: number
+          nfce_id?: string
+          p_cbs?: number | null
+          p_cbs_sn?: number | null
+          p_ibs_mun?: number | null
+          p_ibs_sn?: number | null
+          p_ibs_uf?: number | null
+          rtc_versao?: string | null
+          tributos_aprox?: number | null
+          v_cbs?: number | null
+          v_cbs_sn?: number | null
+          v_ibs?: number | null
+          v_ibs_mun?: number | null
+          v_ibs_sn?: number | null
+          v_ibs_uf?: number | null
+          venda_item_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nfce_itens_tributos_nfce_id_fkey"
+            columns: ["nfce_id"]
+            referencedRelation: "nfce"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nfce_itens_tributos_venda_item_id_fkey"
+            columns: ["venda_item_id"]
+            referencedRelation: "venda_itens"
             referencedColumns: ["id"]
           },
         ]
@@ -3199,6 +3402,9 @@ export type Database = {
           referencia: string | null
           site_destaque: boolean
           site_promocao: boolean
+          st_bc_ret_unit: number | null
+          st_icms_ret_unit: number | null
+          st_p_consumidor: number | null
           unidade: string
           unidade_tributavel: string | null
           visivel_site: boolean
@@ -3234,6 +3440,9 @@ export type Database = {
           referencia?: string | null
           site_destaque?: boolean
           site_promocao?: boolean
+          st_bc_ret_unit?: number | null
+          st_icms_ret_unit?: number | null
+          st_p_consumidor?: number | null
           unidade?: string
           unidade_tributavel?: string | null
           visivel_site?: boolean
@@ -3269,6 +3478,9 @@ export type Database = {
           referencia?: string | null
           site_destaque?: boolean
           site_promocao?: boolean
+          st_bc_ret_unit?: number | null
+          st_icms_ret_unit?: number | null
+          st_p_consumidor?: number | null
           unidade?: string
           unidade_tributavel?: string | null
           visivel_site?: boolean
@@ -3410,6 +3622,33 @@ export type Database = {
           },
         ]
       }
+      rtc_aliquotas: {
+        Row: {
+          cbs: number | null
+          fonte: string
+          ibs_mun: number
+          ibs_uf: number
+          vigencia_fim: string | null
+          vigencia_inicio: string
+        }
+        Insert: {
+          cbs?: number | null
+          fonte: string
+          ibs_mun: number
+          ibs_uf: number
+          vigencia_fim?: string | null
+          vigencia_inicio: string
+        }
+        Update: {
+          cbs?: number | null
+          fonte?: string
+          ibs_mun?: number
+          ibs_uf?: number
+          vigencia_fim?: string | null
+          vigencia_inicio?: string
+        }
+        Relationships: []
+      }
       tabelas_rtc: {
         Row: {
           codigo: string
@@ -3440,6 +3679,36 @@ export type Database = {
           versao?: string
           vigencia_fim?: string | null
           vigencia_inicio?: string | null
+        }
+        Relationships: []
+      }
+      tabelas_rtc_versoes: {
+        Row: {
+          contagens: Json
+          data_referencia: string
+          data_versao_db: string | null
+          descricao: string | null
+          sincronizado_em: string
+          versao: string
+          versao_app: string | null
+        }
+        Insert: {
+          contagens?: Json
+          data_referencia: string
+          data_versao_db?: string | null
+          descricao?: string | null
+          sincronizado_em?: string
+          versao: string
+          versao_app?: string | null
+        }
+        Update: {
+          contagens?: Json
+          data_referencia?: string
+          data_versao_db?: string | null
+          descricao?: string | null
+          sincronizado_em?: string
+          versao?: string
+          versao_app?: string | null
         }
         Relationships: []
       }
@@ -4331,6 +4600,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      abandonar_nfce_rejeitada: {
+        Args: { p_motivo: string; p_token?: string; p_venda_id: string }
+        Returns: undefined
+      }
       abrir_caixa: {
         Args: { p_fundo_troco?: number; p_senha: string; p_terminal_id: string }
         Returns: string
@@ -4453,7 +4726,12 @@ export type Database = {
         Returns: string
       }
       caixa_geral: {
-        Args: { p_ate: string; p_de: string; p_loja_id: string }
+        Args: {
+          p_ate: string
+          p_de: string
+          p_loja_id: string
+          p_operador_id?: string
+        }
         Returns: {
           caixa_id: string
           categoria: string
@@ -4463,6 +4741,7 @@ export type Database = {
           id: string
           tipo: string
           usuario: string
+          usuario_id: string
           valor: number
         }[]
       }
@@ -4473,6 +4752,7 @@ export type Database = {
           fechado_em: string
           id: string
           operador: string
+          operador_id: string
           situacao: string
           tem_divergencia: boolean
           terminal: number
@@ -4834,6 +5114,51 @@ export type Database = {
           venda_id: string
         }[]
       }
+      fiscal_gravar_segredos: {
+        Args: { p_dados: Json; p_loja_id: string }
+        Returns: undefined
+      }
+      fiscal_gravar_tabelas_rtc: {
+        Args: { p_tabelas: Json; p_versao: Json }
+        Returns: Json
+      }
+      fiscal_preparar_emissao: {
+        Args: { p_contingencia?: Json; p_nfce_id: string }
+        Returns: Json
+      }
+      fiscal_preparar_evento: {
+        Args: {
+          p_justificativa?: string
+          p_nfce_id: string
+          p_tipo: string
+          p_token?: string
+        }
+        Returns: Json
+      }
+      fiscal_preparar_inutilizacao: {
+        Args: {
+          p_justificativa: string
+          p_loja_id: string
+          p_numero_final: number
+          p_numero_inicial: number
+          p_serie: number
+          p_token?: string
+        }
+        Returns: Json
+      }
+      fiscal_registrar_evento: {
+        Args: { p_evento_id: string; p_retorno: Json }
+        Returns: undefined
+      }
+      fiscal_registrar_inutilizacao: {
+        Args: { p_inutilizacao_id: string; p_retorno: Json }
+        Returns: undefined
+      }
+      fiscal_registrar_tributos: {
+        Args: { p_itens: Json; p_nfce_id: string; p_totais?: Json }
+        Returns: undefined
+      }
+      fiscal_segredos_loja: { Args: { p_loja_id: string }; Returns: Json }
       formas_pagamento_caixa: {
         Args: { p_cliente_id?: string; p_loja_id: string }
         Returns: {
@@ -4999,15 +5324,22 @@ export type Database = {
           bairros: Json
           cep: string
           cidade: string
+          cnpj: string
           codigo: string
           desconto_pix_pct: number
+          descricao_curta: string
           endereco: string
           eta: string
+          google_avaliacoes: number
+          google_nota: number
           horarios: Json
+          mapa_url: string
           nome: string
+          nome_fantasia: string
           numero: string
           promo_3por2: boolean
           provisorio: boolean
+          razao_social: string
           telefone: string
           uf: string
           whatsapp: string
@@ -5055,13 +5387,16 @@ export type Database = {
           danfe_path: string | null
           dh_cont: string | null
           dh_emi: string | null
+          ibscbs_modo: string | null
           id: string
           loja_id: string
           motivo_contingencia: string | null
           numero: number
           protocolo: string | null
+          rtc_versao: string | null
           serie: number
           situacao: string
+          tentativas: number
           terminal_id: string | null
           tp_emis: number
           tributos_aprox: number | null
@@ -5226,6 +5561,16 @@ export type Database = {
         Args: { p_dados: Json; p_loja: string }
         Returns: undefined
       }
+      salvar_aliquota_sn: {
+        Args: {
+          p_cbs: number
+          p_competencia: string
+          p_ibs: number
+          p_loja_id: string
+          p_token?: string
+        }
+        Returns: undefined
+      }
       salvar_bairro_entrega: {
         Args: {
           p_ativo?: boolean
@@ -5265,6 +5610,10 @@ export type Database = {
       salvar_conta_pagar: {
         Args: { p_dados: Json; p_id: string; p_loja_id: string }
         Returns: string
+      }
+      salvar_dados_publicos_loja: {
+        Args: { p_dados: Json; p_loja_id: string; p_token?: string }
+        Returns: undefined
       }
       salvar_empresa: {
         Args: { p_dados: Json; p_loja_id: string; p_token?: string }
@@ -5389,6 +5738,28 @@ export type Database = {
       transferencias_resumo: {
         Args: { p_ate: string; p_de: string; p_loja_id: string }
         Returns: Json
+      }
+      usuarios_admin_ligar_conta: {
+        Args: { p_auth_id: string; p_email: string; p_usuario_id: string }
+        Returns: undefined
+      }
+      usuarios_admin_preparar: {
+        Args: {
+          p_acao: string
+          p_email?: string
+          p_senha?: string
+          p_token?: string
+          p_usuario_id: string
+        }
+        Returns: Json
+      }
+      usuarios_senhas: {
+        Args: never
+        Returns: {
+          tem_conta: boolean
+          tem_senha: boolean
+          usuario_id: string
+        }[]
       }
       venda_detalhe: { Args: { p_venda_id: string }; Returns: Json }
       vendas_abertas: {
