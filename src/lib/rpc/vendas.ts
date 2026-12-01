@@ -96,7 +96,7 @@ export async function preVisualizarCupom(args: Args<'pre_visualizar_cupom'>): Pr
   return (await chamar('pre_visualizar_cupom', args)) as unknown as VendaDetalhe
 }
 
-/** Produtos que voltam à frente, dinheiro a devolver, crédito que volta, estornos e bloqueios (devolução, parcela paga, importado).
+/** Produtos que voltam à frente, dinheiro a devolver, crédito que volta, estornos e bloqueios (devolução, parcela paga, importado). NFC-e com nota autorizada (ou em contingência) não cancela por aqui: "Cancele a NFC-e primeiro" (N06); o cancelamento da nota cancela a venda.
  * Telas: D17 · situação: pronta */
 export async function previaCancelamento(args: Args<'previa_cancelamento'>): Promise<PreviaCancelamento> {
   return (await chamar('previa_cancelamento', args)) as unknown as PreviaCancelamento

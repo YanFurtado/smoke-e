@@ -463,6 +463,7 @@ export type Database = {
           multa: number
           recibo_id: string | null
           usuario_id: string
+          uuid_local: string | null
           valor_pago: number
         }
         Insert: {
@@ -480,6 +481,7 @@ export type Database = {
           multa?: number
           recibo_id?: string | null
           usuario_id: string
+          uuid_local?: string | null
           valor_pago: number
         }
         Update: {
@@ -497,6 +499,7 @@ export type Database = {
           multa?: number
           recibo_id?: string | null
           usuario_id?: string
+          uuid_local?: string | null
           valor_pago?: number
         }
         Relationships: [
@@ -722,6 +725,49 @@ export type Database = {
           visivel_site?: boolean
         }
         Relationships: []
+      }
+      chamado_eventos: {
+        Row: {
+          chamado_id: string
+          criado_em: string
+          id: string
+          ordem: number
+          texto: string | null
+          tipo: string
+          usuario_id: string
+        }
+        Insert: {
+          chamado_id: string
+          criado_em?: string
+          id?: string
+          ordem?: never
+          texto?: string | null
+          tipo: string
+          usuario_id: string
+        }
+        Update: {
+          chamado_id?: string
+          criado_em?: string
+          id?: string
+          ordem?: never
+          texto?: string | null
+          tipo?: string
+          usuario_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chamado_eventos_chamado_id_fkey"
+            columns: ["chamado_id"]
+            referencedRelation: "chamados"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chamado_eventos_usuario_id_fkey"
+            columns: ["usuario_id"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       chamados: {
         Row: {
@@ -1751,6 +1797,7 @@ export type Database = {
           saldo_depois: number
           tipo: string
           usuario_id: string | null
+          uuid_local: string | null
         }
         Insert: {
           caixa_id?: string | null
@@ -1770,6 +1817,7 @@ export type Database = {
           saldo_depois: number
           tipo: string
           usuario_id?: string | null
+          uuid_local?: string | null
         }
         Update: {
           caixa_id?: string | null
@@ -1789,6 +1837,7 @@ export type Database = {
           saldo_depois?: number
           tipo?: string
           usuario_id?: string | null
+          uuid_local?: string | null
         }
         Relationships: [
           {
@@ -1975,6 +2024,7 @@ export type Database = {
           ambiente: number
           atualizado_em: string
           atualizado_por: string | null
+          cancelamento_prazo_base: string
           cancelamento_prazo_min: number
           cativsn: string
           certificado_titular: string | null
@@ -1990,11 +2040,13 @@ export type Database = {
           producao_liberada_por: string | null
           rtc_versao: string | null
           simples_com_gibscbs: boolean
+          transmissao_expira_seg: number
         }
         Insert: {
           ambiente?: number
           atualizado_em?: string
           atualizado_por?: string | null
+          cancelamento_prazo_base?: string
           cancelamento_prazo_min?: number
           cativsn?: string
           certificado_titular?: string | null
@@ -2010,11 +2062,13 @@ export type Database = {
           producao_liberada_por?: string | null
           rtc_versao?: string | null
           simples_com_gibscbs?: boolean
+          transmissao_expira_seg?: number
         }
         Update: {
           ambiente?: number
           atualizado_em?: string
           atualizado_por?: string | null
+          cancelamento_prazo_base?: string
           cancelamento_prazo_min?: number
           cativsn?: string
           certificado_titular?: string | null
@@ -2030,6 +2084,7 @@ export type Database = {
           producao_liberada_por?: string | null
           rtc_versao?: string | null
           simples_com_gibscbs?: boolean
+          transmissao_expira_seg?: number
         }
         Relationships: [
           {
@@ -2741,6 +2796,7 @@ export type Database = {
           danfe_path: string | null
           dh_cont: string | null
           dh_emi: string | null
+          dh_recbto: string | null
           ibscbs_modo: string | null
           id: string
           loja_id: string
@@ -2753,6 +2809,7 @@ export type Database = {
           tentativas: number
           terminal_id: string | null
           tp_emis: number
+          transmitindo_desde: string | null
           tributos_aprox: number | null
           valor_total: number
           venda_id: string
@@ -2768,6 +2825,7 @@ export type Database = {
           danfe_path?: string | null
           dh_cont?: string | null
           dh_emi?: string | null
+          dh_recbto?: string | null
           ibscbs_modo?: string | null
           id?: string
           loja_id: string
@@ -2780,6 +2838,7 @@ export type Database = {
           tentativas?: number
           terminal_id?: string | null
           tp_emis?: number
+          transmitindo_desde?: string | null
           tributos_aprox?: number | null
           valor_total: number
           venda_id: string
@@ -2795,6 +2854,7 @@ export type Database = {
           danfe_path?: string | null
           dh_cont?: string | null
           dh_emi?: string | null
+          dh_recbto?: string | null
           ibscbs_modo?: string | null
           id?: string
           loja_id?: string
@@ -2807,6 +2867,7 @@ export type Database = {
           tentativas?: number
           terminal_id?: string | null
           tp_emis?: number
+          transmitindo_desde?: string | null
           tributos_aprox?: number | null
           valor_total?: number
           venda_id?: string
@@ -3405,6 +3466,8 @@ export type Database = {
           st_bc_ret_unit: number | null
           st_icms_ret_unit: number | null
           st_p_consumidor: number | null
+          tamanho: string | null
+          tipo_papel: string | null
           unidade: string
           unidade_tributavel: string | null
           visivel_site: boolean
@@ -3443,6 +3506,8 @@ export type Database = {
           st_bc_ret_unit?: number | null
           st_icms_ret_unit?: number | null
           st_p_consumidor?: number | null
+          tamanho?: string | null
+          tipo_papel?: string | null
           unidade?: string
           unidade_tributavel?: string | null
           visivel_site?: boolean
@@ -3481,6 +3546,8 @@ export type Database = {
           st_bc_ret_unit?: number | null
           st_icms_ret_unit?: number | null
           st_p_consumidor?: number | null
+          tamanho?: string | null
+          tipo_papel?: string | null
           unidade?: string
           unidade_tributavel?: string | null
           visivel_site?: boolean
@@ -3942,6 +4009,7 @@ export type Database = {
           observacao: string | null
           origem: string
           usuario_id: string
+          uuid_local: string | null
         }
         Insert: {
           criado_em?: string
@@ -3952,6 +4020,7 @@ export type Database = {
           observacao?: string | null
           origem: string
           usuario_id: string
+          uuid_local?: string | null
         }
         Update: {
           criado_em?: string
@@ -3962,6 +4031,7 @@ export type Database = {
           observacao?: string | null
           origem?: string
           usuario_id?: string
+          uuid_local?: string | null
         }
         Relationships: [
           {
@@ -4930,6 +5000,9 @@ export type Database = {
           p_substitui_recibo_id?: string
           p_titulo_ids: string[]
           p_token?: string
+          p_token_desconto?: string
+          p_token_dispensa?: string
+          p_uuid_local?: string
           p_valor_pago: number
         }
         Returns: string
@@ -5024,6 +5097,7 @@ export type Database = {
           p_produto_id: string
           p_quantidade: number
           p_token?: string
+          p_uuid_local?: string
         }
         Returns: string
       }
@@ -5052,6 +5126,15 @@ export type Database = {
           situacao: string
         }[]
       }
+      estoque_reservado: {
+        Args: { p_loja_id: string; p_produto_ids?: string[] }
+        Returns: {
+          disponivel: number
+          frente: number
+          produto_id: string
+          reservado: number
+        }[]
+      }
       estoque_saida: {
         Args: {
           p_local: string
@@ -5061,6 +5144,7 @@ export type Database = {
           p_produto_id: string
           p_quantidade: number
           p_token?: string
+          p_uuid_local?: string
         }
         Returns: string
       }
@@ -5072,6 +5156,7 @@ export type Database = {
           p_observacao?: string
           p_origem: string
           p_token?: string
+          p_uuid_local?: string
         }
         Returns: string
       }
@@ -5087,12 +5172,13 @@ export type Database = {
       excluir_evento_agenda: { Args: { p_id: string }; Returns: undefined }
       excluir_fornecedor: { Args: { p_id: string }; Returns: undefined }
       extrato_cliente: { Args: { p_cliente_id: string }; Returns: Json }
-      fazer_backup: { Args: never; Returns: string }
+      fazer_backup: { Args: { p_token?: string }; Returns: string }
       fechar_caixa: {
         Args: { p_caixa_id: string; p_valores_informados?: Json }
         Returns: Json
       }
       ficha_cliente: { Args: { p_cliente_id: string }; Returns: Json }
+      ficha_prazo: { Args: { p_cliente_id: string }; Returns: Json }
       finalizar_venda: {
         Args: {
           p_acrescimo?: number
@@ -5118,8 +5204,18 @@ export type Database = {
         Args: { p_acao: string; p_loja_id: string; p_token?: string }
         Returns: undefined
       }
+      fiscal_conferir_segredos: {
+        Args: { p_acao: string; p_loja_id: string; p_token?: string }
+        Returns: Json
+      }
       fiscal_gravar_segredos: {
-        Args: { p_dados: Json; p_loja_id: string }
+        Args: {
+          p_acao?: string
+          p_dados: Json
+          p_loja_id: string
+          p_token?: string
+          p_usuario_id?: string
+        }
         Returns: undefined
       }
       fiscal_gravar_tabelas_rtc: {
@@ -5167,6 +5263,8 @@ export type Database = {
         Args: { p_cliente_id?: string; p_loja_id: string }
         Returns: {
           aceita_troco: boolean
+          conta_nome: string
+          conta_tipo: string
           id: string
           max_parcelas: number
           nome: string
@@ -5191,6 +5289,7 @@ export type Database = {
           p_destino?: string
           p_itens: Json
           p_loja_id: string
+          p_token?: string
           p_vencimento?: string
           p_xml: string
         }
@@ -5290,6 +5389,8 @@ export type Database = {
           preco_atacado: number
           promocao_3por2: boolean
           qtd_min_atacado: number
+          tamanho: string
+          tipo_papel: string
           unidade: string
         }[]
       }
@@ -5314,8 +5415,14 @@ export type Database = {
         Args: { p_loja: string; p_pedido: Json }
         Returns: {
           codigo: string
+          criado_em: string
+          desconto_pix: number
+          desconto_promocao: number
+          itens: Json
           mensagem_whatsapp: string
           pedido_id: string
+          subtotal: number
+          taxa_entrega: number
           total: number
           whatsapp_loja: string
         }[]
@@ -5349,14 +5456,32 @@ export type Database = {
           whatsapp: string
         }[]
       }
+      loja_pedido_por_uuid: {
+        Args: { p_uuid_local: string }
+        Returns: {
+          codigo: string
+          criado_em: string
+          desconto_pix: number
+          desconto_promocao: number
+          itens: Json
+          mensagem_whatsapp: string
+          pedido_id: string
+          subtotal: number
+          taxa_entrega: number
+          total: number
+          whatsapp_loja: string
+        }[]
+      }
       meus_chamados: {
         Args: { p_aba?: string; p_ate?: string; p_de?: string }
         Returns: {
           aberto_por: string
           categoria: string
           concluido_em: string
+          concluido_por: string
           criado_em: string
           descricao: string
+          eventos: Json
           id: string
           para: string
           resposta: string
@@ -5370,6 +5495,8 @@ export type Database = {
           p_chave?: string
           p_cstat?: string
           p_danfe_path?: string
+          p_dh_emi?: string
+          p_dh_recbto?: string
           p_nfce_id: string
           p_protocolo?: string
           p_situacao: string
@@ -5391,6 +5518,7 @@ export type Database = {
           danfe_path: string | null
           dh_cont: string | null
           dh_emi: string | null
+          dh_recbto: string | null
           ibscbs_modo: string | null
           id: string
           loja_id: string
@@ -5403,6 +5531,7 @@ export type Database = {
           tentativas: number
           terminal_id: string | null
           tp_emis: number
+          transmitindo_desde: string | null
           tributos_aprox: number | null
           valor_total: number
           venda_id: string
@@ -5427,6 +5556,7 @@ export type Database = {
           compra_em: string
           dias_atraso: number
           juros: number
+          loja_id: string
           multa: number
           pago: number
           parcela: number
@@ -5468,8 +5598,11 @@ export type Database = {
       }
       rastrear_produto: {
         Args: {
+          p_antes?: string
+          p_antes_id?: string
           p_ate?: string
           p_de?: string
+          p_limite?: number
           p_loja_id: string
           p_produto_id: string
         }
@@ -5486,6 +5619,7 @@ export type Database = {
           saldo_antes: number
           saldo_depois: number
           tipo: string
+          total: number
           usuario: string
         }[]
       }
@@ -5742,6 +5876,10 @@ export type Database = {
       transferencias_resumo: {
         Args: { p_ate: string; p_de: string; p_loja_id: string }
         Returns: Json
+      }
+      tratar_nfce_denegada: {
+        Args: { p_motivo: string; p_token?: string; p_venda_id: string }
+        Returns: undefined
       }
       usuarios_admin_ligar_conta: {
         Args: { p_auth_id: string; p_email: string; p_usuario_id: string }

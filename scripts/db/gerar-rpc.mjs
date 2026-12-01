@@ -40,6 +40,8 @@ const LINHA_UNICA = new Set([
   'lancar_item', 'finalizar_venda', 'alterar_preco_item', 'loja_criar_pedido', 'colaborador_entrar', 'proxima_nfce', 'ticket_troca',
   'estoque_contagens', 'clientes_contagens', 'registrar_venda_offline',
 ])
+// Devolvem uma linha ou nenhuma: o wrapper devolve o objeto ou null.
+const LINHA_OPCIONAL = new Set(['loja_pedido_por_uuid'])
 const ARQUIVO_AREA = { base: 'acesso', relatorios: 'retaguarda' }
 
 const camel = (s) => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase())
@@ -84,9 +86,10 @@ for (const [arq, lista] of Object.entries(porArea).sort()) {
     if (f.retorno) {
       usados.add(f.retorno)
       retornos.add(f.retorno)
-      tipo = LINHA_UNICA.has(f.nome) ? `${f.retorno}` : f.tabela ? `${f.retorno}[]` : f.retorno
+      tipo = LINHA_OPCIONAL.has(f.nome) ? `${f.retorno} | null` : LINHA_UNICA.has(f.nome) ? `${f.retorno}` : f.tabela ? `${f.retorno}[]` : f.retorno
       expr = LINHA_UNICA.has(f.nome) ? `primeira(await chamar('${f.nome}', ${passa}))` : `(await chamar('${f.nome}', ${passa})) as unknown`
-      expr = LINHA_UNICA.has(f.nome) ? `${expr} as unknown as ${tipo}` : `${expr} as ${tipo}`
+      expr = LINHA_OPCIONAL.has(f.nome) ? `((await chamar('${f.nome}', ${passa})) as unknown as ${f.retorno}[])[0] ?? null`
+        : LINHA_UNICA.has(f.nome) ? `${expr} as unknown as ${tipo}` : `${expr} as ${tipo}`
     } else if (LINHA_UNICA.has(f.nome)) {
       tipo = `Retorno<'${f.nome}'>[number]`
       expr = `primeira(await chamar('${f.nome}', ${passa}))`

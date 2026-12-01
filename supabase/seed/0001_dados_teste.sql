@@ -261,6 +261,7 @@ begin
           begin
             perform public.finalizar_venda(vid, jsonb_build_array(jsonb_build_object('forma_id', forma.id, 'valor', total)), 0, 0,
               jsonb_build_object('parcelas', 1 + (random() * 2)::int, 'primeiro_vencimento', d + 30));
+            update public.vendas set situacao = 'finalizada' where id = vid and situacao = 'aguardando_autorizacao';   -- P15: como se a SEFAZ já tivesse autorizado
             nvendas := nvendas + 1;
             continue;
           exception when others then
@@ -272,6 +273,7 @@ begin
         pag := jsonb_build_array(jsonb_build_object('forma_id', forma.id,
                  'valor', case when forma.tipo = 'dinheiro' then ceil(total / 10) * 10 else total end));
         perform public.finalizar_venda(vid, pag);
+        update public.vendas set situacao = 'finalizada' where id = vid and situacao = 'aguardando_autorizacao';   -- P15: NFC-e fica aguardando; no seed a SEFAZ já autorizou
         nvendas := nvendas + 1;
         -- 2% canceladas depois de finalizadas (supervisor)
         if random() < 0.02 then
