@@ -82,7 +82,7 @@ describe('D22 · Fechamento de caixa', () => {
     expect(m.lerResumo).toHaveBeenCalledWith('cx-1')
     expect(screen.getAllByText('R$ 6.361,70').length).toBeGreaterThan(0)
     expect(screen.getByText('R$ 4.806,70')).toBeInTheDocument()
-    expect(screen.getByText('38 vendas')).toBeInTheDocument()
+    expect(screen.getByText('38 vendas · 1 cancelado (R$ 45,00)')).toBeInTheDocument()
     expect(screen.getByText('R$ 1.939,00')).toBeInTheDocument()
     expect(screen.getByText('14 notas')).toBeInTheDocument()
     const formas = screen.getByRole('region', { name: 'Recebido por forma de pagamento' })
@@ -93,18 +93,48 @@ describe('D22 · Fechamento de caixa', () => {
     expect(within(mov).getByText('734,50')).toBeInTheDocument()
   })
 
-  it('CX-06 · cancelados e PRAZO abatido na tela e no comprovante, a partir do resumo do servidor', async () => {
+  it('CX-06 · PRAZO: vendido e abatido ficam embaixo da própria linha do PRAZO, não no cartão da gaveta', async () => {
     montar()
     await cabecalho()
-    const mov = screen.getByRole('region', { name: 'Movimentos do caixa' })
-    expect(within(mov).getByText('DAVs cancelados (1)')).toBeInTheDocument()
-    expect(within(mov).getByText('45,00')).toBeInTheDocument()
-    expect(within(mov).getByText('Abatido no PRAZO')).toBeInTheDocument()
-    expect(within(mov).getByText('-43,65')).toBeInTheDocument()
-    expect(within(mov).queryByText('NFC-e canceladas')).not.toBeInTheDocument()
     const formas = screen.getByRole('region', { name: 'Recebido por forma de pagamento' })
+    expect(within(formas).getByText('PRAZO (líquido)')).toBeInTheDocument()
     expect(within(formas).getByText('Vendido a prazo')).toBeInTheDocument()
     expect(within(formas).getByText('324,00')).toBeInTheDocument()
+    expect(within(formas).getByText('Abatido')).toBeInTheDocument()
+    expect(within(formas).getByText('-43,65')).toBeInTheDocument()
+    const mov = screen.getByRole('region', { name: 'Movimentos do caixa' })
+    expect(within(mov).queryByText(/Abatido/)).not.toBeInTheDocument() // o cartão da gaveta só tem o que mexe no dinheiro
+    expect(within(mov).queryByText(/cancelad/i)).not.toBeInTheDocument()
+  })
+
+  it('CX-06 · cancelados no quadro do DAV (quantidade e valor) e as NFC-e canceladas no quadro da NFC-e', async () => {
+    m.lerResumo.mockResolvedValue(resumoExemplo({ nfce_canceladas: 2, davs_sem_nota: 3 }))
+    montar()
+    await cabecalho()
+    expect(screen.getByText('38 vendas · 3 sem NFC-e · 1 cancelado (R$ 45,00)')).toBeInTheDocument()
+    expect(screen.getByText('14 notas · 2 canceladas')).toBeInTheDocument()
+  })
+
+  it('CX-06 · sem cancelamento, os quadros ficam como eram; um cancelado só no singular', async () => {
+    m.lerResumo.mockResolvedValue(resumoExemplo({ davs_cancelados: 0, davs_cancelados_valor: 0, nfce_canceladas: 1 }))
+    montar()
+    await cabecalho()
+    expect(screen.getByText('38 vendas')).toBeInTheDocument()
+    expect(screen.getByText('14 notas · 1 cancelada')).toBeInTheDocument()
+  })
+
+  it('CX-06 · servidor antigo (sem os campos novos): quadros e cartões sem as linhas novas', async () => {
+    m.lerResumo.mockResolvedValue(resumoExemplo({ davs_cancelados: undefined, davs_cancelados_valor: undefined, nfce_canceladas: undefined, prazo_bruto: undefined, prazo_abatido: undefined }))
+    montar()
+    await cabecalho()
+    expect(screen.getByText('38 vendas')).toBeInTheDocument()
+    expect(screen.getByText('14 notas')).toBeInTheDocument()
+    expect(screen.queryByText('Vendido a prazo')).not.toBeInTheDocument()
+  })
+
+  it('CX-06 · cancelados e PRAZO abatido saem também no comprovante', async () => {
+    montar()
+    await cabecalho()
     const bobina = screen.getByRole('document', { name: 'Comprovante de fechamento' })
     expect(within(bobina).getByText(/Cancelados 1/)).toBeInTheDocument()
   })
