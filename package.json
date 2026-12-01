@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:rpc": "node tests/rpc/executar.ts",
+    "test:rpc:concorrente": "node tests/rpc/banco/BD-04-numeracao-concorrente.ts",
     "e2e": "playwright test",
     "e2e:capturas": "PDV_CAPTURAS=1 playwright test --grep @captura",
     "test:fiscal": "vitest run --config supabase/functions/fiscal-comum/vitest.config.ts"
