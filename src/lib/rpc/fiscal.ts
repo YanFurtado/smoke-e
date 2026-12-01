@@ -1,9 +1,16 @@
 // Gerado por scripts/db/gerar-rpc.mjs a partir dos comentários das funções no banco. Não editar à mão.
 /* eslint-disable */
 import { chamar, primeira, ErroRpc, type Args, type Retorno } from './_base'
+import type { PreparoEmissao } from './tipos-retorno'
 
 void ErroRpc
 void primeira
+
+/** P15: desiste da NFC-e rejeitada (senha do supervisor): a venda é cancelada (estoque e crédito voltam; DAV importado volta a finalizado) e o número fica para inutilizar (fiscal_preparar_inutilizacao).
+ * Telas: N07 · situação: pronta */
+export async function abandonarNfceRejeitada(args: Args<'abandonar_nfce_rejeitada'>): Promise<Retorno<'abandonar_nfce_rejeitada'>> {
+  return await chamar('abandonar_nfce_rejeitada', args)
+}
 
 /** Justificativa com 15+ caracteres, prazo da UF, token de fiscal.cancelar_nfce; evento 110111/110112.
  * Telas: N06 · NÃO IMPLEMENTADA (o banco responde nao_implementado) */
@@ -17,13 +24,67 @@ export async function configFiscal(args: Args<'config_fiscal'>): Promise<Retorno
   return await chamar('config_fiscal', args)
 }
 
+/** Só service_role: grava certificado e CSC já cifrados (v1:); validade e titular do certificado vão para fiscal_config.
+ * Telas: H25,servico-fiscal · situação: pronta · só service_role */
+export async function fiscalGravarSegredos(args: Args<'fiscal_gravar_segredos'>): Promise<Retorno<'fiscal_gravar_segredos'>> {
+  return await chamar('fiscal_gravar_segredos', args)
+}
+
+/** Só service_role: grava CST, cClassTrib e NCM vigentes com a versão e atualiza a versão em uso.
+ * Telas: H25,servico-fiscal · situação: pronta · só service_role */
+export async function fiscalGravarTabelasRtc(args: Args<'fiscal_gravar_tabelas_rtc'>): Promise<Retorno<'fiscal_gravar_tabelas_rtc'>> {
+  return await chamar('fiscal_gravar_tabelas_rtc', args)
+}
+
+/** Payload da NFC-e para o nfe-service (sem segredos), com IBS/CBS por item e hora do servidor.
+ * Telas: N01,N02,N05,N07 · situação: pronta */
+export async function fiscalPrepararEmissao(args: Args<'fiscal_preparar_emissao'>): Promise<PreparoEmissao> {
+  return (await chamar('fiscal_preparar_emissao', args)) as unknown as PreparoEmissao
+}
+
+/** Consulta ou cancelamento (110111/110112): justificativa 15+, prazo da UF pela hora do servidor, token de fiscal.cancelar_nfce. Devolve o pacote para o serviço.
+ * Telas: N04,N06 · situação: pronta */
+export async function fiscalPrepararEvento(args: Args<'fiscal_preparar_evento'>): Promise<Retorno<'fiscal_preparar_evento'>> {
+  return await chamar('fiscal_preparar_evento', args)
+}
+
+/** Inutilização de faixa já tirada da série, sem nota autorizada, pendente ou em contingência; token de fiscal.inutilizar.
+ * Telas: N07,H25 · situação: pronta */
+export async function fiscalPrepararInutilizacao(args: Args<'fiscal_preparar_inutilizacao'>): Promise<Retorno<'fiscal_preparar_inutilizacao'>> {
+  return await chamar('fiscal_preparar_inutilizacao', args)
+}
+
+/** Só service_role: retorno do evento; cancelamento registrado marca a NFC-e cancelada.
+ * Telas: servico-fiscal · situação: pronta · só service_role */
+export async function fiscalRegistrarEvento(args: Args<'fiscal_registrar_evento'>): Promise<Retorno<'fiscal_registrar_evento'>> {
+  return await chamar('fiscal_registrar_evento', args)
+}
+
+/** Só service_role: retorno da inutilização; homologada marca as NFC-e rejeitadas da faixa como inutilizadas.
+ * Telas: servico-fiscal · situação: pronta · só service_role */
+export async function fiscalRegistrarInutilizacao(args: Args<'fiscal_registrar_inutilizacao'>): Promise<Retorno<'fiscal_registrar_inutilizacao'>> {
+  return await chamar('fiscal_registrar_inutilizacao', args)
+}
+
+/** Só service_role: grava os tributos aproximados (Lei 12.741) devolvidos pelo serviço por item.
+ * Telas: servico-fiscal · situação: pronta · só service_role */
+export async function fiscalRegistrarTributos(args: Args<'fiscal_registrar_tributos'>): Promise<Retorno<'fiscal_registrar_tributos'>> {
+  return await chamar('fiscal_registrar_tributos', args)
+}
+
+/** Só service_role: segredos cifrados da loja (certificado, senha v1:, CSC v1:, id do CSC) para o nfe-service.
+ * Telas: servico-fiscal · situação: pronta · só service_role */
+export async function fiscalSegredosLoja(args: Args<'fiscal_segredos_loja'>): Promise<Retorno<'fiscal_segredos_loja'>> {
+  return await chamar('fiscal_segredos_loja', args)
+}
+
 /** Inutiliza faixa de números da série (rejeição abandonada, P15).
  * Telas: N07,H25 · NÃO IMPLEMENTADA (o banco responde nao_implementado) */
 export async function inutilizarNumeracao(args: Args<'inutilizar_numeracao'>): Promise<Retorno<'inutilizar_numeracao'>> {
   return await chamar('inutilizar_numeracao', args)
 }
 
-/** Só service_role: grava o retorno da SEFAZ (autorizada, contingência, rejeitada…).
+/** Só service_role: grava o retorno da SEFAZ. Autorizada ou contingência finaliza a venda (P15); rejeitada deixa aguardando com o mesmo número.
  * Telas: servico-fiscal · situação: pronta · só service_role */
 export async function nfceAtualizar(args: Args<'nfce_atualizar'>): Promise<Retorno<'nfce_atualizar'>> {
   return await chamar('nfce_atualizar', args)
@@ -41,7 +102,13 @@ export async function proximaNfce(args: Args<'proxima_nfce'>): Promise<Retorno<'
   return primeira(await chamar('proxima_nfce', args))
 }
 
-/** Ambiente (1 produção, 2 homologação), CSC e id, opção IBS/CBS (dentro_das, por_fora). O certificado A1 vai pelo serviço fiscal.
+/** Alíquotas efetivas de IBS e CBS do Simples (PGDAS-D) da competência.
+ * Telas: H25 · situação: pronta */
+export async function salvarAliquotaSn(args: Args<'salvar_aliquota_sn'>): Promise<Retorno<'salvar_aliquota_sn'>> {
+  return await chamar('salvar_aliquota_sn', args)
+}
+
+/** Ambiente (produção só depois de liberar_producao pelo administrador), id do CSC, opção IBS/CBS, CRT, cAtivSN, datas e chaves do IBS/CBS, ST retido, prazo de cancelamento. CSC e certificado não passam por aqui (fiscal_gravar_segredos, cifrado v1:).
  * Telas: H25 · situação: pronta */
 export async function salvarConfigFiscal(args: Args<'salvar_config_fiscal'>): Promise<Retorno<'salvar_config_fiscal'>> {
   return await chamar('salvar_config_fiscal', args)
