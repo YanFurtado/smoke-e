@@ -1,8 +1,8 @@
 // H14 · Ficha do cliente a prazo (/host/financeiro/receber/<cliente_id>) · FI-01. Esc volta para a lista (H13).
 // Cabeçalho com limite, em aberto, vencido e disponível; Cobrar no WhatsApp, Extrato e Limite e bloqueio
 // (senha do administrador; limite abaixo do devido aceito com o aviso do banco). Abas Parcelas (multa e juros
-// do banco, marcar e Dar baixa → H15), Compras a prazo e Pagamentos e recibos. Recibo e Desfazer baixa (H16)
-// chegam na próxima onda: os botões já estão aqui e avisam.
+// do banco, marcar e Dar baixa → H15), Compras a prazo e Pagamentos e recibos (Recibo e Desfazer baixa abrem a
+// H16; Extrato abre a janela com imprimir, PDF e WhatsApp).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ErroRpc, type ExtratoCliente } from '@/lib/rpc'
@@ -13,6 +13,8 @@ import { AbaParcelas } from './AbaParcelas'
 import { AbaRecibos } from './AbaRecibos'
 import { carregarExtrato, carregarFicha, carregarParcelas, carregarRecibos, salvarLimite, totalHoje } from './dados'
 import { caminhoBaixa } from '../H15/regras'
+import { caminhoRecibo } from '../H16/regras'
+import { JanelaExtrato } from '../H16/JanelaExtrato'
 import { JanelaCobrar, JanelaLimite, JanelaProdutos, LinkVoltar } from './Janelas'
 import { pegarRecado } from './recado'
 import {
@@ -65,7 +67,7 @@ export default function TelaFichaPrazo() {
   const [total, setTotal] = useState<{ ids: string; valor: number } | null>(null)
   const [reciboSel, setReciboSel] = useState<string | null>(null)
   const [produtosDe, setProdutosDe] = useState<string | null>(null)
-  const [janela, setJanela] = useState<'limite' | 'cobrar' | null>(null)
+  const [janela, setJanela] = useState<'limite' | 'cobrar' | 'extrato' | null>(null)
   const [mensagem, setMensagem] = useState<Mensagem | null>(null)
   const aut = useAutorizacao({ lojaId })
 
@@ -155,12 +157,10 @@ export default function TelaFichaPrazo() {
     }
     navegar(caminhoBaixa(clienteId, idsMarcadas))
   }
-  const verRecibo = (r: ReciboLinha) =>
-    setMensagem({ tom: 'info', titulo: `Recibo ${numeroRecibo(r.numero)}`, texto: 'A impressão do recibo (H16) entra numa próxima etapa.' })
-  const desfazer = (r: ReciboLinha) =>
-    setMensagem({ tom: 'info', titulo: `Desfazer a baixa do recibo ${numeroRecibo(r.numero)}`, texto: 'Desfazer baixa (motivo e senha do administrador) entra junto com o recibo (H16).' })
-  const verExtrato = () =>
-    setMensagem({ tom: 'info', titulo: 'Extrato', texto: 'Imprimir, PDF, Excel e WhatsApp do extrato entram numa próxima etapa. As compras e parcelas estão na aba Compras a prazo.' })
+  const verRecibo = (r: ReciboLinha) => navegar(caminhoRecibo(clienteId, r.recibo_id))
+  // Desfazer da aba abre o recibo já com a janela do motivo e da senha do administrador
+  const desfazer = (r: ReciboLinha) => navegar(caminhoRecibo(clienteId, r.recibo_id, { desfazer: true }))
+  const verExtrato = () => setJanela('extrato')
 
   async function gravarLimite(limite: number, bloqueado: boolean) {
     if (!extrato) return
@@ -193,6 +193,15 @@ export default function TelaFichaPrazo() {
   const compraProdutos = extrato?.compras.find((x) => x.venda_id === produtosDe) ?? null
   const nomeLoja = sessao?.loja.nome ?? 'Smoke House'
   const temMarcadas = aba === 'parcelas' && marcadas.size > 0
+  // Cabeçalho do extrato em A4: loja da sessão, quem emite e a hora do servidor (a do extrato lido).
+  const contextoExtrato = useMemo(
+    () => ({
+      empresa: { nomeFantasia: sessao?.loja.nome ?? 'Smoke House', loja: sessao?.loja.sigla ?? '', cidade: sessao?.loja.cidade ?? '', uf: sessao?.loja.uf ?? '', cnpj: null },
+      usuario: sessao?.usuario.nome ?? '',
+      emitidoEm: extrato?.agora ?? '',
+    }),
+    [sessao, extrato?.agora],
+  )
   const siglaDa = (id: string) => sessao?.lojas.find((l) => l.id === id)?.sigla ?? 'outra loja'
   const avisoDeLoja: Mensagem | null =
     lojasParcelas.deOutraLoja.size > 0
@@ -350,6 +359,15 @@ export default function TelaFichaPrazo() {
           mensagemInicial={mensagemCobranca(extrato, nomeLoja, (n) => reais(n))}
           aoFechar={() => setJanela(null)}
           aoEnviar={enviarWhatsapp}
+        />
+      )}
+      {extrato && sessao && (
+        <JanelaExtrato
+          aberta={janela === 'extrato'}
+          extrato={extrato}
+          contexto={contextoExtrato}
+          nomeLoja={nomeLoja}
+          aoFechar={() => setJanela(null)}
         />
       )}
       {aut.janela}
