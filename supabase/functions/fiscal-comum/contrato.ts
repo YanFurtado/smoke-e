@@ -47,6 +47,10 @@ export interface ConsultarSaida {
   cstat: string
   motivo: string
   protocolo: string | null
+  /** Autorizada: o procNFe e o DANFE montados com o XML assinado que ficou guardado (bucket `fiscal`). */
+  xml_path?: string | null
+  danfe_path?: string | null
+  avisos?: string[]
 }
 
 // ---------------------------------------------------------------- fiscal-cancelar
@@ -69,6 +73,8 @@ export interface CancelarSaida {
   motivo: string
   protocolo: string | null
   xml_evento_path: string | null
+  /** cStat 573 (duplicidade de evento): o cancelamento já estava registrado e a consulta pela chave confirmou. */
+  ja_cancelada?: boolean
 }
 
 // ---------------------------------------------------------------- fiscal-inutilizar
