@@ -27,6 +27,9 @@ export function lerParcela(p: Parcela): Parcela {
   return { ...p, valor: num(p.valor), pago: num(p.pago), multa: num(p.multa), juros: num(p.juros), total_hoje: num(p.total_hoje), dias_atraso: num(p.dias_atraso) }
 }
 
+/** A empresa tem duas lojas (PNZ e LEM). O limite do cliente vale para as duas; quem vê só uma soma só a dela. */
+export const TOTAL_DE_LOJAS = 2
+
 export interface ResumoPrazo {
   limite: number
   /** Principal em aberto de todas as lojas (a regra do limite, igual à de ficha_cliente e da venda a prazo). */

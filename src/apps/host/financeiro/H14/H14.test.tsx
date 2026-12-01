@@ -13,7 +13,7 @@ const rpc = vi.hoisted(() => ({
 vi.mock('@/lib/rpc', async (original) => ({ ...(await original<typeof import('@/lib/rpc')>()), ...rpc }))
 
 import { ErroRpc } from '@/lib/rpc'
-import { definirSessaoTeste, LOJA_PNZ } from '@/lib/sessao/testes'
+import { definirSessaoTeste, LOJA_LEM, LOJA_PNZ } from '@/lib/sessao/testes'
 import { renderTela } from '@testes/unit/utilitarios/render'
 import { AUTORIZADORES_EXEMPLO, CLIENTE_ID, EXTRATO_EXEMPLO, RECIBOS_EXEMPLO, respostaParcelas, respostaSimulacao } from './exemplo'
 import { comprasPorMes, dataHora, documentoFormatado, lerValor, mensagemCobranca, resumoPrazo, situacaoParcela, situacaoRecibo, telefoneWhatsapp } from './regras'
@@ -71,6 +71,21 @@ describe('FI-01 · H14 Ficha do cliente a prazo', () => {
     expect(valorDo('Disponível')).toBe('R$ 305,20')
     expect(screen.getByText('CPF 987.654.321-00 · (87) 99102-7754')).toBeInTheDocument()
     for (const b of ['Cobrar no WhatsApp', 'Extrato', 'Limite e bloqueio']) expect(screen.getByRole('button', { name: new RegExp(b) })).toBeInTheDocument()
+  })
+
+  test('FI-01 · quem vê só uma loja lê "Nas lojas que você vê" no Disponível (a soma não alcança a outra loja)', async () => {
+    abrir()
+    await esperarFicha()
+    const disponivel = within(screen.getByRole('region', { name: 'Resumo a prazo' })).getByText('Disponível').parentElement as HTMLElement
+    expect(within(disponivel).getByText('Nas lojas que você vê')).toBeInTheDocument()
+  })
+
+  test('FI-01 · quem vê as duas lojas não leva a nota no Disponível', async () => {
+    definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
+    abrir()
+    await esperarFicha()
+    expect(screen.queryByText('Nas lojas que você vê')).toBeNull()
+    expect(valorDo('Disponível')).toBe('R$ 305,20')
   })
 
   test('FI-01 · o cabeçalho usa as parcelas de todas as lojas (o limite vale para todas), não a lista da loja atual', async () => {

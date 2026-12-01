@@ -126,8 +126,9 @@ describe('H11 · Rastrear produto', () => {
     await waitFor(() => expect(m.rastrear).toHaveBeenLastCalledWith('loja-pnz', 'prod-7702', '2026-11-12', '2026-11-20'))
   })
 
-  test('ES-05 · sem movimento no período: avisa e não mostra conferência', async () => {
+  test('ES-05 · sem movimento e sem saldo: avisa e não mostra conferência', async () => {
     m.rastrear.mockResolvedValue([])
+    m.carregarProduto.mockResolvedValue({ ...structuredClone(PRODUTO_RASTREIO_EXEMPLO), frente: 0, fundo: 0 })
     abrir()
     expect(await screen.findByText('Nenhum movimento neste período')).toBeInTheDocument()
     expect(screen.queryByTestId('h11-conferencia')).toBeNull()
@@ -175,5 +176,56 @@ describe('H11 · Rastrear produto', () => {
     abrir('')
     expect(await screen.findByText(/Abra um produto no estoque/)).toBeInTheDocument()
     expect(m.rastrear).not.toHaveBeenCalled()
+  })
+
+  test('ES-05 · a cada carga lê de novo o produto junto com os movimentos (saldo e linha do tempo do mesmo momento)', async () => {
+    m.carregarProduto.mockResolvedValueOnce(structuredClone(PRODUTO_RASTREIO_EXEMPLO)).mockResolvedValue({ ...structuredClone(PRODUTO_RASTREIO_EXEMPLO), frente: 14 })
+    abrir()
+    await screen.findByTestId('h11-produto')
+    // a 1ª leitura do produto serve ao período padrão; a carga dos movimentos lê o produto outra vez
+    await waitFor(() => expect(m.carregarProduto).toHaveBeenCalledTimes(2))
+    expect(await screen.findByTestId('h11-conferencia')).toHaveTextContent('Não bate: O último movimento deixa 15, mas o saldo atual é 14')
+    expect(screen.getByTestId('h11-saldo-frente')).toHaveTextContent('14')
+    fireEvent.click(await screen.findByTestId('h11-de'))
+    const cal = screen.getByRole('dialog', { name: 'Escolher período' })
+    fireEvent.click(within(cal).getByRole('button', { name: /^12 de novembro/ }))
+    fireEvent.click(within(cal).getByRole('button', { name: /^20 de novembro/ }))
+    await waitFor(() => expect(m.carregarProduto).toHaveBeenCalledTimes(4)) // um toque para cada ponta do período
+    await waitFor(() => expect(m.rastrear).toHaveBeenLastCalledWith('loja-pnz', 'prod-7702', '2026-11-12', '2026-11-20'))
+  })
+
+  test('ES-05 · produto sem movimento do cadastro até hoje mas com saldo: não bate', async () => {
+    m.rastrear.mockResolvedValue([])
+    m.carregarProduto.mockResolvedValue({ ...structuredClone(PRODUTO_RASTREIO_EXEMPLO), frente: 3, fundo: 0 })
+    abrir()
+    expect(await screen.findByText('Nenhum movimento neste período')).toBeInTheDocument()
+    expect(screen.getByTestId('h11-conferencia')).toHaveTextContent('Não bate: Não há nenhum movimento na Frente de loja, mas o saldo atual é 3')
+  })
+
+  test('ES-05 · resposta cortada pelo servidor (1.000 movimentos): histórico incompleto, sem dizer que bate', async () => {
+    const muitos = Array.from({ length: 1000 }, (_, i) => ({
+      ...MOVIMENTOS_EXEMPLO[0],
+      id: `x-${i}`,
+      saldo_antes: 2000 - i,
+      saldo_depois: 1999 - i,
+      criado_em: `2026-11-24T${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:00-03:00`,
+    }))
+    m.rastrear.mockResolvedValue(muitos)
+    abrir()
+    const c = await screen.findByTestId('h11-conferencia')
+    expect(c).toHaveTextContent('Histórico incompleto')
+    expect(c).toHaveTextContent('1.000 movimentos')
+    expect(c).not.toHaveTextContent('bate')
+  })
+
+  test('ES-05 · sem a data do servidor não consulta nem usa a do computador; Tentar de novo resolve', async () => {
+    m.dataDeHoje.mockRejectedValueOnce(new Error('rede'))
+    abrir()
+    expect(await screen.findByText('Não foi possível obter a data do servidor')).toBeInTheDocument()
+    expect(m.rastrear).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    await screen.findByRole('list', { name: 'Movimentos do produto' })
+    expect(screen.queryByText('Não foi possível obter a data do servidor')).toBeNull()
+    expect(m.rastrear).toHaveBeenCalledWith('loja-pnz', 'prod-7702', '2026-11-03', HOJE_EXEMPLO)
   })
 })
