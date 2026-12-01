@@ -70,6 +70,8 @@ export interface PedidoBaixa {
   tokenDispensa?: string | null
   /** Senha de quem autoriza desconto acima do limite (financeiro.desconto_baixa). Duas ações, duas senhas. */
   tokenDesconto?: string | null
+  /** Recibo desfeito que esta baixa substitui (p_substitui_recibo_id): o recibo novo sai com "SUBSTITUI O RECIBO Nº X". */
+  substituiReciboId?: string | null
   /** Uma por baixa aberta; a mesma em toda nova tentativa: o banco devolve o recibo já emitido em vez de baixar de novo. */
   chave: string
 }
@@ -83,6 +85,7 @@ export function montarArgsBaixa(p: PedidoBaixa): Parameters<typeof darBaixa>[0] 
     p_desconto: p.desconto,
     p_dispensar_multa_juros: p.dispensar,
     p_uuid_local: p.chave,
+    ...(p.substituiReciboId ? { p_substitui_recibo_id: p.substituiReciboId } : {}),
     ...(p.tokenDispensa ? { p_token_dispensa: p.tokenDispensa } : {}),
     ...(p.tokenDesconto ? { p_token_desconto: p.tokenDesconto } : {}),
   }
@@ -94,4 +97,9 @@ export async function confirmarBaixa(p: PedidoBaixa): Promise<{ reciboId: string
   // A baixa já está gravada: se a leitura do número falhar, a tela segue sem o número.
   const numero = await recibo({ p_recibo_id: reciboId }).then((r) => r.numero, () => null)
   return { reciboId, numero }
+}
+
+/** Número do recibo desfeito que a baixa substitui, só para o aviso da tela (null se não deu para ler). */
+export async function numeroDoRecibo(reciboId: string): Promise<number | null> {
+  return await recibo({ p_recibo_id: reciboId }).then((r) => r.numero, () => null)
 }

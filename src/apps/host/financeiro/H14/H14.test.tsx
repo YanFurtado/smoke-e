@@ -25,7 +25,8 @@ import rota from './rota'
 const URL_FICHA = `/host/financeiro/receber/${CLIENTE_ID}`
 const lista = { path: '/host/financeiro/receber', element: <h1>Lista de contas a receber</h1> }
 const baixa = { path: '/host/financeiro/receber/:clienteId/baixa', element: <h1>Dar baixa aberta</h1> }
-const abrir = (urls: string[] = [URL_FICHA]) => renderTela(rota, { url: urls, caminho: '/host/financeiro/receber/:clienteId', rotas: [lista, baixa] })
+const recibo = { path: '/host/financeiro/receber/:clienteId/recibo/:reciboId', element: <h1>Recibo aberto</h1> }
+const abrir = (urls: string[] = [URL_FICHA]) => renderTela(rota, { url: urls, caminho: '/host/financeiro/receber/:clienteId', rotas: [lista, baixa, recibo] })
 
 beforeEach(() => {
   limparRecado()
@@ -244,6 +245,32 @@ describe('FI-01 · H14 Ficha do cliente a prazo', () => {
     expect(within(tabela).getByRole('row', { name: /^0142/ })).toHaveTextContent('Baixa desfeita')
     expect(screen.getByRole('button', { name: 'Desfazer a baixa do recibo 0143' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Desfazer a baixa do recibo 0128' })).toBeDisabled()
+  })
+
+  test('FI-03 · Recibo da aba abre a H16', async () => {
+    const { rotaAtual } = abrir([`${URL_FICHA}?aba=recibos`])
+    await esperarFicha()
+    fireEvent.click(screen.getByRole('button', { name: 'Recibo 0143' }))
+    expect(await screen.findByRole('heading', { name: 'Recibo aberto' })).toBeInTheDocument()
+    expect(rotaAtual()).toBe(`${URL_FICHA}/recibo/r143`)
+  })
+
+  test('FI-03 · Desfazer a baixa do recibo da aba leva ao recibo com ?desfazer=1', async () => {
+    const { rotaAtual } = abrir([`${URL_FICHA}?aba=recibos`])
+    await esperarFicha()
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer a baixa do recibo 0143' }))
+    expect(await screen.findByRole('heading', { name: 'Recibo aberto' })).toBeInTheDocument()
+    expect(rotaAtual()).toBe(`${URL_FICHA}/recibo/r143?desfazer=1`)
+  })
+
+  test('FI-03 · botão Extrato abre a janela com o total em aberto hoje do servidor e as três saídas', async () => {
+    abrir()
+    await esperarFicha()
+    fireEvent.click(screen.getByRole('button', { name: /Extrato/ }))
+    const janela = await screen.findByRole('dialog', { name: 'Extrato · Rafael Coelho Nunes' })
+    expect(within(janela).getByTestId('extrato-total').textContent?.replace(/\u00a0/g, ' ')).toBe('R$ 703,56')
+    for (const b of ['WhatsApp', 'PDF', 'Imprimir']) expect(within(janela).getByRole('button', { name: new RegExp(b) })).toBeInTheDocument()
+    expect(screen.queryByText(/entram numa próxima etapa/)).toBeNull()
   })
 
   test('FI-01 · Limite e bloqueio: sem permissão pede a senha do administrador e repete com o token; limite abaixo do devido volta com aviso', async () => {
