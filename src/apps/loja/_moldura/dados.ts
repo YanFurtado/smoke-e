@@ -1,13 +1,12 @@
 /*
   Dados públicos da loja no formato das telas: lojas (E02, topo, rodapé) e categorias (topo, E07).
-  Lê lojaLojas() e lojaCategorias() (src/lib/rpc/loja.ts; hoje pelo stub-rpc.ts, com a mesma assinatura)
-  e completa o que o banco ainda não devolve. Pedido ao pdv-banco (via orquestrador): acrescentar em
-  loja_lojas() a nota e as avaliações do Google, a descrição curta da vitrine, o link do mapa e o CNPJ
-  (público: a loja virtual tem de mostrar o CNPJ, Decreto 7.962/2013), para tirar o COMPLEMENTO daqui.
+  Lê lojaLojas() e lojaCategorias() (src/lib/rpc/loja.ts, ECO-01)
+  Nota e avaliações do Google, descrição curta, mapa e CNPJ vêm do banco (loja_config); enquanto um campo
+  estiver vazio lá, vale o COMPLEMENTO abaixo (CNPJ vazio sai "a informar" no rodapé).
 */
 import type { Retorno } from '@/lib/rpc/_base'
 import { slugDe } from './slug'
-import { lojaCategorias, lojaLojas } from './stub-rpc'
+import { lojaCategorias, lojaLojas } from '@/lib/rpc'
 
 type LinhaLojaLojas = Retorno<'loja_lojas'>[number]
 
@@ -113,7 +112,37 @@ function cep(c: string | null): string {
   return d.length === 8 ? `${d.slice(0, 5)}-${d.slice(5)}` : (c ?? '')
 }
 
-export function paraLojaPublica(l: LinhaLojaLojas): LojaPublica | null {
+const numero = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
+const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+/** Campos públicos que o banco já devolve; vazio no banco = vale o complemento. */
+function doBanco(l: LinhaLojaLojas, extra: (typeof COMPLEMENTO)[Sigla]): Pick<LojaPublica, 'notaValor' | 'nota' | 'avaliacoes' | 'descricao' | 'mapa' | 'cnpj'> {
+  const notaValor = numero(l.google_nota) ?? extra.notaValor
+  const cnpj = texto(l.cnpj)?.replace(/\D/g, '') ?? null
+  return {
+    notaValor,
+    nota: notaValor.toFixed(1).replace('.', ','),
+    avaliacoes: numero(l.google_avaliacoes) ?? extra.avaliacoes,
+    descricao: texto(l.descricao_curta) ?? extra.descricao,
+    mapa: texto(l.mapa_url) ?? extra.mapa,
+    cnpj: cnpj && cnpj.length === 14 ? cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : extra.cnpj,
+  }
+}
+
+export function paraLojaPublica(bruta: LinhaLojaLojas): LojaPublica | null {
+  // o banco pode devolver campo nulo (loja com cadastro incompleto): texto vazio no lugar
+  const t = (v: unknown) => (typeof v === 'string' ? v : '')
+  const l = {
+    ...bruta,
+    codigo: t(bruta.codigo),
+    cidade: t(bruta.cidade),
+    uf: t(bruta.uf),
+    endereco: t(bruta.endereco),
+    numero: t(bruta.numero),
+    bairro: t(bruta.bairro),
+    whatsapp: t(bruta.whatsapp),
+    eta: t(bruta.eta),
+  }
   const sigla = l.codigo.toLowerCase()
   if (!ehSigla(sigla)) return null
   const extra = COMPLEMENTO[sigla]
@@ -124,18 +153,18 @@ export function paraLojaPublica(l: LinhaLojaLojas): LojaPublica | null {
     codigo: l.codigo,
     cidade: l.cidade,
     uf: l.uf,
-    nome: `${l.cidade} · ${l.uf}`,
-    endereco: [rua, l.bairro, `${l.cidade}-${l.uf}`, cep(l.cep)].filter(Boolean).join(' · '),
+    nome: [l.cidade, l.uf].filter(Boolean).join(' · '),
+    endereco: [rua, l.bairro, [l.cidade, l.uf].filter(Boolean).join('-'), cep(l.cep)].filter(Boolean).join(' · '),
     enderecoCurto: comBairro.length <= 34 ? comBairro : rua,
     whatsapp: l.whatsapp.replace(/\D/g, ''),
     whatsappRotulo: rotuloWhatsapp(l.whatsapp),
     horario: lerHorario(l.horarios),
-    nota: extra.notaValor.toFixed(1).replace('.', ','),
     prazoEntrega: l.eta || 'a combinar com a loja',
     descontoPixPct: Number(l.desconto_pix_pct) || 0,
     promo3por2: !!l.promo_3por2,
     provisorio: !!l.provisorio,
     ...extra,
+    ...doBanco(l, extra),
   }
 }
 
