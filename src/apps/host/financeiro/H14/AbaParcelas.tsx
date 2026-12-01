@@ -3,7 +3,7 @@
 // Marcar: clique na caixa, toque no cartão (celular) ou Espaço. ↑ ↓ movem. Enter = Dar baixa.
 import { useId, useRef, type KeyboardEvent } from 'react'
 import { Botao, Filtros, Icone, Situacao, cx, reais, useTamanho } from '@/ui'
-import { FILTROS_PARCELAS, data, diaMes, dias, numeroVenda, podeMarcar, situacaoParcela, type FiltroParcelas, type Parcela } from './regras'
+import { FILTROS_PARCELAS, data, diaMes, dias, numeroVenda, podeMarcar, situacaoParcela, tipoVenda, type FiltroParcelas, type Parcela } from './regras'
 
 export interface AbaParcelasProps {
   porFiltro: Record<FiltroParcelas, Parcela[]> | null
@@ -97,7 +97,7 @@ export function AbaParcelas({ porFiltro, filtro, aoFiltrar, marcadas, aoMarcar, 
               <span className="pt-0.5">{caixaMarcar(p)}</span>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-corpo font-medium">
-                  Parcela {p.parcela} de {p.total_parcelas} · DAV {numeroVenda(p.venda_numero)}
+                  Parcela {p.parcela} de {p.total_parcelas} · {tipoVenda(p.venda_tipo)} {numeroVenda(p.venda_numero)}
                 </span>
                 <span className={cx('text-meta', p.dias_atraso > 0 && p.situacao === 'aberto' ? 'text-erro' : 'text-apagado')}>
                   {p.dias_atraso > 0 && p.situacao === 'aberto' ? `Venc. ${diaMes(p.vencimento)} · ${dias(p.dias_atraso)} de atraso` : `Venc. ${data(p.vencimento)}`}

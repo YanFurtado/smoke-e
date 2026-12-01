@@ -11,19 +11,21 @@ import { Abas, Aviso, BarraCelular, Botao, Quadro, cx, reais, useTamanho, useTec
 import { AbaCompras } from './AbaCompras'
 import { AbaParcelas } from './AbaParcelas'
 import { AbaRecibos } from './AbaRecibos'
-import { carregarExtrato, carregarParcelas, carregarRecibos, carregarResumo, salvarLimite, totalHoje, type ResumoPrazo } from './dados'
+import { carregarExtrato, carregarParcelas, carregarRecibos, salvarLimite, totalHoje } from './dados'
 import { JanelaCobrar, JanelaLimite, JanelaProdutos, LinkVoltar } from './Janelas'
 import {
   CAMINHO_H13,
   documentoFormatado,
   mensagemCobranca,
   numeroRecibo,
+  resumoPrazo,
   telefoneFormatado,
   telefoneWhatsapp,
   type AbaFicha,
   type FiltroParcelas,
   type Parcela,
   type ReciboLinha,
+  type ResumoPrazo,
 } from './regras'
 import { CANCELADO, useAutorizacao } from './useAutorizacao'
 
@@ -72,11 +74,10 @@ export default function TelaFichaPrazo() {
     try {
       const [e, p, r] = await Promise.all([carregarExtrato(clienteId), carregarParcelas(clienteId), carregarRecibos(clienteId)])
       if (!e.cliente) throw new ErroRpc('cliente_inexistente', 'Cliente não encontrado')
-      const res = await carregarResumo(lojaId, e)
       setExtrato(e)
       setParcelas(p)
       setRecibos(r)
-      setResumo(res)
+      setResumo(resumoPrazo(e))
       setMarcadas((m) => new Set([...m].filter((id) => p.aberto.some((x) => x.titulo_id === id))))
       setCursor((c) => c ?? p.aberto[0]?.titulo_id ?? null)
       setReciboSel((s) => s ?? r[0]?.recibo_id ?? null)
@@ -177,7 +178,6 @@ export default function TelaFichaPrazo() {
 
   const c = extrato?.cliente
   const linhaCliente = [documentoFormatado(c?.documento), telefoneFormatado(c?.telefone)].filter(Boolean).join(' · ')
-  const disponivel = resumo ? Math.max(resumo.limite - resumo.em_aberto, 0) : null
   const compraProdutos = extrato?.compras.find((x) => x.venda_id === produtosDe) ?? null
   const nomeLoja = sessao?.loja.nome ?? 'Smoke House'
   const temMarcadas = aba === 'parcelas' && marcadas.size > 0
@@ -227,7 +227,7 @@ export default function TelaFichaPrazo() {
         />
         <Quadro rotulo="Em aberto" valor={resumo ? reais(resumo.em_aberto) : '—'} />
         <Quadro rotulo="Vencido" tom={resumo && resumo.vencido > 0 ? 'erro' : 'normal'} valor={resumo ? reais(resumo.vencido) : '—'} />
-        <Quadro rotulo="Disponível" valor={disponivel != null ? reais(disponivel) : '—'} />
+        <Quadro rotulo="Disponível" valor={resumo ? reais(resumo.disponivel) : '—'} />
       </section>
 
       {mensagem && (

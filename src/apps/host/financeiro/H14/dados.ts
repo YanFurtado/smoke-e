@@ -3,7 +3,6 @@ import {
   alterarLimitePrazo,
   autorizadores,
   autorizar,
-  contasReceberLista,
   extratoCliente,
   parcelasCliente,
   recibosCliente,
@@ -12,33 +11,9 @@ import {
 } from '@/lib/rpc'
 import { FILTROS_PARCELAS, lerParcela, num, type FiltroParcelas, type Parcela, type ReciboLinha } from './regras'
 
-export interface ResumoPrazo {
-  limite: number
-  em_aberto: number
-  vencido: number
-  bloqueado: boolean
-  /** Contas a receber da loja não trouxe o cliente (sem parcela nesta loja e sem limite). */
-  semLinha: boolean
-}
-
 export async function carregarExtrato(clienteId: string): Promise<ExtratoCliente> {
   const e = await extratoCliente({ p_cliente_id: clienteId })
   return { ...e, compras: e.compras ?? [], total_hoje: num(e.total_hoje) }
-}
-
-/**
- * Limite, em aberto e vencido do cliente como a H13 mostra (contas_receber_lista da loja, principal em aberto).
- * O contrato não tem leitura da ficha a prazo por cliente com financeiro.receber_ver (ficha_cliente pede
- * clientes.ver e não traz o valor vencido): procura o cliente na lista pela busca e fica com a linha dele.
- * Pedido ao pdv-banco no relatório (ficha_prazo).
- */
-export async function carregarResumo(lojaId: string, extrato: ExtratoCliente): Promise<ResumoPrazo> {
-  const c = extrato.cliente
-  const busca = (c.documento ?? '').replace(/\D/g, '') || (c.telefone ?? '').replace(/\D/g, '') || c.nome
-  const linhas = await contasReceberLista({ p_loja_id: lojaId, p_filtro: 'todos', p_busca: busca })
-  const l = (linhas ?? []).find((x) => x.cliente_id === c.id)
-  if (!l) return { limite: num(c.limite), em_aberto: 0, vencido: 0, bloqueado: !!c.bloqueado, semLinha: true }
-  return { limite: num(l.limite), em_aberto: num(l.em_aberto), vencido: num(l.vencido), bloqueado: l.situacao === 'bloqueado', semLinha: false }
 }
 
 /** As quatro listas de parcelas (Em aberto, Vencidas, Quitadas, Todas), em paralelo. */

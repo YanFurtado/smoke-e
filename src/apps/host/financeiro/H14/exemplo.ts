@@ -61,12 +61,6 @@ export const EXTRATO_EXEMPLO: ExtratoCliente = {
   agora: AGORA_EXEMPLO,
 }
 
-/** Linha de Contas a receber do cliente (contas_receber_lista). */
-export const LINHA_LISTA_EXEMPLO = {
-  cliente_id: CLIENTE_ID, nome: 'Rafael Coelho Nunes', telefone: '87991027754', limite: 1000, em_aberto: 694.8, vencido: 310,
-  proximo_vencimento: '2026-10-18', uso_limite_pct: 69.5, situacao: 'em_atraso',
-}
-
 const TODAS: Parcela[] = EXTRATO_EXEMPLO.compras.flatMap((c) =>
   c.parcelas.map((p) => ({
     titulo_id: p.titulo_id, venda_id: c.venda_id, venda_numero: c.numero, venda_tipo: c.tipo, compra_em: c.data,

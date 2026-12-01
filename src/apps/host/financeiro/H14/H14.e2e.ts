@@ -3,7 +3,7 @@
 // também é simulada.
 import type { Locator, Page, TestInfo } from '@playwright/test'
 import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../../tests/e2e/utilitarios/teste'
-import { AGORA_EXEMPLO, AUTORIZADORES_EXEMPLO, CLIENTE_ID, EXTRATO_EXEMPLO, LINHA_LISTA_EXEMPLO, RECIBOS_EXEMPLO, respostaParcelas, respostaSimulacao } from './exemplo'
+import { AGORA_EXEMPLO, AUTORIZADORES_EXEMPLO, CLIENTE_ID, EXTRATO_EXEMPLO, RECIBOS_EXEMPLO, respostaParcelas, respostaSimulacao } from './exemplo'
 
 const VITRINE = '/src/apps/host/financeiro/H14/vitrine/index.html'
 const FICHA = `/host/financeiro/receber/${CLIENTE_ID}`
@@ -13,7 +13,6 @@ async function abrir(page: Page, opcoes: { comLista?: boolean; aba?: string } = 
   await fixarHora(page, AGORA_EXEMPLO, { parado: true })
   await simularRpc(page, 'registrar_acesso', null)
   await simularRpc(page, 'extrato_cliente', EXTRATO_EXEMPLO)
-  await simularRpc(page, 'contas_receber_lista', [LINHA_LISTA_EXEMPLO])
   await simularRpc(page, 'parcelas_cliente', respostaParcelas)
   await simularRpc(page, 'recibos_cliente', RECIBOS_EXEMPLO)
   const simulacoes = await simularRpc(page, 'simular_baixa', respostaSimulacao)

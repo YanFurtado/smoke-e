@@ -27,6 +27,35 @@ export function lerParcela(p: Parcela): Parcela {
   return { ...p, valor: num(p.valor), pago: num(p.pago), multa: num(p.multa), juros: num(p.juros), total_hoje: num(p.total_hoje), dias_atraso: num(p.dias_atraso) }
 }
 
+export interface ResumoPrazo {
+  limite: number
+  /** Principal em aberto de todas as lojas (a regra do limite, igual à de ficha_cliente e da venda a prazo). */
+  em_aberto: number
+  /** Principal em aberto com vencimento antes de hoje, de todas as lojas. */
+  vencido: number
+  bloqueado: boolean
+  /** 0 quando bloqueado ou sem limite (limite 0 = não compra a prazo). */
+  disponivel: number
+}
+
+const centavos = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * Limite, em aberto, vencido e disponível do cabeçalho. O limite vale para todas as lojas, então não se usa a lista
+ * da loja (H13): extrato_cliente traz o limite, o bloqueio e as parcelas de todas as lojas que o operador enxerga.
+ * Interino: o servidor deve devolver isso pronto (ficha_prazo, pedida ao pdv-banco); até lá a conta é a mesma do banco
+ * (soma do principal em aberto; encargos não entram no limite).
+ */
+export function resumoPrazo(extrato: ExtratoCliente): ResumoPrazo {
+  const limite = num(extrato.cliente.limite)
+  const bloqueado = !!extrato.cliente.bloqueado
+  const abertas = (extrato.compras ?? []).flatMap((c) => c.parcelas ?? []).filter((p) => p.situacao === 'aberto')
+  const em_aberto = centavos(abertas.reduce((s, p) => s + num(p.principal_aberto), 0))
+  const vencido = centavos(abertas.filter((p) => num(p.dias_atraso) > 0).reduce((s, p) => s + num(p.principal_aberto), 0))
+  const disponivel = bloqueado || limite <= 0 ? 0 : centavos(Math.max(limite - em_aberto, 0))
+  return { limite, em_aberto, vencido, bloqueado, disponivel }
+}
+
 /** Só parcela em aberto de compra não cancelada entra na baixa. */
 export const podeMarcar = (p: Parcela) => p.situacao === 'aberto' && !p.venda_cancelada
 
@@ -135,11 +164,21 @@ export function telefoneWhatsapp(tel: string | null | undefined): string | null 
   return null
 }
 
-/** Limite digitado ("1.200,50", "800") → número; null se inválido. */
+/**
+ * Limite digitado: "1.200,50", "1200,5", "1200.50", "800.5", "1.200", "1200". null = vazio ou inválido.
+ * Mesma regra do fundo de troco (caixa/movimentos/D01/formato.ts): com vírgula, o ponto é milhar; sem vírgula,
+ * ponto seguido de exatamente 3 dígitos em cada grupo é milhar ("1.200" = 1200) e o resto é decimal ("1200.50").
+ */
+// promover: igual ao lerValor do D01; o dono das pastas comuns pode juntar os dois em um só.
 export function lerValor(texto: string): number | null {
-  const t = texto.trim().replace(/^R\$\s*/, '').replace(/\./g, '').replace(',', '.')
-  if (!/^\d{1,9}(\.\d{1,2})?$/.test(t)) return null
-  return Number(t)
+  const limpo = texto.trim().replace(/\s|R\$/g, '')
+  if (!limpo) return null
+  let normal: string
+  if (limpo.includes(',')) normal = limpo.replace(/\./g, '').replace(',', '.')
+  else if (/^\d{1,3}(\.\d{3})+$/.test(limpo)) normal = limpo.replace(/\./g, '')
+  else normal = limpo
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(normal)) return null
+  return Math.round(Number(normal) * 100) / 100
 }
 
 /**
