@@ -75,7 +75,10 @@ export function useAutorizacao(opcoes: OpcoesAutorizacao = {}): UsoAutorizacao {
   const [pedido, setPedido] = useState<Pedido | null>(null)
   const [erro, setErro] = useState<string | undefined>()
   const [aguardando, setAguardando] = useState(false)
-  const credencial = useRef<{ id: string; senha: string } | null>(null)
+  // A senha só é guardada dentro de lote(): fora dele, cada executar que o banco recusa pede a senha de novo
+  // (o supervisor só aparece em autorizacoes autorizando o que viu). `chave` é a permissão do detail da recusa.
+  const credencial = useRef<{ id: string; senha: string; chave: string } | null>(null)
+  const emLote = useRef(false)
   const ops = useRef(opcoes)
   ops.current = opcoes
 
@@ -96,7 +99,7 @@ export function useAutorizacao(opcoes: OpcoesAutorizacao = {}): UsoAutorizacao {
 
   async function executar<T>(acao: string, motivo: string, gravar: (token: string | null) => Promise<T>): Promise<T> {
     if (credencial.current) {
-      const tok = await fonte().autorizar(acao, credencial.current.id, credencial.current.senha, motivo)
+      const tok = await fonte().autorizar(credencial.current.chave, credencial.current.id, credencial.current.senha, motivo)
       return await gravar(tok)
     }
     try {
@@ -110,11 +113,16 @@ export function useAutorizacao(opcoes: OpcoesAutorizacao = {}): UsoAutorizacao {
   }
 
   async function lote<T>(fn: () => Promise<T>): Promise<T> {
-    credencial.current = null
+    const aninhado = emLote.current
+    if (!aninhado) credencial.current = null
+    emLote.current = true
     try {
       return await fn()
     } finally {
-      credencial.current = null
+      if (!aninhado) {
+        emLote.current = false
+        credencial.current = null
+      }
     }
   }
 
@@ -123,7 +131,7 @@ export function useAutorizacao(opcoes: OpcoesAutorizacao = {}): UsoAutorizacao {
     setAguardando(true)
     try {
       const tok = await fonte().autorizar(pedido.acao, autorizadorId, senha, pedido.motivo)
-      credencial.current = { id: autorizadorId, senha }
+      if (emLote.current) credencial.current = { id: autorizadorId, senha, chave: pedido.acao }
       const p = pedido
       setPedido(null)
       p.resolver(tok)
