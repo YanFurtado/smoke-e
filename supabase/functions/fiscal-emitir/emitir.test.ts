@@ -54,7 +54,7 @@ describe('fiscal-emitir (FS-01, FS-07)', () => {
     expect(d.chamadas.some((c) => c.nome === 'fiscal_registrar_tributos')).toBe(true)
   })
 
-  it('recusa do serviço (cadastro) volta a lista e não grava situação (P15: a venda segue)', async () => {
+  it('recusa do serviço (cadastro) volta a lista; a nota vira rejeitada (nunca foi à SEFAZ) e a venda segue (P15)', async () => {
     const d = duble({
       rpc: { fiscal_preparar_emissao: PREPARO, fiscal_segredos_loja: SEGREDOS },
       arquivos: PFX,
@@ -63,7 +63,10 @@ describe('fiscal-emitir (FS-01, FS-07)', () => {
     const r = await emitir(d, { nfce_id: NFCE_ID })
     expect(r.status).toBe(422)
     expect(r.corpo).toMatchObject({ codigo: 'cadastro', erros: ['item 1: CSOSN 500 pede CFOP 5405'] })
-    expect(d.chamadas.some((c) => c.nome === 'nfce_atualizar')).toBe(false)
+    const atualizou = d.chamadas.filter((c) => c.nome === 'nfce_atualizar')
+    expect(atualizou).toHaveLength(1)
+    expect(atualizou[0]).toMatchObject({ tipo: 'rpcServico', args: { p_nfce_id: NFCE_ID, p_situacao: 'rejeitada', p_xmotivo: 'item 1: CSOSN 500 pede CFOP 5405' } })
+    expect((atualizou[0].args as Record<string, unknown>).p_chave).toBeUndefined()
   })
 
   it('transmissão desligada no serviço vira código próprio', async () => {
@@ -73,6 +76,7 @@ describe('fiscal-emitir (FS-01, FS-07)', () => {
       servico: { '/v1/nfce/emitir': { status: 422, corpo: { erros: ['transmissão à SEFAZ desligada neste serviço'] } } },
     })
     expect((await emitir(d, { nfce_id: NFCE_ID })).corpo).toMatchObject({ codigo: 'transmissao_desligada' })
+    expect(d.chamadas.some((c) => c.nome === 'nfce_atualizar')).toBe(false) // segue pendente: o cron transmite quando ligarem
   })
 
   it('serviço fora do ar: nota fica pendente com o mesmo número e responde 504', async () => {

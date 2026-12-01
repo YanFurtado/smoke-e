@@ -1,6 +1,6 @@
 // ES-04 · H07 Transferir no navegador de verdade (390, 1180, 1440), dentro da moldura do HOST.
 import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../../tests/e2e/utilitarios/teste'
-import { naVitrine, semRolagemLateral, simularEstoque } from '../_comum/simular'
+import { naVitrine, respostaJson, semRolagemLateral, simularEstoque } from '../_comum/simular'
 
 test.beforeEach(async ({ page }) => {
   await fixarHora(page, '2026-11-30T10:00:00-03:00', { parado: true })
@@ -44,4 +44,16 @@ test('ES-04 · Esc com lista pergunta antes de descartar', async ({ page }, test
   await expect(page.getByRole('dialog', { name: 'Lista não transferida' })).toBeVisible()
   await page.keyboard.press('n')
   await expect(page.getByLabel('Quantidade de Seda Zomo King Size Brown')).toBeVisible()
+})
+
+test('ES-04 · saindo da Frente, o reservado em venda aberta sai do disponível', async ({ page }) => {
+  // Seda Zomo King Size Rosa: 18 na Frente, 5 em duas vendas abertas (sobrepõe a simulação sem reservas)
+  await page.route(/\/rest\/v1\/reservas\?/, (r) =>
+    r.fulfill(respostaJson([{ produto_id: 'prod-6265', quantidade: 2 }, { produto_id: 'prod-6265', quantidade: 3 }])),
+  )
+  await page.goto(naVitrine('/host/estoque/transferir?origem=frente'))
+  await expect(page.getByText(/frente 13 \(\+5 reservados\)/)).toBeVisible()
+  await page.getByRole('button', { name: 'Acrescentar Seda Zomo King Size Rosa' }).click()
+  await page.getByLabel('Quantidade de Seda Zomo King Size Rosa').fill('14')
+  await expect(page.getByText('Há 13 na Frente de loja (5 em venda aberta)')).toBeVisible()
 })

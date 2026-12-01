@@ -21,7 +21,28 @@ const salvar = () => fireEvent.click(screen.getAllByRole('button', { name: 'Salv
 const secao = (nome: string) => screen.getByRole('region', { name: nome })
 const chamadas = (nome: string) => fonte.chamadas.filter((c) => c.nome === nome)
 
-afterEach(() => usarFonteH18())
+// jsdom não baixa arquivo: registra o nome do download e o conteúdo do Blob.
+const lerTexto = (b: Blob) =>
+  new Promise<string>((ok) => {
+    const r = new FileReader()
+    r.onload = () => ok(String(r.result))
+    r.readAsText(b)
+  })
+let baixados: string[] = []
+let blobs: Blob[] = []
+beforeEach(() => {
+  baixados = []
+  blobs = []
+  URL.createObjectURL = vi.fn((b: Blob | MediaSource) => (blobs.push(b as Blob), 'blob:teste'))
+  URL.revokeObjectURL = vi.fn()
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    baixados.push(this.download)
+  })
+})
+afterEach(() => {
+  usarFonteH18()
+  vi.restoreAllMocks()
+})
 
 describe('RT-02 · H18 Configurações', () => {
   it('RT-02 · rota /host/configuracoes com config.editar', () => {
@@ -32,7 +53,7 @@ describe('RT-02 · H18 Configurações', () => {
     await abrir()
     for (const s of ['Empresa', 'Regras do caixa', 'Equipamentos', 'Cópia de segurança']) expect(secao(s)).toBeInTheDocument()
     const r = secao('Regras do caixa')
-    for (const c of ['Fechamento cego', 'Cancelar item ou cupom pede senha', 'Importar o DAV no NFC-e ao finalizar', 'Venda a prazo']) {
+    for (const c of ['Fechamento cego', 'Cancelar item pede senha', 'Cancelar cupom pede senha', 'Importar o DAV no NFC-e ao finalizar', 'Venda a prazo']) {
       expect(within(r).getByRole('switch', { name: new RegExp(c) })).toBeInTheDocument()
     }
     expect(within(r).getByRole('switch', { name: 'Importar o DAV no NFC-e ao finalizar' })).toHaveAttribute('aria-checked', 'false')
@@ -49,12 +70,12 @@ describe('RT-02 · H18 Configurações', () => {
     expect(screen.getAllByRole('button', { name: 'Salvar alterações' })[0]).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Inscrição estadual'), { target: { value: '0123456-78' } })
     fireEvent.change(screen.getByLabelText('Fundo de troco sugerido'), { target: { value: '200,00' } })
-    fireEvent.click(screen.getByRole('switch', { name: 'Cancelar item ou cupom pede senha' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Cancelar item pede senha' }))
     expect(screen.getAllByText('alterações não salvas').length).toBeGreaterThan(0)
     salvar()
     expect(await screen.findByText('Alterações salvas')).toBeInTheDocument()
     expect(chamadas('salvarEmpresa')[0].args[0]).toEqual({ ie: '0123456-78' })
-    expect(chamadas('salvarConfig')[0].args[0]).toEqual({ fundo_troco_sugerido: 200, cancelar_item_pede_senha: true, cancelar_cupom_pede_senha: true })
+    expect(chamadas('salvarConfig')[0].args[0]).toEqual({ fundo_troco_sugerido: 200, cancelar_item_pede_senha: true })
     expect(screen.getAllByRole('button', { name: 'Salvar alterações' })[0]).toBeDisabled()
   })
 
@@ -98,10 +119,70 @@ describe('RT-02 · H18 Configurações', () => {
     expect(await screen.findByText('A impressora do DANFE não imprimiu')).toBeInTheDocument()
   })
 
-  it('RT-02 · Fazer backup: aviso enquanto fazer_backup não existe; com ele, atualiza a última cópia', async () => {
+  it('RT-02 · cancelar item e cupom são dois interruptores: abrir com só o item ligado não é alteração e Salvar não liga o cupom', async () => {
+    await abrir({ config: { cancelar_item_pede_senha: true, cancelar_cupom_pede_senha: false } })
+    expect(screen.getByRole('switch', { name: 'Cancelar item pede senha' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('switch', { name: 'Cancelar cupom pede senha' })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByText('alterações não salvas')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Salvar alterações' })[0]).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Fundo de troco sugerido'), { target: { value: '180' } })
+    salvar()
+    expect(await screen.findByText('Alterações salvas')).toBeInTheDocument()
+    // só o fundo de troco vai ao banco: as colunas de cancelamento não são tocadas
+    expect(chamadas('salvarConfig')[0].args[0]).toEqual({ fundo_troco_sugerido: 180 })
+    expect(fonte.dados.config.cancelar_cupom_pede_senha).toBe(false)
+  })
+
+  it('RT-02 · ligar só o cupom grava só a coluna do cupom', async () => {
+    await abrir({ config: { cancelar_item_pede_senha: true } })
+    fireEvent.click(screen.getByRole('switch', { name: 'Cancelar cupom pede senha' }))
+    salvar()
+    expect(await screen.findByText('Alterações salvas')).toBeInTheDocument()
+    expect(chamadas('salvarConfig')[0].args[0]).toEqual({ cancelar_cupom_pede_senha: true })
+  })
+
+  it('RT-02 · Fazer backup enquanto fazer_backup não existe: o aviso diz que falta a função do servidor e nada é baixado', async () => {
     await abrir()
     fireEvent.click(screen.getByRole('button', { name: 'Fazer backup' }))
     expect(await screen.findByText('O backup ainda não pode ser gerado')).toBeInTheDocument()
+    expect(screen.getByText('Falta a função do servidor que monta o arquivo sem as senhas')).toBeInTheDocument()
+    expect(baixados).toHaveLength(0)
+  })
+
+  it('RT-02 · Fazer backup baixa o arquivo devolvido (sem as senhas) e atualiza a última cópia', async () => {
+    await abrir({ backupPronto: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Fazer backup' }))
+    expect(await screen.findByText('Cópia de segurança gerada')).toBeInTheDocument()
+    expect(screen.getByText('smokehouse-backup-2026-11-30-1000.json baixado, com os dados e sem as senhas')).toBeInTheDocument()
+    expect(baixados).toEqual(['smokehouse-backup-2026-11-30-1000.json'])
+    expect(blobs).toHaveLength(1)
+    const texto = await lerTexto(blobs[0])
+    expect(texto).toContain('Smoke House Tabacaria Ltda')
+    expect(texto).not.toMatch(/"(senha|senha_hash|password)"|hash/i) // as regras "pede senha" são opções, não senhas
+    expect(chamadas('fazerBackup')[0].args).toEqual([null])
+    await waitFor(() => expect(within(secao('Cópia de segurança')).getByText('30/11/2026 10:00 · Lucas')).toBeInTheDocument())
+  })
+
+  it('RT-02 · sem backup.fazer o backup passa pela senha do administrador e a RPC recebe o token', async () => {
+    await abrir({ backupPronto: true, pedeSenha: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Fazer backup' }))
+    const s = await screen.findByRole('dialog', { name: 'Senha do administrador' })
+    expect(within(s).getByText('Fazer a cópia de segurança')).toBeInTheDocument()
+    fireEvent.change(within(s).getByLabelText('Senha de Lucas'), { target: { value: '1234' } })
+    fireEvent.click(within(s).getByRole('button', { name: /Autorizar/ }))
+    expect(await screen.findByText('Cópia de segurança gerada')).toBeInTheDocument()
+    expect(chamadas('fazerBackup').map((c) => c.args[0])).toEqual([null, 'tok-1'])
+    expect(baixados).toHaveLength(1)
+  })
+
+  it('RT-02 · fechar a janela da senha do backup não é erro e não baixa nada', async () => {
+    await abrir({ backupPronto: true, pedeSenha: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Fazer backup' }))
+    const s = await screen.findByRole('dialog', { name: 'Senha do administrador' })
+    fireEvent.keyDown(s, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByText('O backup não foi gerado')).toBeNull()
+    expect(baixados).toHaveLength(0)
   })
 
   it('RT-02 · sem a permissão pede a senha do administrador; uma senha para as duas gravações', async () => {
