@@ -27,6 +27,8 @@ export function dadosExemplo(): DadosH18 {
 }
 
 export interface OpcoesMemoriaH18 {
+  /** Muda campos da configuração de partida (ex.: só o cancelamento de item pede senha). */
+  config?: Partial<ConfigH18>
   pedeSenha?: boolean
   backupPronto?: boolean
   impressoraFalha?: boolean
@@ -42,14 +44,18 @@ export function criarFonteMemoriaH18(o: OpcoesMemoriaH18 = {}): FonteMemoriaH18 
   const tokens: string[] = []
   let seq = 0
   const esperar = () => new Promise((r) => setTimeout(r, o.atraso ?? 0))
-  const exigir = (token: string | null) => {
+  const exigir = (token: string | null, chave = 'config.editar') => {
     if (!o.pedeSenha) return
-    if (!token) throw new ErroRpc('senha_administrador', 'Esta função pede a senha do administrador', 'config.editar')
+    if (!token) throw new ErroRpc('senha_administrador', 'Esta função pede a senha do administrador', chave)
     if (!tokens.includes(token)) throw new ErroRpc('token_invalido', 'Autorização inválida. Peça a senha de novo')
     tokens.splice(tokens.indexOf(token), 1)
   }
   const m: FonteMemoriaH18 = {
-    dados: dadosExemplo(),
+    dados: (() => {
+      const d = dadosExemplo()
+      Object.assign(d.config, o.config)
+      return d
+    })(),
     chamadas: [],
     autorizacao: {
       async autorizadores() {
@@ -84,11 +90,15 @@ export function criarFonteMemoriaH18(o: OpcoesMemoriaH18 = {}): FonteMemoriaH18 
       }
       m.dados.config = c
     },
-    async fazerBackup() {
+    async fazerBackup(token) {
       await esperar()
-      m.chamadas.push({ nome: 'fazerBackup', args: [] })
+      m.chamadas.push({ nome: 'fazerBackup', args: [token] })
       if (!o.backupPronto) throw new ErroRpc('nao_implementado', 'nao_implementado: fazer_backup (precisa de função de borda que gere o arquivo sem as senhas)')
+      exigir(token, 'backup.fazer')
       m.dados.backup.ultimo = { criado_em: '2026-11-30T10:00:00-03:00', por: 'Lucas' }
+      // O arquivo leva os dados da loja, nunca as senhas.
+      const { empresa, config } = m.dados
+      return { nome: 'smokehouse-backup-2026-11-30-1000.json', dados: new TextEncoder().encode(JSON.stringify({ empresa, config })), tipo: 'application/json' }
     },
     async impressoras() {
       return []

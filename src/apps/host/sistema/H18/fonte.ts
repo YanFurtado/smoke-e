@@ -1,8 +1,8 @@
 // Onde a H18 lê e grava. Real: lojas, configuracoes, backups e integracoes (RLS) e as RPCs salvar_empresa,
 // salvar_configuracoes e fazer_backup. Testes e vitrine trocam por memória com usarFonteH18().
-import { fazerBackup, paraErroRpc, salvarConfiguracoes, salvarEmpresa } from '@/lib/rpc'
+import { chamar, ErroRpc, fazerBackup, paraErroRpc, salvarConfiguracoes, salvarEmpresa } from '@/lib/rpc'
 import { supabase } from '@/lib/supabase/cliente'
-import type { FonteAutorizacao } from '@/lib/sessao'
+import { agoraServidor, type FonteAutorizacao } from '@/lib/sessao'
 import { aplicarEquipamentosDaLoja, imprimir, listarImpressorasDoWindows, montarTesteImpressora, type ResultadoImpressao } from '@/lib/dispositivos'
 
 export type Regime = 'simples_nacional' | 'simples_excesso' | 'normal'
@@ -48,15 +48,23 @@ export interface DadosH18 {
 
 export type PapelTeste = 'cupom' | 'danfe'
 
+/** O arquivo da cópia de segurança (sem as senhas), pronto para baixar. */
+export interface ArquivoBackup {
+  nome: string
+  dados: Uint8Array
+  tipo: string
+}
+
 export interface FonteH18 {
   carregar(lojaId: string): Promise<DadosH18>
   salvarEmpresa(lojaId: string, dados: Partial<EmpresaH18>, token: string | null): Promise<void>
   salvarConfig(lojaId: string, dados: Partial<ConfigH18>, token: string | null): Promise<void>
-  fazerBackup(): Promise<void>
+  /** Gera a cópia (RPC fazer_backup, com o token de quem autorizou, se pedir) e devolve o arquivo para baixar. */
+  fazerBackup(token: string | null): Promise<ArquivoBackup>
   /** Impressoras do Windows (só no app instalado; no navegador, lista vazia). */
   impressoras(): Promise<string[]>
-  /** Página de teste na impressora digitada (ainda não salva). */
-  imprimirTeste(papel: PapelTeste, equipamentos: Pick<ConfigH18, 'impressora_cupom' | 'impressora_danfe' | 'gaveta'>, gravados: Pick<ConfigH18, 'impressora_cupom' | 'impressora_danfe' | 'gaveta'>, horaServidor?: string): Promise<ResultadoImpressao>
+  /** Página de teste na impressora digitada (ainda não salva). A hora impressa é a do servidor, lida na hora de imprimir. */
+  imprimirTeste(papel: PapelTeste, equipamentos: Pick<ConfigH18, 'impressora_cupom' | 'impressora_danfe' | 'gaveta'>, gravados: Pick<ConfigH18, 'impressora_cupom' | 'impressora_danfe' | 'gaveta'>): Promise<ResultadoImpressao>
   autorizacao?: FonteAutorizacao
 }
 
@@ -128,8 +136,16 @@ export const fonteReal: FonteH18 = {
   async salvarConfig(lojaId, dados, token) {
     await salvarConfiguracoes({ p_loja_id: lojaId, p_config: dados as never, ...(token ? { p_token: token } : {}) })
   },
-  async fazerBackup() {
-    await fazerBackup()
+  async fazerBackup(token) {
+    // Contrato de hoje: fazer_backup() devolve o id da linha em backups; o arquivo fica no Storage (bucket "backups",
+    // caminho em backups.arquivo_path). Com token (senha de quem tem backup.fazer), a RPC recebe p_token.
+    const id = token ? await chamar('fazer_backup', { p_token: token } as never) : await fazerBackup()
+    const db = supabase as unknown as Db
+    const linha = await uma<{ arquivo_path: string | null }>(db.from('backups').select('arquivo_path').eq('id', String(id)).maybeSingle())
+    if (!linha?.arquivo_path) throw new ErroRpc('backup_sem_arquivo', 'A cópia foi gerada, mas o arquivo não está disponível para baixar')
+    const { data, error } = await supabase.storage.from('backups').download(linha.arquivo_path)
+    if (error || !data) throw paraErroRpc(error ?? new Error('Arquivo da cópia não encontrado'))
+    return { nome: linha.arquivo_path.split('/').pop() || `backup-${id}`, dados: new Uint8Array(await data.arrayBuffer()), tipo: data.type || 'application/octet-stream' }
   },
   async impressoras() {
     try {
@@ -138,7 +154,9 @@ export const fonteReal: FonteH18 = {
       return []
     }
   },
-  async imprimirTeste(papel, equipamentos, gravados, horaServidor) {
+  async imprimirTeste(papel, equipamentos, gravados) {
+    // A hora da página é a do servidor, lida agora (não a do login nem a do aparelho). Sem resposta, sai sem a linha da hora.
+    const horaServidor = await agoraServidor().catch(() => undefined)
     // Testa o que está digitado, sem salvar: aplica, imprime e volta ao que está gravado na loja.
     aplicarEquipamentosDaLoja(equipamentos)
     try {
