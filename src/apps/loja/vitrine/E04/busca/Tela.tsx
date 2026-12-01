@@ -1,16 +1,15 @@
 /*
   Resultado da busca: /loja/<sigla>/busca?q=<texto>. Mesma busca das sugestões (E06, ../../E06/busca.ts):
-  nome, marca e categoria sem acento, sinônimos e tolerância a erro de digitação, sobre o catálogo da loja.
-  Grava a busca nas "Buscas recentes". Sem resultado: sugestões de busca (como no site de hoje).
+  nome, marca e categoria sem acento, sinônimos e tolerância a erro de digitação, sobre o catálogo da loja (em
+  cache, o mesmo das sugestões). Quem grava as "Buscas recentes" é a busca digitada (campo do topo e sugestões),
+  não esta página: abrir um link de busca não entra na lista. Sem resultado: sugestões de busca (como no site de hoje).
 */
-import { useEffect, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { caminhoLoja } from '../../../_moldura/caminhos'
 import { useLojaAtual } from '../../../_moldura/contexto'
-import { useCatalogo } from '../../../_moldura/produtos'
 import { STICKERS } from '../../../_moldura/marca'
-import { BUSCAS_POPULARES, buscarProdutos } from '../../E06/busca'
-import { registrarBusca } from '../../E06/recentes'
+import { BUSCAS_POPULARES } from '../../E06/busca'
+import { useBuscaNoCatalogo } from '../../E06/catalogo'
 import { Listagem } from '../Listagem'
 
 export { BUSCAS_POPULARES }
@@ -39,12 +38,8 @@ function SemResultado({ texto }: { texto: string }) {
 
 function Resultado({ texto }: { texto: string }) {
   const { loja, sigla } = useLojaAtual()
-  // o catálogo todo da loja (até 1000 produtos): a busca roda no navegador, como as sugestões
-  const catalogo = useCatalogo(loja, { p_limite: 1000 })
-  const resultado = useMemo(() => buscarProdutos(catalogo.produtos, texto), [catalogo.produtos, texto])
-  useEffect(() => {
-    registrarBusca(texto)
-  }, [texto])
+  const catalogo = useBuscaNoCatalogo(loja, texto)
+  const resultado = catalogo.resultado
   return (
     <Listagem
       migalhas={[{ rotulo: 'Início', para: caminhoLoja.inicio(sigla) }, { rotulo: 'Busca' }]}
@@ -54,13 +49,13 @@ function Resultado({ texto }: { texto: string }) {
         </>
       }
       aviso={
-        resultado.corrigido && (
+        resultado?.corrigido && (
           <>
             Mostrando resultados para <Link to={caminhoLoja.busca(sigla, resultado.corrigido)} className="font-bold text-loja-verde-escuro underline">{resultado.corrigido}</Link>
           </>
         )
       }
-      produtos={resultado.produtos}
+      produtos={resultado?.produtos ?? []}
       carregando={catalogo.carregando}
       erro={catalogo.erro}
       recarregar={catalogo.recarregar}
