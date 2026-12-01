@@ -13,7 +13,7 @@ test('moldura-loja · celular: barra de baixo e busca em linha própria, sem bar
   test.skip(testInfo.project.name !== 'celular', 'só celular')
   await expect(page.getByRole('navigation', { name: 'Navegação da loja' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Todas categorias' })).toHaveCount(0)
-  await expect(page.getByRole('searchbox', { name: 'Buscar produtos' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Buscar produtos' })).toBeVisible()
 })
 
 test('moldura-loja · tablet e computador: barra de categorias, sem barra de baixo', async ({ page }, testInfo) => {
@@ -28,7 +28,7 @@ test('moldura-loja · tablet e computador: barra de categorias, sem barra de bai
 test('moldura-loja · celular: Buscar abre o topo em modo busca e Enter busca', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'celular', 'só celular')
   await page.getByRole('navigation', { name: 'Navegação da loja' }).getByRole('button', { name: 'Buscar' }).tap()
-  const campo = page.getByRole('searchbox', { name: 'Buscar produtos' })
+  const campo = page.getByRole('combobox', { name: 'Buscar produtos' })
   await expect(campo).toBeFocused()
   await expect(page.getByRole('button', { name: 'Fechar a busca' })).toBeVisible()
   await campo.fill('seda')
@@ -38,7 +38,7 @@ test('moldura-loja · celular: Buscar abre o topo em modo busca e Enter busca', 
 
 test('moldura-loja · computador: busca do topo com Enter', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
-  const campo = page.getByRole('searchbox', { name: 'Buscar produtos' })
+  const campo = page.getByRole('combobox', { name: 'Buscar produtos' })
   await campo.click()
   await page.keyboard.type('isqueiro')
   await page.keyboard.press('Enter')

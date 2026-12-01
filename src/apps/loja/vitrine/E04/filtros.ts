@@ -38,7 +38,11 @@ export interface Filtro {
 
 export const FILTRO_VAZIO: Filtro = { disponivel: false, promo: false, marcas: [], preco: null, tamanhos: [], papeis: [], ordem: 'relevancia' }
 
-export function lerFiltro(params: URLSearchParams): Filtro {
+/**
+ * Lê o filtro da URL. `tamanho` e `papel` só valem com `comAtributos` (algum produto do catálogo traz esses campos):
+ * sem eles, um link com `?tamanho=` esvaziaria a lista sem que haja filtro para tirar.
+ */
+export function lerFiltro(params: URLSearchParams, comAtributos = false): Filtro {
   const preco = params.get('preco')
   const ordem = params.get('ordem')
   return {
@@ -46,8 +50,8 @@ export function lerFiltro(params: URLSearchParams): Filtro {
     promo: params.get('promo') === '1',
     marcas: [...new Set(params.getAll('marca').filter(Boolean))],
     preco: FAIXAS.some((f) => f.chave === preco) ? (preco as ChaveFaixa) : null,
-    tamanhos: [...new Set(params.getAll('tamanho').filter(Boolean))],
-    papeis: [...new Set(params.getAll('papel').filter(Boolean))],
+    tamanhos: comAtributos ? [...new Set(params.getAll('tamanho').filter(Boolean))] : [],
+    papeis: comAtributos ? [...new Set(params.getAll('papel').filter(Boolean))] : [],
     ordem: ORDENS.some((o) => o.chave === ordem) ? (ordem as Ordem) : 'relevancia',
   }
 }

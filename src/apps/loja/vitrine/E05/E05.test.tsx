@@ -183,6 +183,12 @@ describe('E05 · tamanho e tipo de papel (quando o catálogo traz)', () => {
     expect(screen.getByRole('group', { name: 'Marca' })).toBeInTheDocument()
   })
 
+  test('E05 · sem esses campos no catálogo, ?tamanho= e ?papel= da URL não esvaziam a lista nem criam chip', async () => {
+    renderApp('/loja/pnz/categoria/sedas?tamanho=KS%20Slim&papel=Brown')
+    expect(within(await grade()).getAllByRole('article')).toHaveLength(13)
+    expect(screen.queryByRole('group', { name: 'Filtros ativos' })).toBeNull()
+  })
+
   test('E05 · com os campos: grupos com contagem, filtro por tamanho e chip "Papel Brown"', async () => {
     comAtributos()
     const { rotaAtual } = renderApp('/loja/pnz/categoria/sedas')
@@ -230,8 +236,11 @@ describe('E05 · regras dos filtros', () => {
     const f = { ...FILTRO_VAZIO, tamanhos: ['KS Slim', 'King Size'], papeis: ['Brown'] }
     const params = gravarFiltro(new URLSearchParams('q=seda'), f)
     expect(params.toString()).toBe('q=seda&tamanho=KS+Slim&tamanho=King+Size&papel=Brown')
-    expect(lerFiltro(params)).toEqual({ ...f, tamanhos: ['KS Slim', 'King Size'] })
-    expect(lerFiltro(new URLSearchParams('tamanho=A&tamanho=A&papel='))).toMatchObject({ tamanhos: ['A'], papeis: [] })
+    expect(lerFiltro(params, true)).toEqual({ ...f, tamanhos: ['KS Slim', 'King Size'] })
+    expect(lerFiltro(new URLSearchParams('tamanho=A&tamanho=A&papel='), true)).toMatchObject({ tamanhos: ['A'], papeis: [] })
+    // sem os campos no catálogo, tamanho e papel da URL são ignorados
+    expect(lerFiltro(params)).toEqual({ ...FILTRO_VAZIO })
+    expect(lerFiltro(new URLSearchParams('tamanho=A&papel=B&marca=Raw'))).toEqual({ ...FILTRO_VAZIO, marcas: ['Raw'] })
   })
 
   test('E05 · filtrar por tamanho e papel (E: papel dentro do tamanho); produto sem o campo sai', () => {

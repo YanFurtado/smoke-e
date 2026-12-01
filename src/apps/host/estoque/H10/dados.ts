@@ -1,6 +1,7 @@
 // H10 · Transferências: quadros do período (RPC), lista lida das tabelas (RLS por loja) e desfazer (RPC com senha).
 import { estoqueDesfazerTransferencia, hoje, paraErroRpc, transferenciasResumo } from '@/lib/rpc'
 import { supabase } from '@/lib/supabase/cliente'
+import { LIMITE_LINHAS } from '../_comum/dataDoServidor'
 import type { LocalEstoque } from '../_comum/locais'
 import { contar, type Contagens } from '../H06/dados'
 
@@ -64,13 +65,22 @@ export function diaSeguinte(d: string): string {
 
 const um = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null))
 
+export interface Lista {
+  transferencias: Transferencia[]
+  /** Total que existe no período (o servidor corta a leitura em 1.000 linhas). */
+  total: number
+  /** A lista veio cortada: há mais transferências no período do que as mostradas. */
+  cortada: boolean
+}
+
 /** Transferências do período (dias na hora da loja, -03:00), mais nova primeiro, com os itens. */
-export async function listar(lojaId: string, de: string, ate: string): Promise<Transferencia[]> {
-  const { data, error } = await supabase
+export async function listar(lojaId: string, de: string, ate: string): Promise<Lista> {
+  const { data, error, count } = await supabase
     .from('transferencias')
     .select(
       'id, numero, origem, destino, observacao, criado_em, usuario:usuarios!transferencias_usuario_id_fkey(nome), ' +
         'itens:transferencia_itens(id, quantidade, custo_unitario, desfeito_em, motivo_desfazer, produto:produtos(id, codigo, descricao, codigo_barras), desfeito:usuarios!transferencia_itens_desfeito_por_fkey(nome))',
+      { count: 'exact' },
     )
     .eq('loja_id', lojaId)
     .gte('criado_em', `${de}T00:00:00-03:00`)
@@ -95,7 +105,7 @@ export async function listar(lojaId: string, de: string, ate: string): Promise<T
       desfeito: { nome: string } | { nome: string }[] | null
     }[]
   }
-  return ((data ?? []) as unknown as Bruto[]).map((t) => ({
+  const transferencias = ((data ?? []) as unknown as Bruto[]).map((t) => ({
     id: t.id,
     numero: Number(t.numero),
     origem: t.origem,
@@ -119,6 +129,9 @@ export async function listar(lojaId: string, de: string, ate: string): Promise<T
       }
     }),
   }))
+  // O total exato vem do servidor; sem ele, uma resposta no limite de linhas já pode estar cortada.
+  const total = Math.max(count ?? 0, transferencias.length)
+  return { transferencias, total, cortada: count != null ? count > transferencias.length : transferencias.length >= LIMITE_LINHAS }
 }
 
 /** Desfaz os itens escolhidos (ou o restante, com null). Motivo e senha do administrador (token). */

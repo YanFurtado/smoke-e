@@ -36,7 +36,7 @@ beforeEach(() => {
   definirSessaoTeste({ perfil: 'administrador', permissoes: ['host.acessar', 'estoque.ver', 'estoque.desfazer_transferencia'] })
   m.dataDeHoje.mockResolvedValue(HOJE_EXEMPLO)
   m.resumo.mockResolvedValue(structuredClone(RESUMO_EXEMPLO))
-  m.listar.mockResolvedValue(structuredClone(TRANSFERENCIAS_EXEMPLO))
+  m.listar.mockResolvedValue({ transferencias: structuredClone(TRANSFERENCIAS_EXEMPLO), total: TRANSFERENCIAS_EXEMPLO.length, cortada: false })
   m.desfazer.mockResolvedValue(1)
   m.contagensDasAbas.mockResolvedValue({ frente: { todos: 412, repor: 3, inativos: 1 }, fundo: { todos: 398, repor: 2, inativos: 0 } })
   r.autorizadores.mockResolvedValue([{ id: 'u-adm', nome: 'Lucas', perfil: 'Administrador' }])
@@ -173,5 +173,31 @@ describe('H10 · Transferências', () => {
     await screen.findByRole('button', { name: /TR-000184/ })
     act(() => void fireEvent.keyDown(window, { key: 'Escape' }))
     expect(await screen.findByText('Lista do estoque')).toBeInTheDocument()
+  })
+
+  test('ES-04 · sem a data do servidor não consulta nada nem usa a do computador; Tentar de novo resolve', async () => {
+    m.dataDeHoje.mockRejectedValueOnce(new Error('rede'))
+    abrir('?de=2026-11-20&ate=2026-11-30')
+    expect(await screen.findByText('Não foi possível obter a data do servidor')).toBeInTheDocument()
+    expect(m.listar).not.toHaveBeenCalled()
+    expect(m.resumo).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    await screen.findByRole('button', { name: /TR-000184/ })
+    expect(screen.queryByText('Não foi possível obter a data do servidor')).toBeNull()
+    expect(m.listar).toHaveBeenLastCalledWith('loja-pnz', '2026-11-20', '2026-11-30')
+  })
+
+  test('ES-04 · lista cortada pelo servidor (mais de 1.000) avisa que está incompleta', async () => {
+    m.listar.mockResolvedValue({ transferencias: structuredClone(TRANSFERENCIAS_EXEMPLO), total: 1432, cortada: true })
+    abrir()
+    const aviso = await screen.findByText('Lista incompleta')
+    expect(aviso.parentElement).toHaveTextContent('O período tem 1.432 transferências e a lista mostra só 2')
+    expect(aviso.parentElement).toHaveTextContent('Os quadros contam todas')
+  })
+
+  test('ES-04 · lista completa não mostra aviso de lista incompleta', async () => {
+    abrir()
+    await screen.findByRole('button', { name: /TR-000184/ })
+    expect(screen.queryByText('Lista incompleta')).toBeNull()
   })
 })
