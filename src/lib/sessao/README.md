@@ -41,6 +41,40 @@ situacao: 'carregando' | 'anonimo' | 'erro' | 'pronta'
 - `recarregar()`: relê usuário e permissões (ex.: depois de salvar permissões em H19).
 - `registrarAcesso(tela, 'entrar' | 'sair' | 'tela')`: log de acessos do HOST (a moldura do HOST já grava cada tela).
 
+## Senha de outro usuário (D09): `useAutorizacao`
+
+Fluxo único para toda ação sensível: quem tem a permissão passa direto; quem não tem digita a senha de quem tem, e a gravação é repetida com o token de uso único (2 minutos). Quem fez e quem autorizou ficam em `autorizacoes` (o banco grava).
+
+```tsx
+import { useAutorizacao, autorizacaoCancelada } from '@/lib/sessao'
+
+const aut = useAutorizacao({ lojaId: sessao?.loja.id })      // opções: fonte (testes), lojaId, detalhe
+
+async function cancelarVenda() {
+  try {
+    await aut.executar('venda.cancelar_finalizada', `Cancelar o DAV ${numero}`, (token) =>
+      cancelarVendaFinalizada({ p_venda_id, p_motivo, p_token: token ?? undefined }),
+    )
+  } catch (e) {
+    if (autorizacaoCancelada(e)) return                      // fechou a janela da senha (Esc): não é erro
+    mostrar(e.message)
+  }
+}
+
+// Várias RPCs num Salvar, uma senha só (cada RPC recebe um token novo):
+await aut.lote(async () => {
+  for (const p of perfis) await aut.executar('usuarios.gerenciar', `Perfil ${p.nome}`, (t) => salvarPermissoesPerfil({ ..., p_token: t ?? undefined }))
+})
+
+return <>{/* tela */}{aut.janela}</>
+```
+
+- `executar(acao, motivo, gravar)`: chama `gravar(null)`; se o banco recusa com `senha_supervisor` ou `senha_administrador`, abre `SenhaSupervisor` (título conforme a recusa) com a lista de `autorizadores(acao, lojaId)`, confere com `autorizar(...)` e chama `gravar(token)`. A chave que vem no `detail` do erro prevalece sobre `acao`. Senha errada fica na janela ("Senha incorreta"); outros erros sobem.
+- `lote(fn)`: a senha confirmada vale só dentro do lote (cada RPC pede um token novo, com a permissão que veio no `detail` da primeira recusa) e é esquecida no fim, só em memória. Fora de lote nada fica guardado: cada `executar` recusado pelo banco pede a senha de novo.
+- `autorizacaoCancelada(e)` / `AUTORIZACAO_CANCELADA`: Esc na janela rejeita com `ErroRpc('cancelado')`.
+- `pedeSenha(e)`: o erro é pedido de senha.
+- Testes: `useAutorizacao({ fonte: { autorizadores, autorizar } })` (exemplo em `autorizacao.test.tsx`; a H19 usa a fonte em memória dela).
+
 ## Banco
 
 Usa `public.minha_sessao()`, `public.email_do_login(p_login)` (anon), `public.registrar_acesso(p_tela, p_acao)`, `public.agora()` e leitura de `lojas` e `terminais` (RLS). Chamadas em `stub-rpc.ts` até os wrappers de `src/lib/rpc/` existirem.

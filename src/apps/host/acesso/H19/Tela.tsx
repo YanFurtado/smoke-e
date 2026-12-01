@@ -4,14 +4,13 @@
 // sem a permissão, o banco pede a senha do administrador (useAutorizacao).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ErroRpc } from '@/lib/rpc'
-import { recarregar, useSessao } from '@/lib/sessao'
+import { AUTORIZACAO_CANCELADA as CANCELADO, recarregar, useAutorizacao, useSessao } from '@/lib/sessao'
 import { Abas, Aviso, Botao, Situacao, SimNao, Tabela, useTamanho, type ColunaTabela } from '@/ui'
 import { fonteH19 } from './fonte'
 import { JanelaUsuario } from './JanelaUsuario'
 import { PermissoesPerfil, type RascunhoPerfil } from './PermissoesPerfil'
 import { PermissoesUsuario } from './PermissoesUsuario'
 import { campoDoErro, diferencaAjustes, alternarAjuste, mesmoConjunto, perfilTem, textoLoja, textoTerminal, type ErrosForm, type FormUsuario } from './regras'
-import { CANCELADO, useAutorizacao } from './useAutorizacao'
 import type { AjustesUsuario, DadosH19, UsuarioH19 } from './tipos'
 
 type Mensagem = { tom: 'positivo' | 'erro' | 'aviso'; titulo: string; texto?: string }
@@ -61,7 +60,7 @@ export default function TelaUsuarios() {
   const [ajustesRasc, setAjustesRasc] = useState<AjustesUsuario | null>(null)
   const [trocarPara, setTrocarPara] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
-  const aut = useAutorizacao(fonteH19)
+  const aut = useAutorizacao({ fonte: fonteH19 })
 
   const carregar = useCallback(async (manterRascunho = false) => {
     try {

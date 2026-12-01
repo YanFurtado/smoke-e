@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSessao } from '@/lib/sessao'
 import { Abas, Aviso, Botao, Campo, CampoSelecao, Janela, Opcao, Situacao, cx, useTamanho, useTeclas } from '@/ui'
 import * as dados from './dados'
-import { versaoTabelas, type VersaoTabelas } from './stub-rpc'
+import type { VersaoTabelas } from './dados'
 import {
   REGRAS_P5,
   diasRestantes,
@@ -70,7 +70,7 @@ export default function Tela() {
       return
     }
     dados.hojeNoServidor().then(setHoje).catch(() => setHoje(null))
-    versaoTabelas().then(setVersao).catch(() => setVersao(null))
+    dados.versaoTabelas().then(setVersao).catch(() => setVersao(null))
     dados.contingenciaMaisAntiga(lojaId).then(setContingencia).catch(() => undefined)
     dados.ultimaInutilizacao(lojaId).then(setUltimaInut).catch(() => undefined)
   }, [lojaId])
@@ -154,6 +154,11 @@ export default function Tela() {
         </Aviso>
       )}
 
+      {config && config.aguardandoAutorizacao > 0 && (
+        <Aviso tom="erro" titulo={config.aguardandoAutorizacao === 1 ? '1 NFC-e aguardando autorização' : `${config.aguardandoAutorizacao} NFC-e aguardando autorização`}>
+          Rejeitada pela SEFAZ ou sem resposta. O caixa não fecha enquanto ela não for emitida de novo ou abandonada (Rejeição da SEFAZ, no Cupom fiscal).
+        </Aviso>
+      )}
       {!config && !erroCarga && <p className="text-celula text-apagado">Carregando…</p>}
 
       {config && (
@@ -208,6 +213,11 @@ export default function Tela() {
                 <Opcao name="ambiente" rotulo="Produção" checked={ambiente === 1} disabled={!producaoLiberada} onChange={() => setAmbiente(1)} />
               </div>
               {!producaoLiberada && <p className="mt-2 text-meta text-apagado">Produção é liberada depois que o contador aprovar o roteiro fiscal.</p>}
+              {producaoLiberada && (
+                <p className="mt-2 text-meta text-apagado">
+                  Produção liberada em {dataBr(config.producaoLiberadaEm!.slice(0, 10))}{config.producaoLiberadaPor ? ` por ${config.producaoLiberadaPor}` : ''}
+                </p>
+              )}
             </Cartao>
 
             {!celular && <CartaoContingencia config={config} contingencia={contingencia} />}
