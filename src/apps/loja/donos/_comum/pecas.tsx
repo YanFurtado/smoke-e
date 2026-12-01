@@ -1,6 +1,6 @@
 // promover: peças do painel dos donos (cartão, indicador, barras, título da tela). Servem para a área do colaborador também.
 import type { ReactNode } from 'react'
-import { cx } from '@/ui'
+import { cx, Icone } from '@/ui'
 import { BotaoLoja, TituloPincel } from '@/ui/loja'
 
 /** Título da tela (pincel, com a segunda palavra em verde) e a linha de apoio. `acao` fica à direita no tablet e no computador. */
@@ -74,7 +74,7 @@ export function Kpi({
       <p className={cx('text-[13px]', escuro ? 'text-white/75' : 'text-loja-secundario')}>{rotulo}</p>
       <p
         className={cx(
-          'mt-1.5 break-words text-[24px] font-semibold leading-tight tablet:text-[26px]',
+          'mt-1.5 wrap-break-word text-[24px] font-semibold leading-tight tablet:text-[26px]',
           escuro && 'text-loja-amarelo',
           !escuro && tom === 'positivo' && 'text-loja-verde-escuro',
           tom === 'negativo' && (escuro ? 'text-[#ff8a8c]' : 'text-loja-erro'),
@@ -140,6 +140,47 @@ export function EstadoDaCarga({ erro, carregando, tentar }: { erro: string | nul
       </p>
     )
   return null
+}
+
+/** Lista de escolha nativa (abre a roleta no celular), com a cara dos campos da Loja. O rótulo vai em aria-label ou em `rotulo` visível. */
+export function SelecaoLoja({
+  rotulo,
+  visivel,
+  valor,
+  opcoes,
+  aoMudar,
+  className,
+  id,
+}: {
+  rotulo: string
+  /** Mostra o rótulo em cima do campo. Sem isto, só leitor de tela. */
+  visivel?: boolean
+  valor: string
+  opcoes: { valor: string; rotulo: string }[]
+  aoMudar: (v: string) => void
+  className?: string
+  id?: string
+}) {
+  return (
+    <label className={cx('flex min-w-0 flex-col gap-1.5', className)}>
+      <span className={visivel ? 'text-[13px] font-medium text-loja-secundario' : 'sr-only'}>{rotulo}</span>
+      <span className="relative flex items-center">
+        <select
+          id={id}
+          value={valor}
+          onChange={(e) => aoMudar(e.target.value)}
+          className="h-12 w-full min-w-0 appearance-none truncate rounded-controle border-[1.5px] border-loja-linha bg-loja-cartao pl-3.5 pr-10 text-base text-loja-texto outline-none transition-[border-color,box-shadow] duration-150 ease-padrao focus:border-loja-verde-botao focus:shadow-[0_0_0_3px_rgb(52_146_94/0.15)] tablet:text-[15px]"
+        >
+          {opcoes.map((o) => (
+            <option key={o.valor} value={o.valor}>
+              {o.rotulo}
+            </option>
+          ))}
+        </select>
+        <Icone nome="seta-baixo" tamanho={18} className="pointer-events-none absolute right-3 text-loja-apagado" />
+      </span>
+    </label>
+  )
 }
 
 /** Etiqueta pequena de situação (Novo, Atrasada…) com um ponto de cor. */

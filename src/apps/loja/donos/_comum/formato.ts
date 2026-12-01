@@ -89,6 +89,14 @@ export function paraNumero(valor: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
+/** Mesmo recorte do banco (interno.periodo): de quando até hoje. Hoje vem do servidor. */
+export function intervaloDoPeriodo(periodo: 'hoje' | 'semana' | 'mes' | 'ano', hoje: string): { de: string; ate: string } {
+  if (periodo === 'hoje') return { de: hoje, ate: hoje }
+  if (periodo === 'semana') return { de: somarDias(hoje, -6), ate: hoje }
+  if (periodo === 'ano') return { de: `${hoje.slice(0, 4)}-01-01`, ate: hoje }
+  return { de: `${hoje.slice(0, 7)}-01`, ate: hoje }
+}
+
 /** '(87) 98812-4410' a partir de só dígitos (10 ou 11). Fora disso devolve como veio. */
 export function telefone(digitos: string): string {
   const d = digitos.replace(/\D/g, '')

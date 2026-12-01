@@ -3,7 +3,7 @@
   compartilhado abre igual e as abas levam o filtro junto. Valores iguais aos do banco:
   loja PNZ, LEM ou ALL (duas lojas); período hoje, semana (7 dias), mes (este mês) ou ano (este ano).
 */
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useSessao } from '@/lib/sessao'
 import { cx } from '@/ui'
@@ -53,24 +53,32 @@ export interface UsoFiltros {
   busca: string
 }
 
-export function useFiltros(): UsoFiltros {
+/**
+ * Parâmetros da URL com uma função de troca que nunca desfaz a troca anterior: o setSearchParams do roteador monta
+ * o novo valor a partir do render em que foi criado, então duas trocas seguidas (ou um temporizador de busca que
+ * dispara depois de um clique) apagariam uma à outra. Aqui o valor mais recente fica numa referência.
+ */
+export function useParametrosUrl(): { params: URLSearchParams; mudar: (chave: string, valor: string | null) => void } {
   const [params, setParams] = useSearchParams()
-  const loja = lojaDaUrl(params.get('loja'))
-  const periodo = periodoDaUrl(params.get('periodo'))
-
+  const ultimo = useRef(params)
+  ultimo.current = params
   const mudar = useCallback(
-    (chave: string, valor: string | null) =>
-      setParams(
-        (atual) => {
-          const novo = new URLSearchParams(atual)
-          if (valor) novo.set(chave, valor)
-          else novo.delete(chave)
-          return novo
-        },
-        { replace: true },
-      ),
+    (chave: string, valor: string | null) => {
+      const novo = new URLSearchParams(ultimo.current)
+      if (valor) novo.set(chave, valor)
+      else novo.delete(chave)
+      ultimo.current = novo
+      setParams(novo, { replace: true })
+    },
     [setParams],
   )
+  return { params, mudar }
+}
+
+export function useFiltros(): UsoFiltros {
+  const { params, mudar } = useParametrosUrl()
+  const loja = lojaDaUrl(params.get('loja'))
+  const periodo = periodoDaUrl(params.get('periodo'))
 
   return useMemo(() => {
     const resto = new URLSearchParams()
