@@ -7,6 +7,7 @@ import { listarTelas } from '@/app/roteador'
 import { ErroRpc } from '@/lib/rpc'
 import { useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, CampoSelecao, cx, Icone, numero, reais, SenhaSupervisor, SimNao, useTeclas } from '@/ui'
+import { doLocal, noLocal } from '../_comum/locais'
 import { buscar, carregar, lancar, listarAutorizadores, pedirToken, type ProdutoMov, type QuemAutoriza } from './dados'
 import {
   depois,
@@ -186,7 +187,7 @@ export default function Tela() {
     }
   }
 
-  const motivoSenha = () => `${rotuloTipo} de ${qtd ?? 0} ${produto?.unidade ?? 'UN'} no ${nomeLocal}`
+  const motivoSenha = () => `${rotuloTipo} de ${qtd ?? 0} ${produto?.unidade ?? 'UN'} ${noLocal(local)}`
 
   async function efetivar() {
     if (!produto || qtd == null) return
@@ -210,7 +211,7 @@ export default function Tela() {
         const token = await pedirSenha()
         await lancar(tipo, dados, token)
       }
-      setFeito(`${rotuloTipo} lançada no ${nomeLocal}: ${numero(antes)} → ${numero(depois(tipo, antes, qtd) ?? antes)}`)
+      setFeito(`${rotuloTipo} lançada ${noLocal(local)}: ${numero(antes)} → ${numero(depois(tipo, antes, qtd) ?? antes)}`)
       setForm(VAZIO)
       setErros({})
       setProduto(await carregar(lojaId, produto.id).catch(() => ({ ...produto, [local]: depois(tipo, antes, qtd) ?? antes })))
@@ -253,7 +254,7 @@ export default function Tela() {
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-pagina-celular text-tinta tablet:text-pagina">
-            {rotuloTipo} {tipo === 'entrada' ? 'no' : 'do'} {nomeLocal}
+            {rotuloTipo} {tipo === 'entrada' ? noLocal(local) : doLocal(local)}
           </h1>
           <p className="mt-1 text-celula text-secundario">O movimento vale só para o estoque aberto. Para outro local, volte e troque a aba</p>
         </div>
@@ -445,7 +446,7 @@ export default function Tela() {
       <SimNao
         aberta={confirmar}
         titulo={`Confirmar ${tipo === 'entrada' ? 'entrada' : 'saída'}`}
-        pergunta={`Lançar ${tipo === 'entrada' ? 'entrada no' : 'saída do'} ${nomeLocal}?`}
+        pergunta={`Lançar ${tipo === 'entrada' ? `entrada ${noLocal(local)}` : `saída ${doLocal(local)}`}?`}
         detalhe={
           produto && (
             <div className="flex flex-col gap-1" data-testid="h09-confirmacao">

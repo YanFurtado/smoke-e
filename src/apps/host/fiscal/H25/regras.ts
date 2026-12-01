@@ -20,6 +20,9 @@ export interface ConfigFiscal {
   contingenciasPendentes: number
   /** 0810 (fiscal_config.producao_liberada_em): sem ele, produção fica travada. */
   producaoLiberadaEm: string | null
+  producaoLiberadaPor: string | null
+  /** Vendas NFC-e aguardando autorização (P15: rejeitadas ou sem resposta). */
+  aguardandoAutorizacao: number
   atualizadoEm: string | null
 }
 
@@ -43,6 +46,8 @@ export function lerConfig(lojaId: string, j: unknown): ConfigFiscal {
     }),
     contingenciasPendentes: Number(o.contingencias_pendentes ?? 0),
     producaoLiberadaEm: typeof o.producao_liberada_em === 'string' ? o.producao_liberada_em : null,
+    producaoLiberadaPor: typeof o.producao_liberada_por_nome === 'string' ? o.producao_liberada_por_nome : null,
+    aguardandoAutorizacao: Number(o.aguardando_autorizacao ?? 0),
     atualizadoEm: typeof o.atualizado_em === 'string' ? o.atualizado_em : null,
   }
 }
