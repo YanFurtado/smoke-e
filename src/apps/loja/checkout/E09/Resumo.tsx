@@ -14,6 +14,8 @@ interface ResumoProps {
   /** Linha da entrega: "Retirada na loja · Grátis" até a E10 decidir. */
   entrega: { rotulo: string; valor: string }
   semDados: boolean
+  /** Lendo o catálogo (etiqueta 3 por 2): aria-busy até as contas ficarem certas. */
+  carregando?: boolean
   colaborador: string | null
   editarCarrinho: () => void
 }
@@ -85,7 +87,7 @@ function Contas({ totais, descontoPixPct, entrega, semDados }: Pick<ResumoProps,
 /** Computador e tablet: cartão ao lado do formulário. */
 export function ResumoLateral(p: ResumoProps) {
   return (
-    <aside aria-label={`Resumo do pedido · loja ${p.codigoLoja}`} className="rounded-cartao border border-loja-linha bg-loja-cartao p-5 computador:p-6">
+    <aside aria-label={`Resumo do pedido · loja ${p.codigoLoja}`} aria-busy={p.carregando ?? false} className="rounded-cartao border border-loja-linha bg-loja-cartao p-5 computador:p-6">
       <div className="mb-4 flex items-baseline justify-between gap-3">
         <h2 className="text-base font-semibold">Resumo · loja {p.codigoLoja}</h2>
         <span className="text-xs text-loja-apagado">
@@ -113,7 +115,7 @@ export function ResumoRecolhido(p: ResumoProps) {
   const [aberto, setAberto] = useState(false)
   const id = useId()
   return (
-    <section aria-label="Resumo do pedido" className="rounded-cartao border border-loja-linha bg-loja-cartao">
+    <section aria-label="Resumo do pedido" aria-busy={p.carregando ?? false} className="rounded-cartao border border-loja-linha bg-loja-cartao">
       <button
         type="button"
         aria-expanded={aberto}

@@ -1,0 +1,438 @@
+// D04 · Venda em andamento (VE-03 cupom e quantidade, VE-04 vendas simultâneas F7/F8).
+// Cupom à esquerda (item, cadastro, descrição; sem código de barras), último item destacado; barra de vendas
+// acima do cupom; à direita a busca com ☰, Último item com foto, Qtde itens e o TOTAL grande; Formas de
+// pagamento (F3) e Cancelar cupom (F6). A venda vive no servidor: cada item é gravado (lancar_item reserva
+// a frente) e a tela relê pelo tempo real do canal da loja.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { Aviso, BarraBusca, BarraCelular, BlocoTotal, Botao, CupomTela, numeroItem, reais, Tecla } from '@/ui'
+import { focarComTextoSelecionado, useLeitorCodigo } from '@/lib/dispositivos'
+import { ErroRpc } from '@/lib/rpc'
+import { caminhoDaTela, useConfirmar, useModoCaixa, useSessaoCaixa, useTeclasDaTela } from '@/apps/caixa/_moldura'
+import * as banco from './banco'
+import type { ProdutoBuscado } from './banco'
+import { BarraVendas, textoItens } from './BarraVendas'
+import { BuscaProduto, type ProdutoBusca } from '@/apps/caixa/venda/D03'
+import { CancelarD06, carregarMenuD11, type ItemParaCancelar, type PropsMenuD11 } from './encaixes'
+import { interpretarEntrada, produtoExato } from './entrada'
+import { UltimoItem, type DadosUltimoItem } from './UltimoItem'
+import { useVendasDoTerminal } from './vendas'
+
+export const MAXIMO_VENDAS = 4
+
+const MenuD11: ComponentType<PropsMenuD11> | null = carregarMenuD11 ? lazy(carregarMenuD11) : null
+
+type EstadoAviso = { titulo: string; texto?: string; tom: 'erro' | 'aviso' } | null
+
+const mensagemDe = (e: unknown) =>
+  e instanceof ErroRpc || e instanceof Error ? e.message : 'Erro no servidor. Tente de novo'
+
+export default function VendaEmAndamento() {
+  const sessao = useSessaoCaixa()
+  const modo = useModoCaixa()
+  const navegar = useNavigate()
+  const local = useLocation()
+  const confirmar = useConfirmar()
+  const lojaId = sessao.loja?.id ?? null
+  const terminal = useMemo(
+    () => (sessao.terminal ? { id: sessao.terminal.id, nome: sessao.terminal.nome } : null),
+    [sessao.terminal],
+  )
+  const { vendas, atual, detalhe, selecionar, recarregar, garantirVenda } = useVendasDoTerminal({
+    lojaId,
+    terminal,
+    usuario: sessao.usuario?.nome ?? '',
+    modo,
+  })
+
+  const [texto, setTexto] = useState('')
+  const [aviso, setAviso] = useState<EstadoAviso>(null)
+  const [busca, setBusca] = useState<{ termo: string; selecionar?: boolean } | null>(null)
+  const [cancelando, setCancelando] = useState<ItemParaCancelar | null>(null)
+  const [menuAberto, setMenuAberto] = useState(false)
+  const [ocupado, setOcupado] = useState(0)
+  // P14 (D04b, Onda 2): a faixa "<produto> ficou com N na frente · mínimo M" acima do total usa este texto.
+  const [, setAlertaEstoque] = useState<string | null>(null)
+  // foto e marca dos produtos do cupom (venda_detalhe não traz): da busca que lançou, ou relida pelo cadastro
+  const [produtos, setProdutos] = useState<Record<string, Pick<ProdutoBusca, 'foto_path' | 'marca'> | null>>({})
+  const campo = useRef<HTMLInputElement>(null)
+  const fila = useRef<Promise<unknown>>(Promise.resolve())
+
+  const janelaAberta = busca !== null || cancelando !== null || menuAberto
+  const caixaLivre = modo === 'nfce' ? caminhoDaTela('N01') : caminhoDaTela('D02')
+
+  const itensAtivos = useMemo(() => (detalhe?.itens ?? []).filter((i) => !i.cancelado), [detalhe])
+  const ultimo = itensAtivos[itensAtivos.length - 1] ?? null
+
+  // Uma coisa por vez, na ordem em que chegou (o leitor pode bipar dois produtos seguidos).
+  const enfileirar = useCallback((tarefa: () => Promise<void>) => {
+    setOcupado((n) => n + 1)
+    const p = fila.current.then(tarefa).finally(() => setOcupado((n) => n - 1))
+    fila.current = p.catch(() => {})
+    return p
+  }, [])
+
+  const mostrarErro = useCallback((titulo: string, tom: 'erro' | 'aviso' = 'erro', textoApoio?: string) => {
+    setAviso({ titulo, tom, texto: textoApoio })
+  }, [])
+
+  const lancarProduto = useCallback(
+    async (produto: Pick<ProdutoBuscado, 'id' | 'foto_path' | 'marca'>, quantidade: number) => {
+      const vendaId = await garantirVenda()
+      setProdutos((m) => ({ ...m, [produto.id]: { foto_path: produto.foto_path, marca: produto.marca } }))
+      const r = await banco.lancar(vendaId, produto.id, quantidade)
+      setAlertaEstoque(r.alerta_estoque ?? null)
+      await recarregar(vendaId)
+    },
+    [garantirVenda, recarregar],
+  )
+
+  // Foto do último item quando ele veio de fora desta tela (outra janela, recarga): pela busca do cadastro.
+  useEffect(() => {
+    if (!ultimo || !lojaId || produtos[ultimo.produto_id] !== undefined) return
+    let vivo = true
+    const guardar = (p: Pick<ProdutoBusca, 'foto_path' | 'marca'> | null) => vivo && setProdutos((m) => ({ ...m, [ultimo.produto_id]: p }))
+    void banco
+      .buscar(lojaId, String(ultimo.codigo), 5)
+      .then((lista) => guardar(lista.find((x) => x.id === ultimo.produto_id) ?? null))
+      .catch(() => guardar(null))
+    return () => {
+      vivo = false
+    }
+  }, [ultimo, lojaId, produtos])
+
+  const pedirCancelamento = useCallback(
+    async (n: number) => {
+      const item = itensAtivos[n - 1]
+      if (!item) {
+        mostrarErro(`Não há item ${numeroItem(n)} no cupom`, 'aviso')
+        return false
+      }
+      const alvo: ItemParaCancelar = {
+        id: item.id,
+        numero: n,
+        descricao: item.descricao,
+        quantidade: item.quantidade,
+        unitario: Number(item.preco_unitario),
+      }
+      if (CancelarD06) {
+        setCancelando(alvo)
+        return true
+      }
+      const sim = await confirmar({
+        titulo: 'Cancelar o item',
+        pergunta: 'Cancelar o item?',
+        perigo: true,
+        detalhe: (
+          <span className="font-mono">
+            {numeroItem(n)} {alvo.descricao}
+            <br />
+            {alvo.quantidade} × {reais(alvo.unitario)} = {reais(alvo.quantidade * alvo.unitario)}
+          </span>
+        ),
+      })
+      if (!sim) return false
+      try {
+        await banco.cancelarItemDaVenda(alvo.id)
+        await recarregar()
+        return true
+      } catch (e) {
+        if (e instanceof ErroRpc && e.codigo === 'senha_supervisor') {
+          mostrarErro('Cancelar item pede a senha do supervisor', 'aviso', 'A janela de senha chega com a D06.')
+        } else mostrarErro(mensagemDe(e))
+        return false
+      }
+    },
+    [itensAtivos, confirmar, recarregar, mostrarErro],
+  )
+
+  /** Trata o que foi digitado (Enter) ou lido (leitor). Devolve true se o campo deve ficar vazio. */
+  const processar = useCallback(
+    (bruto: string) =>
+      enfileirar(async () => {
+        const e = interpretarEntrada(bruto)
+        if (e.tipo === 'vazia' || e.tipo === 'so_quantidade') return
+        if (e.tipo === 'erro') {
+          setTexto(bruto)
+          mostrarErro(e.mensagem, 'aviso')
+          return
+        }
+        if (e.tipo === 'cancelar') {
+          setTexto('')
+          const feito = await pedirCancelamento(e.item)
+          if (!feito) setTexto(bruto)
+          return
+        }
+        if (e.tipo === 'nome') {
+          setTexto('')
+          setBusca({ termo: bruto })
+          return
+        }
+        // código de barras ou cadastro
+        if (!lojaId) return
+        try {
+          const lista = await banco.buscar(lojaId, e.codigo)
+          const produto = produtoExato(lista)
+          if (!produto) {
+            if (lista.length > 0) {
+              setTexto('')
+              setBusca({ termo: bruto })
+            } else {
+              setTexto(bruto)
+              mostrarErro('Produto não encontrado', 'aviso', `Nenhum produto ativo com o código ${e.codigo}`)
+            }
+            return
+          }
+          setTexto('')
+          await lancarProduto(produto, e.quantidade)
+          setAviso(null)
+        } catch (err) {
+          setTexto(bruto)
+          // D05 (Onda 2) desenha o aviso "Sem estoque na frente de loja. Há N no fundo de loja: peça a reposição"
+          mostrarErro(mensagemDe(err), err instanceof ErroRpc && err.codigo === 'sem_estoque_frente' ? 'aviso' : 'erro')
+          void recarregar().catch(() => {})
+        }
+      }),
+    [enfileirar, lojaId, lancarProduto, mostrarErro, pedirCancelamento, recarregar],
+  )
+
+  // Vindo do Caixa livre (moldura): location.state.lancar (Enter ou leitor) ou .abrirBusca (nome digitado).
+  const pendente = useRef<{ lancar?: string; abrirBusca?: string } | null>((local.state as { lancar?: string; abrirBusca?: string } | null) ?? null)
+  useEffect(() => {
+    const p = pendente.current
+    if (!p) return
+    pendente.current = null
+    navegar(local.pathname, { replace: true, state: null })
+    if (p.abrirBusca) setBusca({ termo: p.abrirBusca })
+    else if (p.lancar) void processar(p.lancar)
+    // só na montagem
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Sem nenhuma venda com itens (cancelou, finalizou noutra janela): volta para o Caixa livre.
+  useEffect(() => {
+    if (!vendas || ocupado > 0 || pendente.current || janelaAberta) return
+    if (vendas.every((v) => v.qtd_itens === 0 && Number(v.credito_troca) === 0) && vendas.length <= 1) navegar(caixaLivre, { replace: true })
+  }, [vendas, ocupado, navegar, caixaLivre, janelaAberta])
+
+  useLeitorCodigo(({ codigo, restoNoCampo }) => void processar(`${restoNoCampo}${codigo}`), {
+    ativo: !janelaAberta,
+    ignorar: () => !!document.querySelector('[aria-modal="true"]'),
+  })
+
+  const reabrirBusca = useRef<string | null>(null)
+  const fecharAviso = () => {
+    setAviso(null)
+    const termo = reabrirBusca.current
+    reabrirBusca.current = null
+    if (termo) setBusca({ termo, selecionar: true })
+    else focarComTextoSelecionado(campo.current)
+  }
+
+  const novaVenda = () => {
+    if (!vendas) return
+    if (!atual || atual.qtd_itens === 0) {
+      mostrarErro('A venda atual ainda está vazia', 'aviso', 'Lance um produto antes de abrir outra venda.')
+      return
+    }
+    if (vendas.length >= MAXIMO_VENDAS) {
+      mostrarErro(`Máximo de ${MAXIMO_VENDAS} vendas abertas por caixa`, 'aviso')
+      return
+    }
+    void enfileirar(async () => {
+      try {
+        const id = await banco.abrir(terminal!.id, modo)
+        setAviso(null)
+        await recarregar(id)
+      } catch (e) {
+        mostrarErro(mensagemDe(e), 'aviso')
+      }
+    })
+  }
+
+  const trocarVenda = () => {
+    if (!vendas || vendas.length < 2) return
+    const i = vendas.findIndex((v) => v.id === atual?.id)
+    selecionar(vendas[(i + 1) % vendas.length].id)
+    setAviso(null)
+  }
+
+  const cancelarCupom = async () => {
+    if (!atual || atual.qtd_itens === 0) return
+    const sim = await confirmar({
+      titulo: 'Cancelar cupom',
+      pergunta: 'Todos os itens foram cancelados. Deseja cancelar o cupom?',
+    })
+    if (!sim) return
+    void enfileirar(async () => {
+      try {
+        await banco.cancelarCupom(atual.id)
+        // volta para outra venda que ainda tem itens (ou o Caixa livre, pelo efeito acima)
+        await recarregar(null)
+      } catch (e) {
+        mostrarErro(mensagemDe(e))
+      }
+    })
+  }
+
+  const semAcaoAinda = () => {}
+  const abrirMenu = () => (MenuD11 ? setMenuAberto(true) : undefined)
+
+  useTeclasDaTela([
+    { tecla: 'F1', rotulo: 'Cliente', acao: () => mostrarErro('Identificar cliente ainda não disponível', 'aviso') }, // D13 (pdv-clientes)
+    { tecla: 'F3', rotulo: 'Pagamento', acao: semAcaoAinda }, // D07 (Onda 2)
+    { tecla: 'F6', rotulo: 'Cancelar cupom', acao: () => void cancelarCupom() },
+    { tecla: 'F7', rotulo: 'Nova venda', acao: novaVenda },
+    { tecla: 'F8', rotulo: 'Trocar venda', acao: trocarVenda },
+    { tecla: 'F9', acao: semAcaoAinda }, // observação (D12, Onda 2)
+    { tecla: 'F10', rotulo: 'Alterar valor', acao: semAcaoAinda }, // D12 (Onda 2)
+    { tecla: 'F11', rotulo: 'Menu', acao: abrirMenu }, // D11
+    ...(aviso ? [{ tecla: 'Esc', acao: fecharAviso }] : []),
+  ])
+
+  // Ao fechar uma janela, o foco volta para a busca.
+  const antes = useRef(janelaAberta)
+  useEffect(() => {
+    if (antes.current && !janelaAberta) campo.current?.focus()
+    antes.current = janelaAberta
+  }, [janelaAberta])
+
+  const ultimoItem: DadosUltimoItem | null = ultimo
+    ? {
+        descricao: ultimo.descricao,
+        cadastro: String(ultimo.codigo).padStart(6, '0'),
+        quantidade: ultimo.quantidade,
+        unitario: Number(ultimo.preco_unitario),
+        foto_path: produtos[ultimo.produto_id]?.foto_path ?? null,
+        marca: produtos[ultimo.produto_id]?.marca ?? null,
+      }
+    : null
+  const total = Number(detalhe?.total ?? atual?.total ?? 0)
+  const qtdItens = detalhe?.qtd_itens ?? atual?.qtd_itens ?? 0
+
+  return (
+    <div
+      className="flex h-full min-h-0 flex-col gap-3 px-4 pt-3 pb-[100px] tablet:grid tablet:grid-cols-[460px_minmax(0,1fr)] tablet:grid-rows-[auto_minmax(0,1fr)] tablet:gap-x-6 tablet:gap-y-4 tablet:px-5 tablet:pt-4 tablet:pb-5 computador:grid-cols-[560px_minmax(0,1fr)] computador:px-6 computador:pb-6"
+    >
+      <h1 className="sr-only">Venda em andamento</h1>
+
+      <div className="order-1 flex flex-col gap-3 tablet:col-start-2 tablet:row-start-1">
+        <BarraBusca
+          ref={campo}
+          autoFocus
+          value={texto}
+          aoMenu={abrirMenu}
+          onChange={(e) => {
+            const v = e.target.value
+            setTexto(v)
+            if (aviso) setAviso(null)
+            // o 1º caractere abre a busca (D03), que pega o foco com o texto; ela trata 2*, código exato e -n
+            if (v.trim()) {
+              setBusca({ termo: v })
+              setTexto('')
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            void processar(texto)
+          }}
+        />
+        {aviso && (
+          <Aviso
+            tom={aviso.tom}
+            titulo={aviso.titulo}
+            acao={
+              <button type="button" onClick={fecharAviso} className="inline-flex items-center gap-1.5 text-celula text-secundario">
+                <Tecla>Esc</Tecla>
+                <span className="sr-only tablet:not-sr-only">Voltar</span>
+              </button>
+            }
+          >
+            {aviso.texto}
+          </Aviso>
+        )}
+      </div>
+
+      <div className="order-2 flex min-w-0 items-center justify-between gap-4 tablet:col-start-1 tablet:row-start-1 tablet:self-start">
+        <BarraVendas vendas={vendas ?? []} atualId={atual?.id ?? null} aoEscolher={(id) => (selecionar(id), setAviso(null))} className="flex-1" />
+        <span className="hidden shrink-0 font-mono text-meta text-secundario computador:inline">F7 nova · F8 trocar</span>
+      </div>
+
+      <div className="order-3 flex min-h-0 flex-col gap-4 tablet:col-start-2 tablet:row-start-2">
+        <UltimoItem item={ultimoItem} className="shrink-0" />
+        <BlocoTotal total={total} itens={qtdItens} className="mt-auto hidden tablet:flex" />
+        <div className="hidden shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-3 tablet:grid computador:grid-cols-[minmax(0,1fr)_196px]">
+          <Botao variante="principal" tamanho="venda" tecla="F3" sub="Finalizar a venda" onClick={semAcaoAinda}>
+            Formas de pagamento
+          </Botao>
+          <Botao tamanho="venda" tecla="F6" onClick={() => void cancelarCupom()} disabled={!atual || atual.qtd_itens === 0}>
+            Cancelar cupom
+          </Botao>
+        </div>
+      </div>
+
+      <CupomTela
+        className="order-4 min-h-[240px] flex-1 tablet:col-start-1 tablet:row-start-2 tablet:min-h-0"
+        itens={itensAtivos.map((i) => ({
+          cadastro: String(i.codigo).padStart(6, '0'),
+          descricao: i.descricao,
+          quantidade: i.quantidade,
+          unitario: Number(i.preco_unitario),
+        }))}
+        cliente={detalhe?.cliente ? { nome: detalhe.cliente.nome, documento: detalhe.cliente.documento ?? undefined } : undefined}
+        rotuloDocumento={modo === 'nfce' ? 'CPF na nota' : undefined}
+      />
+
+      <BarraCelular legenda={textoItens(qtdItens)} valor={reais(total)}>
+        <Botao variante="principal" tecla="F3" onClick={semAcaoAinda}>
+          Pagamento
+        </Botao>
+      </BarraCelular>
+
+      {
+        <BuscaProduto
+          aberta={busca !== null}
+          buscar={lojaId ? (t) => banco.buscar(lojaId, t, 50) : undefined}
+          termoInicial={busca?.termo ?? ''}
+          selecionarTexto={busca?.selecionar}
+          aoMenu={abrirMenu}
+          aoCancelarItem={(n) => {
+            setBusca(null)
+            void enfileirar(async () => void (await pedirCancelamento(n)))
+          }}
+          aoEscolher={(produto, quantidade) => {
+            setBusca(null)
+            void enfileirar(async () => {
+              try {
+                await lancarProduto(produto, quantidade)
+                setAviso(null)
+              } catch (err) {
+                mostrarErro(mensagemDe(err), err instanceof ErroRpc && err.codigo === 'sem_estoque_frente' ? 'aviso' : 'erro')
+                // Esc no aviso volta para a busca com o cadastro selecionado (D05 completa na Onda 2)
+                reabrirBusca.current = produto.codigo_formatado
+              }
+            })
+          }}
+          aoFechar={() => setBusca(null)}
+        />
+      }
+
+      {cancelando && CancelarD06 && (
+        <CancelarD06
+          item={cancelando}
+          aoConcluir={(cancelou) => {
+            setCancelando(null)
+            if (cancelou) void recarregar().catch(() => {})
+          }}
+        />
+      )}
+
+      {menuAberto && MenuD11 && (
+        <Suspense fallback={null}>
+          <MenuD11 aoFechar={() => setMenuAberto(false)} />
+        </Suspense>
+      )}
+    </div>
+  )
+}
