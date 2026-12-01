@@ -113,6 +113,7 @@ test.describe('E11 · Checkout · pagamento', () => {
     await page.getByRole('radio', { name: /Cartão de crédito/ }).check()
     await page.getByRole('radio', { name: /3x de/ }).check()
     await page.getByRole('checkbox', { name: /Confirmo que tenho 18 anos/ }).check()
+    await page.evaluate(() => window.scrollTo(0, 0)) // o cabeçalho fixo não aparece no meio da página inteira
     await capturarTela(page, 'E11', testInfo)
   })
 })
