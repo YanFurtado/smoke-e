@@ -23,5 +23,5 @@ MD="$RAIZ/supabase/seed/usuarios-teste.md"
   echo "create temp table seed_pins (slug text primary key, pin text not null) on commit drop;"
   grep -E '^\| `[^`]+` \|.*@teste\.smokehouse\.local' "$MD" | sed -E 's/^\| `([^`]+)` \|.*\| `([0-9]+)` \|$/insert into seed_senhas values (\x27\1\x27, \x27\2\x27);/'
   grep -E '^\| colaborador `' "$MD" | sed -E 's/^\| colaborador `([^`]+)` \|.*\| `([0-9]+)` \|$/insert into seed_pins values (\x27\1\x27, \x27\2\x27);/'
-  cat "$RAIZ/supabase/seed/0001_dados_teste.sql"
+  cat "$RAIZ"/supabase/seed/[0-9][0-9][0-9][0-9]_*.sql
 } | psql_remoto -1

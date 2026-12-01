@@ -1,0 +1,80 @@
+// Dados de exemplo do H08 (iguais à prévia do FigCraft) para testes, vitrine e capturas. Não entram no app.
+import type { Cadastros, ProdutoDetalhe, RegistroPreco } from './dados'
+
+export const CADASTROS_EXEMPLO: Cadastros = {
+  categorias: [
+    { id: 'cat-cigarros', nome: 'Cigarros', ncm_sugerido: '24022000', cest_sugerido: '0400100', cfop_padrao: '5405', csosn_padrao: '500' },
+    { id: 'cat-isqueiros', nome: 'Isqueiros', ncm_sugerido: '96132000', cest_sugerido: null, cfop_padrao: '5102', csosn_padrao: '102' },
+    { id: 'cat-sedas', nome: 'Sedas', ncm_sugerido: '48131000', cest_sugerido: null, cfop_padrao: '5102', csosn_padrao: '102' },
+  ],
+  marcas: [
+    { id: 'marca-clipper', nome: 'Clipper' },
+    { id: 'marca-zomo', nome: 'Zomo' },
+  ],
+  fornecedores: [{ id: 'forn-sertao', nome: 'Distribuidora Sertão Tabacaria Ltda' }],
+  cst: [{ codigo: '000', descricao: 'Tributação integral' }],
+  cclass: [{ codigo: '000001', descricao: 'Situações tributadas integralmente pelo IBS e CBS' }],
+}
+
+export const PRODUTO_EXEMPLO: ProdutoDetalhe = {
+  id: 'prod-2210',
+  codigo: 2210,
+  codigo_formatado: '002210',
+  descricao: 'Isqueiro Clipper Largo Estampado',
+  codigo_barras: '7891234100016',
+  referencia: 'CP11-EST',
+  categoria_id: 'cat-isqueiros',
+  categoria: 'Isqueiros',
+  marca_id: 'marca-clipper',
+  marca: 'Clipper',
+  unidade: 'UN',
+  fornecedor_id: 'forn-sertao',
+  fornecedor: 'Distribuidora Sertão Tabacaria Ltda',
+  custo: 7.7,
+  preco_venda: 14,
+  preco_atacado: 12.5,
+  qtd_min_atacado: 10,
+  desconto_max_pct: 10,
+  margem_pct: 45,
+  lucro: 6.3,
+  markup_pct: 81.82,
+  localizacao: 'Gôndola 2 · prateleira B',
+  foto_path: null,
+  ncm: '96132000',
+  cest: null,
+  cfop: '5102',
+  origem: 2,
+  csosn: '102',
+  cst_ibscbs: '000',
+  cclass_trib: '000001',
+  visivel_site: true,
+  site_destaque: false,
+  site_promocao: false,
+  ativo: true,
+  frente: 22,
+  fundo: 48,
+  reservado: 0,
+  minimo_frente: 10,
+  minimo_fundo: 24,
+  criado_em: '2025-03-12T14:20:00-03:00',
+  criado_por_nome: 'Lucas',
+  atualizado_em: '2026-11-18T14:08:00-03:00',
+  atualizado_por_nome: 'Lucas',
+  historico_custo: [
+    { criado_em: '2026-11-18T14:08:00-03:00', custo_anterior: 7.2, custo_novo: 7.7, origem: 'nota_compra', documento: '001.245', usuario: 'Lucas' },
+    { criado_em: '2026-08-02T10:00:00-03:00', custo_anterior: 6.9, custo_novo: 7.2, origem: 'entrada_manual', documento: null, usuario: 'Carla' },
+    { criado_em: '2025-12-02T09:00:00-03:00', custo_anterior: 6.4, custo_novo: 6.9, origem: 'alteracao_manual', documento: null, usuario: 'Lucas' },
+    { criado_em: '2025-08-10T09:00:00-03:00', custo_anterior: 6.4, custo_novo: 6.4, origem: 'alteracao_manual', documento: null, usuario: 'Lucas' },
+    { criado_em: '2025-03-12T14:20:00-03:00', custo_anterior: null, custo_novo: 6.4, origem: 'cadastro', documento: null, usuario: 'Lucas' },
+  ],
+  ultimos_movimentos: [
+    { criado_em: '2026-11-24T10:12:00-03:00', tipo: 'venda', local: 'frente', quantidade: -1, saldo_antes: 23, saldo_depois: 22, motivo: null, documento: 'DAV 004871', usuario: 'Carla' },
+    { criado_em: '2026-11-22T09:40:00-03:00', tipo: 'transferencia', local: 'frente', quantidade: 12, saldo_antes: 11, saldo_depois: 23, motivo: null, documento: 'TR-000182', usuario: 'Lucas' },
+    { criado_em: '2026-11-18T14:08:00-03:00', tipo: 'nota_compra', local: 'fundo', quantidade: 48, saldo_antes: 12, saldo_depois: 60, motivo: null, documento: 'NF-e 001.245', usuario: 'Lucas' },
+  ],
+}
+
+export const PRECOS_EXEMPLO: RegistroPreco[] = [
+  { criado_em: '2026-11-18T14:10:00-03:00', de: 13, para: 14, usuario: 'Lucas' },
+  { criado_em: '2025-12-02T09:05:00-03:00', de: 12, para: 13, usuario: 'Lucas' },
+]

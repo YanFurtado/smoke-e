@@ -7,7 +7,10 @@ import { medidorPdf } from './metricas'
 import { montarModelo } from './montar'
 import { paginar } from './paginar'
 import { gerarPdf, stringPdf } from './pdf'
-import { relatorioVendasPorPeriodo } from './stub-rpc'
+import { dadosDoExemplo } from './definicoes/vendas-por-periodo.exemplo'
+import type { FiltrosRelatorio as FiltrosExemplo } from './tipos'
+
+const relatorioVendasPorPeriodo = async (f: FiltrosExemplo) => dadosDoExemplo(f)
 import { gerarXlsx, letraColuna, serieData, serieDataHora } from './xlsx'
 import { crc32, lerZip } from './zip'
 

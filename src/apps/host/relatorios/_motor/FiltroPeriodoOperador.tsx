@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { Botao, Campo, CampoSelecao, cx } from '@/ui'
-import { ATALHOS, atalhoAtivo, periodoDoAtalho, type ErrosFiltro } from './filtros'
+import { ATALHOS, atalhoAtivo, periodoDoAtalho, type Atalho, type ErrosFiltro } from './filtros'
 import type { FiltrosAceitos, FiltrosRelatorio } from './tipos'
 
 export interface OperadorFiltro {
@@ -20,6 +20,8 @@ export interface FiltroPeriodoOperadorProps {
   aceitos?: FiltrosAceitos
   erros?: ErrosFiltro
   className?: string
+  /** Quais atalhos mostrar (padrão: os quatro; [] esconde). */
+  atalhos?: readonly Atalho[]
 }
 
 /** 'AAAA-MM-DD' -> "dd/mm/aaaa" (texto do campo). */
@@ -75,6 +77,7 @@ export function FiltroPeriodoOperador({
   hoje,
   aceitos = { periodo: true, operador: true },
   erros = {},
+  atalhos = ATALHOS.map((a) => a.id),
   className,
 }: FiltroPeriodoOperadorProps) {
   const ativo = atalhoAtivo(valor, hoje)
@@ -105,9 +108,9 @@ export function FiltroPeriodoOperador({
           ))}
         </CampoSelecao>
       )}
-      {aceitos.periodo && (
+      {aceitos.periodo && atalhos.length > 0 && (
         <div className="flex flex-wrap gap-2 tablet:pt-5" role="group" aria-label="Período">
-          {ATALHOS.map((a) => (
+          {ATALHOS.filter((a) => atalhos.includes(a.id)).map((a) => (
             <Botao
               key={a.id}
               variante={ativo === a.id ? 'escuro' : 'secundario'}

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { test, expect, capturarTela, fixarHora } from '../../../../../tests/e2e/utilitarios/teste'
+import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../../tests/e2e/utilitarios/teste'
+import { OPERADORES_EXEMPLO, respostaRpcDoExemplo } from '../_motor/definicoes/vendas-por-periodo.exemplo'
 
 // A H24 fica fora da moldura e exige login: os testes abrem a tela de verdade pela vitrine (sessão falsa).
 const VITRINE = '/src/apps/host/relatorios/H24/vitrine/index.html'
@@ -8,6 +9,12 @@ const URL_OK = '/host/relatorios/visualizar?r=vendas-por-periodo&de=2026-11-01&a
 
 test.beforeEach(async ({ page }) => {
   await fixarHora(page, '2026-11-24T14:40:00-03:00', { parado: true })
+  // RPC relatorio('vendas_periodo') e usuários: simulados com os dados de exemplo (nada vai ao banco)
+  await simularRpc(page, 'relatorio', (corpo) => {
+    const c = corpo as { p_de: string; p_ate: string; p_operador_id?: string }
+    return respostaRpcDoExemplo({ inicio: c.p_de, fim: c.p_ate, operadorId: c.p_operador_id ?? null })
+  })
+  await page.route('**/rest/v1/usuarios?**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OPERADORES_EXEMPLO) }))
   // nome fantasia e CNPJ da loja (leitura de lojas): ainda sem CNPJ (P3)
   await page.route('**/rest/v1/lojas?**', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ nome_fantasia: 'Smoke House Tabacaria', cnpj: null }]) }),

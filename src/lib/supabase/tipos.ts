@@ -2446,9 +2446,13 @@ export type Database = {
           codigo: string
           codigo_ibge: string
           criado_em: string
+          descricao_curta: string | null
           endereco: string | null
+          google_avaliacoes: number | null
+          google_nota: number | null
           id: string
           ie: string | null
+          mapa_url: string | null
           nome: string
           nome_fantasia: string
           numero: string | null
@@ -2470,9 +2474,13 @@ export type Database = {
           codigo: string
           codigo_ibge: string
           criado_em?: string
+          descricao_curta?: string | null
           endereco?: string | null
+          google_avaliacoes?: number | null
+          google_nota?: number | null
           id?: string
           ie?: string | null
+          mapa_url?: string | null
           nome: string
           nome_fantasia: string
           numero?: string | null
@@ -2494,9 +2502,13 @@ export type Database = {
           codigo?: string
           codigo_ibge?: string
           criado_em?: string
+          descricao_curta?: string | null
           endereco?: string | null
+          google_avaliacoes?: number | null
+          google_nota?: number | null
           id?: string
           ie?: string | null
+          mapa_url?: string | null
           nome?: string
           nome_fantasia?: string
           numero?: string | null
@@ -4999,15 +5011,22 @@ export type Database = {
           bairros: Json
           cep: string
           cidade: string
+          cnpj: string
           codigo: string
           desconto_pix_pct: number
+          descricao_curta: string
           endereco: string
           eta: string
+          google_avaliacoes: number
+          google_nota: number
           horarios: Json
+          mapa_url: string
           nome: string
+          nome_fantasia: string
           numero: string
           promo_3por2: boolean
           provisorio: boolean
+          razao_social: string
           telefone: string
           uf: string
           whatsapp: string
@@ -5265,6 +5284,10 @@ export type Database = {
       salvar_conta_pagar: {
         Args: { p_dados: Json; p_id: string; p_loja_id: string }
         Returns: string
+      }
+      salvar_dados_publicos_loja: {
+        Args: { p_dados: Json; p_loja_id: string; p_token?: string }
+        Returns: undefined
       }
       salvar_empresa: {
         Args: { p_dados: Json; p_loja_id: string; p_token?: string }

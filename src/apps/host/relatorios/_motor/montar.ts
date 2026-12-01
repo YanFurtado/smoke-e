@@ -37,8 +37,9 @@ export function alinhamentoDe(c: ColunaDef) {
   return c.alinhar ?? (NUMERICOS.has(c.tipo) ? 'direita' : 'esquerda')
 }
 
-export function agregacaoDe(c: ColunaDef): 'soma' | 'contagem' | 'participacao' | 'nenhum' {
+export function agregacaoDe(c: ColunaDef): 'soma' | 'contagem' | 'participacao' | 'razao' | 'nenhum' {
   if (c.tipo === 'percentual' && c.participacaoDe) return 'participacao'
+  if (c.tipo === 'percentual' && c.razaoDe) return 'razao'
   if (c.total) return c.total
   return c.tipo === 'dinheiro' || c.tipo === 'inteiro' || c.tipo === 'quantidade' ? 'soma' : 'nenhum'
 }
@@ -118,7 +119,15 @@ interface Contexto {
   tipos: Map<string, TipoColuna>
 }
 
+/** Razão entre somas (inteiras) de duas colunas; null se o denominador é zero. */
+function razao(col: ColunaDef, linhas: readonly Linha[], ctx: Contexto): number | null {
+  const { numerador, denominador } = col.razaoDe!
+  const den = somaInteira(tipoDe(ctx, denominador), linhas, denominador)
+  return den === 0 ? null : somaInteira(tipoDe(ctx, numerador), linhas, numerador) / den
+}
+
 function celulaDaLinha(col: ColunaDef, l: Linha, ctx: Contexto): CelulaModelo {
+  if (agregacaoDe(col) === 'razao') return celula('percentual', razao(col, [l], ctx), { casas: col.casas })
   if (agregacaoDe(col) === 'participacao') {
     const base = ctx.somasSecao.get(col.participacaoDe!) ?? 0
     const ref = col.participacaoDe!
@@ -137,10 +146,13 @@ function linhaAgregada(tipo: 'subtotal' | 'total', secao: SecaoDef, linhas: read
   const celulas = secao.colunas.map((col) => {
     const ag = agregacaoDe(col)
     if (ag === 'soma') {
+      // coluna sem nenhum valor (ex.: dado que a consulta ainda não traz) fica vazia, e não "0"
+      if (linhas.every((l) => numero(l[col.chave]) === null)) return vazia(col.tipo)
       const casas = col.casas ?? 0
       return celula(col.tipo, deInteiro(col.tipo, somaInteira(col.tipo, linhas, col.chave, casas), casas), { casas })
     }
     if (ag === 'contagem') return celula('inteiro', linhas.length)
+    if (ag === 'razao') return celula('percentual', razao(col, linhas, ctx), { casas: col.casas })
     if (ag === 'participacao') {
       const ref = col.participacaoDe!
       const base = ctx.somasSecao.get(ref) ?? 0
@@ -156,7 +168,7 @@ function linhaAgregada(tipo: 'subtotal' | 'total', secao: SecaoDef, linhas: read
   return { tipo, celulas, rotulo }
 }
 
-function montarSecao(secao: SecaoDef, linhas: readonly Linha[], filtros: FiltrosRelatorio): SecaoModelo {
+function montarSecao(secao: SecaoDef, linhas: readonly Linha[], filtros: FiltrosRelatorio): SecaoModelo | null {
   const tipos = new Map(secao.colunas.map((c) => [c.chave, c.tipo] as const))
   const somasSecao = new Map<string, number>()
   for (const c of secao.colunas) {
@@ -168,6 +180,7 @@ function montarSecao(secao: SecaoDef, linhas: readonly Linha[], filtros: Filtros
   const ctx: Contexto = { semAno: periodoNumAno(filtros), somasSecao, tipos }
 
   const saida: LinhaModelo[] = []
+  if (linhas.length === 0 && secao.ocultarSeVazia) return null
   if (linhas.length === 0) {
     saida.push({ tipo: 'vazio', texto: secao.vazio ?? 'Nenhum registro no período' })
   } else if (secao.agrupar) {
@@ -236,6 +249,6 @@ export function montarModelo(
     definicao,
     filtros,
     contexto,
-    secoes: definicao.secoes.map((s) => montarSecao(s, dados[s.id] ?? [], filtros)),
+    secoes: definicao.secoes.map((s) => montarSecao(s, dados[s.id] ?? [], filtros)).filter((s): s is SecaoModelo => s !== null),
   }
 }
