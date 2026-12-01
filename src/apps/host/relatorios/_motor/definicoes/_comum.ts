@@ -1,7 +1,7 @@
 // Ajudas para transformar as respostas das RPCs nas linhas das definições.
 
 import { centavos } from '../formatos'
-import type { FiltrosRelatorio, Linha, ValorCelula } from '../tipos'
+import type { ValorCelula } from '../tipos'
 
 export const texto = (v: unknown): string | null => (v === null || v === undefined || v === '' ? null : String(v))
 export const valor = (v: unknown): ValorCelula => (v === null || v === undefined ? null : (v as ValorCelula))
@@ -62,16 +62,6 @@ export function rotulo(codigo: unknown): string | null {
   if (ROTULOS[c]) return ROTULOS[c]
   const t = c.replace(/_/g, ' ')
   return t.charAt(0).toUpperCase() + t.slice(1)
-}
-
-/**
- * Algumas consultas não filtram por operador no banco (ex.: precos_alterados, caixa_geral).
- * Nelas o filtro vale pelo nome do usuário que fez (nomes não repetem: usuarios_nome_unico).
- */
-export function doOperador(linhas: Linha[], f: FiltrosRelatorio, chave = 'usuario'): Linha[] {
-  if (!f.operadorId) return linhas
-  const nome = (f.operadorNome ?? '').toLowerCase()
-  return linhas.filter((l) => String(l[chave] ?? '').toLowerCase() === nome)
 }
 
 /** Datas 'AAAA-MM-DD' de inicio a fim, inclusive. */
