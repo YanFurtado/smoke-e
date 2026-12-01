@@ -1,14 +1,13 @@
 /*
-  Pedido do site: monta o p_pedido do loja_criar_pedido (0900/0930) a partir do rascunho e do carrinho, e
+  Pedido do site: monta o p_pedido do loja_criar_pedido (0900/0930/0943) a partir do rascunho e do carrinho, e
   guarda o pedido enviado para a E12 (sessionStorage, por código). O servidor recalcula preço, promoção,
-  Pix e taxa; o que fica aqui é o que a E12 mostra e o texto que vai para o WhatsApp da loja.
-  A E12 mostra o que o servidor devolveu (código, total e a mensagem, da qual saem itens e totais), não o que
-  a tela calculou: se o preço mudou entre o carrinho e o pedido, vale o do servidor.
+  Pix e taxa e devolve o que gravou (itens, totais, criado_em e a mensagem do WhatsApp): a E12 mostra isso,
+  não o que a tela calculou. Se o preço mudou entre o carrinho e o pedido, vale o do servidor.
 */
 import type { Json } from '@/lib/supabase/tipos'
+import type { PedidoCriado } from '@/lib/rpc'
 import type { ItemCarrinho, Sigla } from '@/apps/loja/_moldura/contexto'
 import type { EntregaRascunho, PagamentoRascunho, RascunhoPedido } from './rascunho'
-import type { Totais } from './totais'
 
 export function montarPedido(r: RascunhoPedido, itens: ItemCarrinho[], observacao: string): Json {
   const { taxa: _taxa, ...entrega } = r.entrega ?? { tipo: 'retirada', taxa: 0 }
@@ -29,97 +28,29 @@ export function montarPedido(r: RascunhoPedido, itens: ItemCarrinho[], observaca
   } as Json
 }
 
-/** O pedido sem o uuid_local: igual enquanto nada mudou (ver prepararTentativa em rascunho.ts). */
-export function assinaturaPedido(pedido: Json): string {
-  const { uuid_local: _uuid, ...resto } = pedido as Record<string, Json>
-  void _uuid
-  return JSON.stringify(resto)
-}
-
+/** Linha do pedido como o servidor gravou (venda_itens). */
 export interface ItemEnviado {
+  produtoId: string
   nome: string
   quantidade: number
-  /** Total da linha (quantidade × preço de agora), como o servidor gravou. */
+  /** Preço unitário de agora, gravado pelo servidor. */
+  precoUnitario: number
+  /** Total da linha (quantidade × preço unitário). */
   total: number
 }
 
-/** Itens e totais lidos da mensagem do WhatsApp que o servidor montou (interno.mensagem_pedido). */
-export interface PedidoDaMensagem {
-  itens: ItemEnviado[]
-  subtotal: number
-  promocao: number
-  descontoPix: number
-  taxaEntrega: number
-  total: number
-}
+const mesmoValor = (a: number, b: number) => Math.abs(a - b) < 0.005
 
-/** "R$ 1.234,56" ou "R$ 1,234.56" (depende do idioma do banco) → 1234.56. O servidor sempre manda duas casas. */
-function lerReais(texto: string): number | null {
-  const t = texto.replace(/R\$/g, '').trim()
-  const m = /^(\d[\d.,]*?)(?:[.,](\d{2}))?$/.exec(t)
-  if (!m) return null
-  const inteiro = m[1].replace(/\D/g, '')
-  return Number(`${inteiro}.${m[2] ?? '00'}`)
-}
-
-const VALOR = String.raw`(R\$\s*[\d.,]+)`
-
-/**
-  Lê itens e totais da mensagem do servidor. null se não reconhecer o formato (a tela então usa o que calculou).
-  Formato: "• 2x Nome — R$ 10,00", "Subtotal: R$ …", "Promoção 3 por 2: -R$ …", "Desconto Pix: -R$ …",
-  "Entrega: R$ …|Grátis", "*Total: R$ …*".
-*/
-export function lerMensagemPedido(mensagem: string): PedidoDaMensagem | null {
-  const itens: ItemEnviado[] = []
-  const achado: Partial<Record<'subtotal' | 'promocao' | 'descontoPix' | 'taxaEntrega' | 'total', number>> = {}
-  const campo = (linha: string, rotulo: string, sinal = '') => {
-    const v = new RegExp(String.raw`^${rotulo}:\s*${sinal}${VALOR}$`).exec(linha)?.[1]
-    return v === undefined ? undefined : (lerReais(v) ?? undefined)
-  }
-  // Só lê entre "*Itens*" e "*Total*": nome, endereço e observação do cliente ficam fora da leitura.
-  let fase: 'antes' | 'itens' | 'contas' = 'antes'
-  for (const linha of mensagem.split('\n').map((l) => l.trim())) {
-    if (fase === 'antes') {
-      if (linha === '*Itens*') fase = 'itens'
-      continue
-    }
-    if (fase === 'itens') {
-      const item = new RegExp(String.raw`^•\s*(\d+)x\s+(.+)\s+—\s+${VALOR}$`).exec(linha)
-      if (item) {
-        const total = lerReais(item[3])
-        if (total === null) return null
-        itens.push({ nome: item[2].trim(), quantidade: Number(item[1]), total })
-        continue
-      }
-      const subtotal = campo(linha, 'Subtotal')
-      if (subtotal === undefined) continue
-      achado.subtotal = subtotal
-      fase = 'contas'
-      continue
-    }
-    const promocao = campo(linha, 'Promoção 3 por 2', '-')
-    const pix = campo(linha, 'Desconto Pix', '-')
-    const entrega = campo(linha, 'Entrega')
-    const total = /^\*Total:\s*(R\$\s*[\d.,]+)\*$/.exec(linha)?.[1]
-    if (promocao !== undefined) achado.promocao = promocao
-    else if (pix !== undefined) achado.descontoPix = pix
-    else if (entrega !== undefined) achado.taxaEntrega = entrega
-    else if (/^Entrega:\s*Grátis$/.test(linha)) achado.taxaEntrega = 0
-    else if (total) {
-      achado.total = lerReais(total) ?? undefined
-      break
-    }
-  }
-  if (!itens.length || achado.subtotal === undefined || achado.total === undefined) return null
-  return { itens, subtotal: achado.subtotal, promocao: achado.promocao ?? 0, descontoPix: achado.descontoPix ?? 0, taxaEntrega: achado.taxaEntrega ?? 0, total: achado.total }
+/** Linhas da mensagem do WhatsApp antes do "*Total*": nome, endereço e observação do cliente não entram em outra leitura. */
+function linhasDaMensagem(mensagem: string): string[] {
+  const linhas = mensagem.split('\n').map((l) => l.trim())
+  const fim = linhas.findIndex((l) => l.startsWith('*Total:'))
+  return fim === -1 ? linhas : linhas.slice(0, fim + 2) // até "*Pagamento:*", que vem logo depois do total
 }
 
 /** Forma de pagamento que o servidor escreveu na mensagem, comparada com a escolhida na tela. null = não deu para ler. */
 export function pagamentoConfere(mensagem: string, p: PagamentoRascunho): boolean | null {
-  const linha = mensagem
-    .split('\n')
-    .map((l) => l.trim())
-    .find((l) => l.startsWith('*Pagamento:*'))
+  const linha = linhasDaMensagem(mensagem).find((l) => l.startsWith('*Pagamento:*'))
   if (!linha) return null
   const texto = linha.replace('*Pagamento:*', '').trim()
   switch (p.forma) {
@@ -136,8 +67,37 @@ export function pagamentoConfere(mensagem: string, p: PagamentoRascunho): boolea
   }
 }
 
+/** Entrega ou retirada que o servidor escreveu na mensagem ("*Endereço:*" ou "*Retirada na loja*"), comparada com a da tela. null = não deu para ler. */
+export function entregaConfere(mensagem: string, e: EntregaRascunho): boolean | null {
+  const linha = linhasDaMensagem(mensagem).find((l) => l.startsWith('*Endereço:*') || l.startsWith('*Retirada na loja*'))
+  if (!linha) return null
+  return linha.startsWith('*Endereço:*') === (e.tipo === 'entrega')
+}
+
+/** Os mesmos produtos nas mesmas quantidades? */
+export function itensConferem(servidor: ItemEnviado[], carrinho: Array<Pick<ItemCarrinho, 'produtoId' | 'quantidade'>>): boolean {
+  const soma = (linhas: Array<{ produtoId: string; quantidade: number }>) => {
+    const m = new Map<string, number>()
+    for (const l of linhas) m.set(l.produtoId, (m.get(l.produtoId) ?? 0) + l.quantidade)
+    return m
+  }
+  const a = soma(servidor)
+  const b = soma(carrinho)
+  return a.size === b.size && [...a].every(([id, q]) => b.get(id) === q)
+}
+
+/** O que o servidor devolveu que não bate com o que a tela de pagamento montou: a E12 avisa. */
+export interface Conferir {
+  /** Total que a tela de pagamento mostrava. */
+  totalNaTela: number
+  totalDiferente: boolean
+  itensDiferentes: boolean
+  pagamentoDiferente: boolean
+  entregaDiferente: boolean
+}
+
 export interface PedidoEnviado {
-  versao: 1
+  versao: 2
   sigla: Sigla
   codigo: string
   /** Total que o servidor calculou (vale este). */
@@ -145,19 +105,71 @@ export interface PedidoEnviado {
   mensagemWhatsApp: string
   /** Só dígitos, com 55: '5587988257595'. */
   whatsappLoja: string
-  /** Itens e contas lidos do que o servidor devolveu. null = não deu para ler: a E12 mostra só o total e a mensagem. */
-  itens: ItemEnviado[] | null
-  totais: Pick<Totais, 'subtotal' | 'promocao' | 'descontoPix' | 'taxaEntrega'> | null
-  /**
-    O pedido que o servidor devolveu não é o que a tela de pagamento montou (pedido que já existia com o mesmo
-    uuid_local, ou preço que mudou no meio): a E12 avisa a pessoa. null = confere.
-  */
-  conferir: { totalNaTela: number; totalDiferente: boolean; pagamentoDiferente: boolean } | null
+  /** Hora do servidor em que o pedido foi gravado (ISO). */
+  criadoEm: string
+  itens: ItemEnviado[]
+  totais: { subtotal: number; promocao: number; descontoPix: number; taxaEntrega: number }
+  /** O pedido já estava no servidor (resposta perdida, ou link do rascunho em outra aba): "Seu pedido anterior já tinha chegado". */
+  chegouAntes: boolean
+  /** null = confere com a tela. */
+  conferir: Conferir | null
   entrega: EntregaRascunho
   pagamento: PagamentoRascunho
   cliente: { nome: string; whatsapp: string; nascimento: string }
   /** Prazo da entrega da loja ("20 a 60 min") na hora do pedido. */
   prazoEntrega: string
+}
+
+export interface ContextoPedido {
+  sigla: Sigla
+  /** Número do WhatsApp da loja, se o servidor não mandar. */
+  whatsappLoja: string
+  entrega: EntregaRascunho
+  pagamento: PagamentoRascunho
+  cliente: { nome: string; whatsapp: string; nascimento: string }
+  prazoEntrega: string
+  /** O carrinho e o total que a tela de pagamento mostrava, para o aviso de diferença. */
+  carrinho: Array<Pick<ItemCarrinho, 'produtoId' | 'quantidade'>>
+  totalNaTela: number
+  chegouAntes: boolean
+}
+
+/** Monta o pedido que a E12 mostra com o que o servidor devolveu (loja_criar_pedido ou loja_pedido_por_uuid). */
+export function montarPedidoEnviado(criado: PedidoCriado, c: ContextoPedido): PedidoEnviado {
+  const itens: ItemEnviado[] = (criado.itens ?? []).map((i) => ({
+    produtoId: i.produto_id,
+    nome: i.descricao,
+    quantidade: Number(i.quantidade),
+    precoUnitario: Number(i.preco_unitario),
+    total: Number(i.total),
+  }))
+  const total = Number(criado.total)
+  const totalDiferente = !mesmoValor(total, c.totalNaTela)
+  const itensDiferentes = !itensConferem(itens, c.carrinho)
+  const pagamentoDiferente = pagamentoConfere(criado.mensagem_whatsapp, c.pagamento) === false
+  const entregaDiferente = entregaConfere(criado.mensagem_whatsapp, c.entrega) === false
+  return {
+    versao: 2,
+    sigla: c.sigla,
+    codigo: criado.codigo,
+    total,
+    mensagemWhatsApp: criado.mensagem_whatsapp,
+    whatsappLoja: (criado.whatsapp_loja || c.whatsappLoja).replace(/\D/g, ''),
+    criadoEm: criado.criado_em,
+    itens,
+    totais: {
+      subtotal: Number(criado.subtotal),
+      promocao: Number(criado.desconto_promocao),
+      descontoPix: Number(criado.desconto_pix),
+      taxaEntrega: Number(criado.taxa_entrega),
+    },
+    chegouAntes: c.chegouAntes,
+    conferir: totalDiferente || itensDiferentes || pagamentoDiferente || entregaDiferente ? { totalNaTela: c.totalNaTela, totalDiferente, itensDiferentes, pagamentoDiferente, entregaDiferente } : null,
+    entrega: c.entrega,
+    pagamento: c.pagamento,
+    cliente: c.cliente,
+    prazoEntrega: c.prazoEntrega,
+  }
 }
 
 export const chavePedido = (codigo: string) => `smokehouse.loja.pedido.${codigo}`
@@ -173,7 +185,7 @@ export function gravarPedidoEnviado(p: PedidoEnviado) {
 export function lerPedidoEnviado(codigo: string): PedidoEnviado | null {
   try {
     const p = JSON.parse(sessionStorage.getItem(chavePedido(codigo)) ?? 'null') as PedidoEnviado | null
-    return p && p.versao === 1 && p.codigo === codigo ? p : null
+    return p && p.versao === 2 && p.codigo === codigo ? p : null
   } catch {
     return null
   }

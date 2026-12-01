@@ -1,8 +1,9 @@
 /*
   E12 · Pedido enviado (/loja/<sigla>/pedido/<código>).
-  O pedido já está registrado (E11, loja_criar_pedido). Aqui: número, resumo, próximos passos e o botão que
-  abre o WhatsApp da loja com a mensagem que o servidor montou (interno.mensagem_pedido). "Copiar pedido"
-  para quem prefere colar. Guardar nome, WhatsApp e nascimento para a próxima compra só com a caixa marcada.
+  O pedido já está registrado (E11, loja_criar_pedido). Aqui: número, hora do servidor (criado_em), resumo com os
+  itens e totais que o servidor gravou, próximos passos e o botão que abre o WhatsApp da loja com a mensagem que o
+  servidor montou (interno.mensagem_pedido). "Copiar pedido" para quem prefere colar. Avisa quando o pedido do
+  servidor não é o que a tela montou. Guardar nome, WhatsApp e nascimento para a próxima compra só com a caixa marcada.
   Sem o pedido neste aparelho (link aberto em outro lugar), mostra o número e o WhatsApp da loja.
 */
 import { useState, type ReactNode } from 'react'
@@ -16,6 +17,18 @@ import { IconeWhatsApp } from '@/apps/loja/_moldura/Icones'
 import { rotuloPagamento } from '../_comum/pagamento'
 import { lerPedidoEnviado, type PedidoEnviado } from '../_comum/pedido'
 import { esquecerClienteSalvo, gravarClienteSalvo, lerClienteSalvo } from '../_comum/rascunho'
+
+/** As duas lojas ficam em UTC-3 sem horário de verão (PE e BA). */
+const FUSO = 'America/Recife'
+
+/** "01/12/2026 às 15:20" na hora da loja; null se o servidor mandou uma data que não dá para ler. */
+export function dataHoraDoPedido(iso: string): string | null {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  const data = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit', year: 'numeric' }).format(d)
+  const hora = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d)
+  return `${data} às ${hora}`
+}
 
 export const linkWhatsAppPedido = (whatsapp: string, mensagem: string) => `https://wa.me/${whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(mensagem)}`
 
@@ -116,7 +129,10 @@ export default function PedidoEnviadoTela() {
 
   const whats = linkWhatsAppPedido(pedido.whatsappLoja || loja.whatsapp, pedido.mensagemWhatsApp)
   const entrega = pedido.entrega
-  const destino = entrega.tipo === 'entrega' ? 'a entrega' : 'a retirada'
+  const entregaDiferente = !!pedido.conferir?.entregaDiferente
+  const pagamentoDiferente = !!pedido.conferir?.pagamentoDiferente
+  const destino = entregaDiferente ? 'a entrega ou a retirada' : entrega.tipo === 'entrega' ? 'a entrega' : 'a retirada'
+  const criadoEm = dataHoraDoPedido(pedido.criadoEm)
 
   const copiar = async () => {
     try {
@@ -156,9 +172,23 @@ export default function PedidoEnviadoTela() {
               {pedido.codigo}
             </span>
           </p>
+          {criadoEm && (
+            <p className="mt-1.5 text-[13px] text-loja-secundario">
+              Registrado em <time dateTime={pedido.criadoEm}>{criadoEm}</time>
+            </p>
+          )}
           <p className="mt-3 max-w-[46ch] text-[15px] leading-6">
             Envie o pedido pelo WhatsApp da loja {loja.codigo} para confirmar o pagamento e {destino}
           </p>
+
+          {pedido.chegouAntes && (
+            <p role="status" className="mt-5 flex gap-2.5 rounded-controle bg-app-suave px-4 py-3 text-sm text-loja-verde-escuro">
+              <Icone nome="ok" tamanho={18} className="mt-0.5 shrink-0" />
+              <span>
+                <b className="font-semibold">Seu pedido anterior já tinha chegado.</b> Este é o pedido registrado na loja; ele não foi criado de novo.
+              </span>
+            </p>
+          )}
 
           {pedido.conferir && (
             <div role="alert" className="mt-5 flex gap-2.5 rounded-controle border border-loja-erro/40 bg-[#fbe9e9] px-4 py-3 text-sm text-loja-texto">
@@ -171,7 +201,9 @@ export default function PedidoEnviadoTela() {
                       O total deste pedido é {reais(pedido.total)}, e a tela de pagamento mostrava {reais(pedido.conferir.totalNaTela)}.{' '}
                     </>
                   )}
+                  {pedido.conferir.itensDiferentes && <>Os itens do pedido registrado não são os do seu carrinho. </>}
                   {pedido.conferir.pagamentoDiferente && <>A forma de pagamento do pedido registrado não é a que você escolheu agora. </>}
+                  {pedido.conferir.entregaDiferente && <>A entrega ou retirada do pedido registrado não é a que você escolheu agora. </>}
                   O pedido que vale é o que está registrado na loja, com a mensagem que aparece aqui. Se não for o que você queria, avise a loja pelo WhatsApp.
                 </p>
               </div>
@@ -179,52 +211,41 @@ export default function PedidoEnviadoTela() {
           )}
 
           <section aria-label="Resumo do pedido" className="mt-6 rounded-cartao border border-loja-linha bg-loja-cartao p-4 tablet:p-5">
-            {pedido.itens && pedido.totais ? (
-              <>
-                <ul className="grid gap-2 text-sm">
-                  {pedido.itens.map((i, n) => (
-                    <li key={`${n}-${i.nome}`} className="flex justify-between gap-4">
-                      <span>
-                        {i.quantidade}× {i.nome}
-                      </span>
-                      <span className="shrink-0">{reais(i.total)}</span>
-                    </li>
-                  ))}
-                </ul>
-                <dl className="mt-4 grid gap-2 border-t border-loja-linha pt-4 text-sm">
-                  {pedido.totais.promocao > 0 && (
-                    <div className="flex justify-between gap-4 text-loja-verde-escuro">
-                      <dt>Promoção 3 por 2</dt>
-                      <dd>-{reais(pedido.totais.promocao)}</dd>
-                    </div>
-                  )}
-                  {pedido.totais.descontoPix > 0 && (
-                    <div className="flex justify-between gap-4 text-loja-verde-escuro">
-                      <dt>Desconto Pix</dt>
-                      <dd>-{reais(pedido.totais.descontoPix)}</dd>
-                    </div>
-                  )}
-                  <div className="flex justify-between gap-4 text-loja-secundario">
-                    <dt>{entrega.tipo === 'entrega' ? `Entrega · ${entrega.bairro}` : `Retirada · ${entrega.horario ?? ''}`}</dt>
-                    <dd className="text-loja-texto">{entrega.tipo === 'entrega' && pedido.totais.taxaEntrega ? reais(pedido.totais.taxaEntrega) : 'Grátis'}</dd>
-                  </div>
-                </dl>
-              </>
-            ) : (
-              <p className="text-sm text-loja-secundario">Os itens e os descontos estão na mensagem do pedido{celular ? ', logo abaixo' : ', ao lado'}.</p>
-            )}
-            <div className={`mt-4 flex items-start justify-between gap-4 ${pedido.itens ? 'border-t border-loja-linha pt-4' : ''}`}>
+            <ul className="grid gap-2 text-sm">
+              {pedido.itens.map((i, n) => (
+                <li key={`${n}-${i.produtoId}`} className="flex justify-between gap-4">
+                  <span>
+                    {i.quantidade}× {i.nome}
+                  </span>
+                  <span className="shrink-0">{reais(i.total)}</span>
+                </li>
+              ))}
+            </ul>
+            <dl className="mt-4 grid gap-2 border-t border-loja-linha pt-4 text-sm">
+              {pedido.totais.promocao > 0 && (
+                <div className="flex justify-between gap-4 text-loja-verde-escuro">
+                  <dt>Promoção 3 por 2</dt>
+                  <dd>-{reais(pedido.totais.promocao)}</dd>
+                </div>
+              )}
+              {pedido.totais.descontoPix > 0 && (
+                <div className="flex justify-between gap-4 text-loja-verde-escuro">
+                  <dt>Desconto Pix</dt>
+                  <dd>-{reais(pedido.totais.descontoPix)}</dd>
+                </div>
+              )}
+              <div className="flex justify-between gap-4 text-loja-secundario">
+                <dt>{entregaDiferente ? 'Entrega ou retirada' : entrega.tipo === 'entrega' ? `Entrega · ${entrega.bairro}` : `Retirada · ${entrega.horario ?? ''}`}</dt>
+                <dd className="text-loja-texto">{pedido.totais.taxaEntrega > 0 ? reais(pedido.totais.taxaEntrega) : 'Grátis'}</dd>
+              </div>
+            </dl>
+            <div className="mt-4 flex items-start justify-between gap-4 border-t border-loja-linha pt-4">
               <div>
                 <p className="text-base font-semibold">Total</p>
-                {pedido.itens && !pedido.conferir?.pagamentoDiferente && <p className="text-[13px] text-loja-secundario">{rotuloPagamento(pedido.pagamento, pedido.total)}</p>}
+                {!pagamentoDiferente && <p className="text-[13px] text-loja-secundario">{rotuloPagamento(pedido.pagamento, pedido.total)}</p>}
               </div>
               <p className="text-[22px] font-bold">{reais(pedido.total)}</p>
             </div>
-            {celular && !pedido.itens && (
-              <div className="mt-4 rounded-controle bg-[#d9fdd3] px-3.5 py-3 text-[13px] leading-[19px] text-loja-texto" data-mensagem>
-                <MensagemFormatada texto={pedido.mensagemWhatsApp} />
-              </div>
-            )}
           </section>
 
           <section aria-labelledby="e12-passos" className="mt-6">
@@ -238,7 +259,11 @@ export default function PedidoEnviadoTela() {
               <Passo icone="moeda" titulo="A loja confirma o pagamento">
                 {textoPagamento(pedido)}
               </Passo>
-              {entrega.tipo === 'entrega' ? (
+              {entregaDiferente ? (
+                <Passo icone="loja" titulo="Entrega ou retirada">
+                  Como está na mensagem do pedido. Tenha um documento com foto de maior de 18 anos
+                </Passo>
+              ) : entrega.tipo === 'entrega' ? (
                 <Passo icone="caminhao" titulo={`Entrega em ${pedido.prazoEntrega}`}>
                   O entregador confere um documento com foto de maior de 18 anos
                 </Passo>
