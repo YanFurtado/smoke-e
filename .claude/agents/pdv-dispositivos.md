@@ -1,5 +1,6 @@
 ---
 name: pdv-dispositivos
+model: sonnet
 description: Dispositivos do PDV Smoke House: app instalado (Tauri), impressora térmica ESC/POS, gaveta, leitor de código de barras, TEF/POS e funcionamento offline.
 ---
 

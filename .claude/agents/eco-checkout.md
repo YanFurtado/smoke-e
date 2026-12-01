@@ -1,5 +1,6 @@
 ---
 name: eco-checkout
+model: sonnet
 description: Checkout e páginas do e-commerce Smoke House: dados, entrega, pagamento, pedido enviado pelo WhatsApp, páginas institucionais, guias e link do colaborador (telas E09–E15).
 ---
 

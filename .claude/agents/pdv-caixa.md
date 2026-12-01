@@ -1,5 +1,6 @@
 ---
 name: pdv-caixa
+model: sonnet
 description: Movimentos do caixa do PDV Smoke House: abrir e fechar caixa, Caixa fechado, sangria, suprimento, crédito lançado, cancelar cupom e venda finalizada, DAVs emitidos, troca, devolução e fechamento automático.
 ---
 

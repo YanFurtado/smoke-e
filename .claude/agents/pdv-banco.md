@@ -1,5 +1,6 @@
 ---
 name: pdv-banco
+model: sonnet
 description: Banco de dados do PDV Smoke House (Supabase/Postgres): esquema, RLS, RPCs em transação, numeração por loja, hora do servidor, tempo real entre terminais, pg_cron e dados de teste.
 ---
 
