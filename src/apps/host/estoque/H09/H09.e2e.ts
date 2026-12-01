@@ -96,7 +96,7 @@ test('ES-03 · saída sem permissão pede a senha do supervisor e repete com o t
   await expect(senha).toBeVisible()
   await senha.getByLabel(/Senha/).fill('1234')
   await tocarOuClicar(page, senha.getByRole('button', { name: /Autorizar/ }), toque)
-  await expect(page.getByText(/Saída lançada no Frente de loja: 22 →/)).toBeVisible()
+  await expect(page.getByText(/Saída lançada na Frente de loja: 22 →/)).toBeVisible()
   expect(tokens[0]).toMatchObject({ p_acao: 'estoque.saida', p_autorizador_id: 'u-ger', p_senha: '1234' })
   expect(saidas.at(-1)).toMatchObject({ p_token: 'token-1', p_quantidade: 2 })
 })
