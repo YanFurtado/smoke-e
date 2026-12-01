@@ -1,15 +1,15 @@
 // D18 · Troca (CX-05, P11): itens devolvidos pelo valor pago de fato viram Crédito de troca na venda aberta.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { ErroRpc } from '@/lib/rpc'
 import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
 import MolduraCaixa from '@/apps/caixa/_moldura/moldura'
 import { AGORA, detalheExemplo, LISTA } from '../D16/exemplo'
 import DavsEmitidos from '../D16/Tela'
-import type { ItemTrocavel, RegrasTroca } from './banco'
+import { argsDaTroca, IDEMPOTENCIA_NO_BANCO, type ItemTrocavel, type RegrasTroca } from './banco'
 import { JanelaDesfazerTroca } from './JanelaDesfazerTroca'
 import { JanelaTroca, type PropsJanelaTroca } from './JanelaTroca'
-import { creditoDaTroca, descontoDaVenda, numeroDoTicket, temParcelaEmAberto, ticketDoBanco, ticketNaTela } from './regras'
+import { creditoDaTroca, descontoDaVenda, numeroDoTicket, temParcelaEmAberto, ticketDoBanco, ticketNaTela, trocaGravada } from './regras'
 
 const m = vi.hoisted(() => ({
   lerRegras: vi.fn(),
@@ -172,6 +172,7 @@ describe('D18 · Troca', () => {
       ],
       ticket: undefined,
       token: null,
+      uuidLocal: expect.any(String),
     })
     expect(aoTrocar).toHaveBeenCalledWith({ trocaId: 'troca-1', valor: 47.5, vendaDestinoId: 'v-aberta', vendaOrigemNumero: 1479 })
     expect(String(aoConcluir.mock.calls[0][0]).replace(/\u00a0/g, ' ')).toBe('Troca registrada: crédito de R$ 47,50 na venda aberta')
@@ -427,5 +428,192 @@ describe('D18 · ligação com o D16 (menu ⋯)', () => {
     fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Troca' }))
     expect(await screen.findByRole('dialog', { name: 'Troca' })).toBeInTheDocument()
     expect(m.lerItens).toHaveBeenCalledWith('v-1479')
+  })
+})
+
+describe('D18 · duplo envio e resposta perdida (risco de crédito e estoque em dobro)', () => {
+  const trocaDe = (id: string, valorCredito: number) => ({ id, numero: 1, valorCredito })
+  const formulario = () => screen.getByRole('button', { name: /Confirmar e voltar à venda/ }).closest('form') ?? (document.querySelector('form') as HTMLFormElement)
+
+  it('CX-05 · dois envios no mesmo instante (antes do render) mandam uma troca só', async () => {
+    let liberar: (id: string) => void = () => {}
+    m.trocar.mockReturnValue(new Promise<string>((r) => (liberar = r)))
+    await abrir()
+    marcar('Carvão de coco Zomo 1 kg')
+    const form = document.getElementById(screen.getByRole('button', { name: /Confirmar e voltar à venda/ }).getAttribute('form') as string) as HTMLFormElement
+    await act(async () => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(m.trocar).toHaveBeenCalledTimes(1))
+    await act(async () => liberar('troca-1'))
+    expect(m.trocar).toHaveBeenCalledTimes(1)
+  })
+
+  it('CX-05 · o uuid da troca vai ao banco em todas as tentativas (o banco repete a mesma troca sem creditar de novo)', async () => {
+    m.trocar.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor')).mockResolvedValue('troca-1')
+    m.trocasAbertasDaVenda.mockResolvedValue([])
+    await abrir()
+    marcar('Carvão de coco Zomo 1 kg')
+    confirmar()
+    await screen.findByText('Sem resposta do servidor. A troca não foi registrada: confirme de novo')
+    confirmar()
+    await waitFor(() => expect(m.trocar).toHaveBeenCalledTimes(2))
+    const [a, b] = m.trocar.mock.calls.map((c) => c[0].uuidLocal)
+    expect(a).toEqual(expect.any(String))
+    expect(a).toBe(b)
+  })
+
+  it('CX-05 · mudar a lista de itens é outra troca: outro uuid', async () => {
+    m.trocar.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor')).mockResolvedValue('troca-1')
+    m.trocasAbertasDaVenda.mockResolvedValue([])
+    await abrir()
+    marcar('Carvão de coco Zomo 1 kg')
+    confirmar()
+    await screen.findByText('Sem resposta do servidor. A troca não foi registrada: confirme de novo')
+    marcar('Essência Zomo Love 66 50 g')
+    confirmar()
+    await waitFor(() => expect(m.trocar).toHaveBeenCalledTimes(2))
+    expect(m.trocar.mock.calls[0][0].uuidLocal).not.toBe(m.trocar.mock.calls[1][0].uuidLocal)
+  })
+
+  it('CX-05 · sem resposta, mas o banco gravou: relê as trocas da venda aberta e conclui sem trocar de novo', async () => {
+    m.trocasAbertasDaVenda.mockResolvedValueOnce([]).mockResolvedValue([trocaDe('troca-9', 30.4)])
+    m.trocar.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    const aoTrocar = vi.fn()
+    await abrir({ aoTrocar })
+    marcar('Carvão de coco Zomo 1 kg')
+    confirmar()
+    await waitFor(() => expect(aoTrocar).toHaveBeenCalled())
+    expect(aoTrocar).toHaveBeenCalledWith(expect.objectContaining({ trocaId: 'troca-9', valor: 30.4, vendaDestinoId: 'v-aberta' }))
+    expect(m.trocar).toHaveBeenCalledTimes(1)
+  })
+
+  it('CX-05 · sem resposta e nada gravado: avisa, libera o botão e a nova tentativa sai', async () => {
+    m.trocasAbertasDaVenda.mockResolvedValue([trocaDe('troca-antiga', 30.4)]) // já existia antes: não conta
+    m.trocar.mockRejectedValueOnce(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo')).mockResolvedValue('troca-1')
+    const aoTrocar = vi.fn()
+    await abrir({ aoTrocar })
+    marcar('Carvão de coco Zomo 1 kg')
+    confirmar()
+    expect(await screen.findByText('Sem resposta do servidor. A troca não foi registrada: confirme de novo')).toBeInTheDocument()
+    expect(aoTrocar).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /Confirmar e voltar à venda/ })).toBeEnabled()
+    confirmar()
+    await waitFor(() => expect(aoTrocar).toHaveBeenCalledWith(expect.objectContaining({ trocaId: 'troca-1' })))
+  })
+
+  it('CX-05 · sem resposta e a conferência também falha: o botão fica travado até conferir', async () => {
+    m.trocasAbertasDaVenda.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue([trocaDe('troca-9', 30.4)])
+    m.trocar.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    const aoTrocar = vi.fn()
+    await abrir({ aoTrocar })
+    marcar('Carvão de coco Zomo 1 kg')
+    confirmar()
+    expect(await screen.findByText('Conferindo se a troca foi registrada')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Confirmar e voltar à venda/ })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Conferir de novo' }))
+    await waitFor(() => expect(aoTrocar).toHaveBeenCalledWith(expect.objectContaining({ trocaId: 'troca-9' })))
+    expect(m.trocar).toHaveBeenCalledTimes(1)
+  })
+
+  it('CX-05 · recusa de regra (caixa fechado) não é resposta perdida: não relê nem trava', async () => {
+    m.trocar.mockRejectedValue(new ErroRpc('caixa_fechado', 'Caixa fechado'))
+    await abrir()
+    marcar('Carvão de coco Zomo 1 kg')
+    confirmar()
+    expect(await screen.findByText('Caixa fechado')).toBeInTheDocument()
+    expect(m.trocasAbertasDaVenda).toHaveBeenCalledTimes(1) // só o retrato de antes do envio
+    expect(screen.getByRole('button', { name: /Confirmar e voltar à venda/ })).toBeEnabled()
+    expect(formulario()).toBeTruthy()
+  })
+
+  it('CX-05 · senha pendente no passo 1 (voltou com Esc): confirmar leva de novo ao passo da senha', async () => {
+    m.trocar.mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Esta função pede a senha do supervisor', 'venda.devolucao_autorizar'))
+    await abrir()
+    marcar('Carvão de coco Zomo 1 kg')
+    confirmar()
+    await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await screen.findByRole('dialog', { name: 'Troca' })
+    confirmar()
+    expect(await screen.findByRole('dialog', { name: 'Senha do supervisor' })).toBeInTheDocument()
+    expect(m.autorizar).not.toHaveBeenCalled()
+  })
+})
+
+describe('D18 · desfazer a troca · lista velha e duplo Sim', () => {
+  function montarDesfazer(aoFechar = vi.fn(), aoConcluir = vi.fn()) {
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="*" element={<MolduraCaixa fonteHora={() => Promise.resolve(new Date(AGORA))} monotonico={() => Date.now()} />}>
+            <Route path="*" element={<JanelaDesfazerTroca aberta vendaId="v-atual" aoFechar={aoFechar} aoConcluir={aoConcluir} />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+    return { aoFechar, aoConcluir }
+  }
+
+  it('CX-05 · falha ao desfazer: relê a lista; se a troca já saiu da venda, mostra que não há o que desfazer e a venda relê o cupom', async () => {
+    m.trocasAbertasDaVenda.mockResolvedValueOnce([{ id: 'troca-1', numero: 12, valorCredito: 47.5 }]).mockResolvedValue([])
+    m.desfazer.mockRejectedValue(new ErroRpc('troca_inexistente', 'Troca não encontrada ou já usada'))
+    const { aoConcluir } = montarDesfazer()
+    const sn = await screen.findByRole('dialog', { name: 'Desfazer a troca' })
+    fireEvent.click(within(sn).getByRole('button', { name: /Desfazer troca/ }))
+    expect(await screen.findByText('Não há troca para desfazer')).toBeInTheDocument()
+    expect(screen.getByText('Troca não encontrada ou já usada')).toBeInTheDocument()
+    expect(m.trocasAbertasDaVenda).toHaveBeenCalledTimes(2)
+    expect(aoConcluir).toHaveBeenCalled()
+  })
+
+  it('CX-05 · falha no meio de duas trocas: a lista passa a mostrar só a que sobrou', async () => {
+    m.trocasAbertasDaVenda
+      .mockResolvedValueOnce([
+        { id: 'troca-1', numero: 12, valorCredito: 40 },
+        { id: 'troca-2', numero: 13, valorCredito: 7.5 },
+      ])
+      .mockResolvedValue([{ id: 'troca-2', numero: 13, valorCredito: 7.5 }])
+    m.desfazer.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    montarDesfazer()
+    const sn = await screen.findByRole('dialog', { name: 'Desfazer a troca' })
+    expect(within(sn).getByText(/R\$ 47,50/)).toBeInTheDocument()
+    fireEvent.click(within(sn).getByRole('button', { name: /Desfazer troca/ }))
+    expect(await within(sn).findByText('Sem conexão com o servidor')).toBeInTheDocument()
+    await waitFor(() => expect(within(sn).getByText(/R\$ 7,50/)).toBeInTheDocument())
+  })
+
+  it('CX-05 · S e Enter seguidos desfazem uma vez só', async () => {
+    m.trocasAbertasDaVenda.mockResolvedValue([{ id: 'troca-1', numero: 12, valorCredito: 47.5 }])
+    let liberar: () => void = () => {}
+    m.desfazer.mockReturnValue(new Promise<void>((r) => (liberar = r)))
+    montarDesfazer()
+    const sn = await screen.findByRole('dialog', { name: 'Desfazer a troca' })
+    const sim = within(sn).getByRole('button', { name: /Desfazer troca/ })
+    await act(async () => {
+      fireEvent.click(sim)
+      fireEvent.click(sim)
+    })
+    await act(async () => liberar())
+    expect(m.desfazer).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('D18 · regras · troca gravada e argumentos da RPC', () => {
+  it('CX-05 · acha a troca nova do mesmo valor; ignora as de antes e as de outro valor', () => {
+    const antes = [{ id: 'a', valorCredito: 30.4 }]
+    expect(trocaGravada(antes, [{ id: 'a', valorCredito: 30.4 }], 30.4)).toBeNull()
+    expect(trocaGravada(antes, [{ id: 'a', valorCredito: 30.4 }, { id: 'b', valorCredito: 17.1 }], 30.4)).toBeNull()
+    expect(trocaGravada(antes, [{ id: 'a', valorCredito: 30.4 }, { id: 'b', valorCredito: 30.4 }], 30.4)).toEqual({ id: 'b', valorCredito: 30.4 })
+  })
+
+  it('CX-05 · p_uuid_local só vai quando a flag do banco está ligada (hoje desligada)', () => {
+    const pedido = { origemId: 'o', destinoId: 'd', itens: [{ itemId: 'i', quantidade: 1 }], uuidLocal: 'u-1' }
+    expect(IDEMPOTENCIA_NO_BANCO).toBe(false)
+    expect(argsDaTroca(pedido)).not.toHaveProperty('p_uuid_local')
+    expect(argsDaTroca(pedido, true)).toHaveProperty('p_uuid_local', 'u-1')
+    expect(argsDaTroca({ ...pedido, uuidLocal: undefined }, true)).not.toHaveProperty('p_uuid_local')
   })
 })
