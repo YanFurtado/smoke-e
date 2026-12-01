@@ -18,7 +18,8 @@ test('E04 · Sedas da PNZ com 13 produtos e preço no Pix', async ({ page }) => 
 
 test('E04 · computador: marca na coluna de filtros e ordem pelo teclado', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
-  await page.getByRole('checkbox', { name: /Raw/ }).check()
+  await page.getByRole('checkbox', { name: /Raw/ }).click() // o estado vem da URL: check() confere antes de a rota mudar
+  await expect(page.getByRole('checkbox', { name: /Raw/ })).toBeChecked()
   await expect(produtos(page)).toHaveCount(2)
   await expect(page).toHaveURL(/marca=Raw/)
   const ordem = page.getByRole('combobox', { name: 'Ordenar por' })
@@ -38,7 +39,7 @@ test('E04 · toque: "Filtrar" abre a folha, a marca filtra e "Ver 2 produtos" fe
   await folha.getByRole('button', { name: 'Ver 2 produtos' }).tap()
   await expect(folha).toBeHidden()
   await expect(produtos(page)).toHaveCount(2)
-  await expect(page.getByRole('button', { name: 'Filtrar (1)' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Filtrar 1' })).toBeVisible()
 })
 
 test('E04 · busca do topo abre o resultado com a mesma listagem', async ({ page }) => {

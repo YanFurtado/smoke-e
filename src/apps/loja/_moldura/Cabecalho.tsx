@@ -4,7 +4,8 @@
               e a barra de categorias.
   tablet:     igual, sem "Sou colaborador".
   celular:    logo, loja e ícones; a busca em linha própria; as categorias vão para a barra de baixo.
-              Com o painel de busca aberto, o topo vira só a busca (voltar, campo, limpar), como na E06.
+              Com o painel de busca aberto, o topo vira só a busca (voltar e campo), como na E06.
+  O campo tem o "x" para limpar o texto dentro dele (todos os tamanhos), como nas prévias da E06.
 */
 import { forwardRef, useEffect, useRef, type FormEvent } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
@@ -33,9 +34,12 @@ function avisosDaLoja(loja: LojaPublica): Array<[string, string]> {
   ]
 }
 
-/** Faixa verde que corre no alto da página (parada para quem pede menos movimento). */
+/** Faixa verde que corre no alto da página (parada para quem pede menos movimento). Some no celular com a busca aberta. */
 export function FaixaAvisos({ loja }: { loja: LojaPublica }) {
+  const { painel } = useLojaAtual()
+  const celular = useTamanho() === 'celular'
   const avisos = avisosDaLoja(loja)
+  if (celular && painel === 'busca') return null
   const linha = (copia: boolean) => (
     <ul className="flex shrink-0 items-center gap-7 pr-7" aria-hidden={copia || undefined}>
       {avisos.map(([destaque, texto]) => (
@@ -132,8 +136,23 @@ function CampoBusca({ tamanho, autoFocus, className }: PropsBusca) {
             campo.current?.blur()
           }
         }}
-        className="h-10 w-full min-w-0 rounded-controle border-[1.5px] border-transparent bg-white pl-10 pr-3 text-base text-loja-texto outline-none placeholder:text-loja-apagado focus:border-loja-verde-botao tablet:text-sm [&::-webkit-search-cancel-button]:hidden"
+        className={`h-10 w-full min-w-0 rounded-controle border-[1.5px] border-transparent bg-white pl-10 text-base text-loja-texto outline-none placeholder:text-loja-apagado focus:border-loja-verde-botao tablet:text-sm [&::-webkit-search-cancel-button]:hidden ${
+          busca ? 'pr-10' : 'pr-3'
+        }`}
       />
+      {!!busca && (
+        <button
+          type="button"
+          aria-label="Limpar a busca"
+          onClick={() => {
+            definirBusca('')
+            campo.current?.focus()
+          }}
+          className="absolute right-1 grid size-8 place-items-center rounded-full text-loja-apagado transition-colors hover:text-loja-texto"
+        >
+          <Icone nome="fechar" tamanho={16} />
+        </button>
+      )}
     </form>
   )
 }
@@ -252,8 +271,7 @@ function BarraCategorias() {
 }
 
 export const Cabecalho = forwardRef<HTMLElement>(function Cabecalho(_, ref) {
-  const ctx = useLojaAtual()
-  const { loja, sigla, carrinho, painel, abrirPainel, fecharPainel, alternarPainel, definirBusca, avisar } = ctx
+  const { loja, sigla, carrinho, painel, abrirPainel, fecharPainel, alternarPainel, avisar } = useLojaAtual()
   const tamanho = useTamanho()
   const celular = tamanho === 'celular'
   const modoBusca = celular && painel === 'busca'
@@ -266,7 +284,6 @@ export const Cabecalho = forwardRef<HTMLElement>(function Cabecalho(_, ref) {
         <div className="flex h-18 items-center gap-2 px-2">
           <BotaoIcone icone="seta-esquerda" rotulo="Fechar a busca" aoClicar={fecharPainel} />
           <CampoBusca tamanho={tamanho} autoFocus className="flex-1" />
-          {!!ctx.busca && <BotaoIcone icone="fechar" rotulo="Limpar a busca" aoClicar={() => definirBusca('')} />}
         </div>
       ) : (
         <>
