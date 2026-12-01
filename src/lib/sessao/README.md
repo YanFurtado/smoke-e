@@ -70,7 +70,7 @@ return <>{/* tela */}{aut.janela}</>
 ```
 
 - `executar(acao, motivo, gravar)`: chama `gravar(null)`; se o banco recusa com `senha_supervisor` ou `senha_administrador`, abre `SenhaSupervisor` (título conforme a recusa) com a lista de `autorizadores(acao, lojaId)`, confere com `autorizar(...)` e chama `gravar(token)`. A chave que vem no `detail` do erro prevalece sobre `acao`. Senha errada fica na janela ("Senha incorreta"); outros erros sobem.
-- `lote(fn)`: a senha confirmada vale só dentro do lote e é esquecida no fim (fica só em memória).
+- `lote(fn)`: a senha confirmada vale só dentro do lote (cada RPC pede um token novo, com a permissão que veio no `detail` da primeira recusa) e é esquecida no fim, só em memória. Fora de lote nada fica guardado: cada `executar` recusado pelo banco pede a senha de novo.
 - `autorizacaoCancelada(e)` / `AUTORIZACAO_CANCELADA`: Esc na janela rejeita com `ErroRpc('cancelado')`.
 - `pedeSenha(e)`: o erro é pedido de senha.
 - Testes: `useAutorizacao({ fonte: { autorizadores, autorizar } })` (exemplo em `autorizacao.test.tsx`; a H19 usa a fonte em memória dela).
