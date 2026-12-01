@@ -114,10 +114,9 @@ function MenuAberto({ aoFechar, aoEscolher, desativadas = [] }: Omit<MenuPrincip
     }
   }
 
-  // teclas do menu (na camada da Janela): as mesmas do rodapé escolhem o item; F11 fecha
+  // teclas do menu: as mesmas do rodapé escolhem o item; F11 fecha (registradas dentro da Janela, na camada dela)
   const atalhos: Record<string, () => void> = { F11: aoFechar }
   for (const i of ITENS) if (i.tecla) atalhos[i.tecla] = () => escolher(i.acao)
-  useTeclas(atalhos, { ativo: !senha })
 
   // o item ativo recebe o foco (setas)
   useEffect(() => {
@@ -150,6 +149,7 @@ function MenuAberto({ aoFechar, aoEscolher, desativadas = [] }: Omit<MenuPrincip
         aoFechar={aoFechar}
         largura={460}
       >
+        <Atalhos mapa={atalhos} />
         <div ref={lista} role="menu" aria-label="Menu principal" aria-orientation="vertical" onKeyDown={mover} className="-mx-3 -my-2 flex flex-col">
           {GRUPOS_MENU.map((grupo, g) => (
             <div key={g} role="group" className={cx('flex flex-col gap-0.5 py-1.5', g > 0 && 'border-t border-linha')}>
@@ -225,4 +225,10 @@ function MenuAberto({ aoFechar, aoEscolher, desativadas = [] }: Omit<MenuPrincip
       />
     </>
   )
+}
+
+/** Fica dentro da Janela: os atalhos entram na camada de teclado dela (com a senha aberta por cima, calam). */
+function Atalhos({ mapa }: { mapa: Record<string, () => void> }) {
+  useTeclas(mapa)
+  return null
 }
