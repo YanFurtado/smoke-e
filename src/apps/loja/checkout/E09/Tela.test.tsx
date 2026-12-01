@@ -4,7 +4,7 @@ import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '@/apps/loja/_moldura/armazenamento'
 import { CHAVE_ATRIBUICAO } from '@/apps/loja/vitrine/E15'
 import * as rpc from '@/lib/rpc'
-import { chaveRascunho, CHAVE_CLIENTE_SALVO, lerRascunho } from './rascunho'
+import { chaveRascunho, CHAVE_CLIENTE_SALVO, lerRascunho } from '../_comum/rascunho'
 import rota from './rota'
 
 vi.mock('@/lib/rpc', async (original) => {

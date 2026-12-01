@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '@/apps/loja/_moldura/armazenamento'
 import * as rpc from '@/lib/rpc'
-import { gravarRascunho, lerRascunho, novoRascunho } from '../E09/rascunho'
+import { gravarRascunho, lerRascunho, novoRascunho } from '../_comum/rascunho'
 import { horariosRetirada, MENSAGENS_ENTREGA, validarEntrega } from './entrega'
 import rota from './rota'
 
