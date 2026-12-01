@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const rpc = vi.hoisted(() => ({
@@ -8,6 +8,7 @@ const rpc = vi.hoisted(() => ({
   simularBaixa: vi.fn(),
   darBaixa: vi.fn(),
   recibo: vi.fn(),
+  recibosCliente: vi.fn(),
   autorizadores: vi.fn(),
   autorizar: vi.fn(),
 }))
@@ -21,10 +22,14 @@ vi.mock('./stub-rpc', () => ({
   NOME_DA_CHAVE: 'p_uuid_local',
 }))
 
+// O limite de desconto sem senha vem da tabela configuracoes (leitura direta): o teste fixa o valor.
+const limiteDesconto = vi.hoisted(() => ({ valor: 5 as number | null }))
+vi.mock('./dados', async (original) => ({ ...(await original<typeof import('./dados')>()), lerLimiteDesconto: async () => limiteDesconto.valor }))
+
 import { ErroRpc } from '@/lib/rpc'
 import { definirSessaoTeste, LOJA_LEM, LOJA_PNZ } from '@/lib/sessao/testes'
 import { renderTela } from '@testes/unit/utilitarios/render'
-import { AUTORIZADORES_EXEMPLO, respostaParcelas } from '../H14/exemplo'
+import { AUTORIZADORES_EXEMPLO, RECIBOS_EXEMPLO, respostaParcelas } from '../H14/exemplo'
 import { limparRecado, pegarRecado } from '../H14/recado'
 import {
   CLIENTE_ID,
@@ -36,11 +41,13 @@ import {
   NUMERO_RECIBO_EXEMPLO,
   PARCELA_VENCIDA_1,
   PARCELA_VENCIDA_2,
+  PARCELAS_DEPOIS_DA_BAIXA,
   RECIBO_ID_EXEMPLO,
   simularExemplo,
 } from './exemplo'
 import { montarArgsBaixa } from './dados'
-import { baixaApareceu, caminhoBaixa, comoFica, conferirFormas, entraEm, formasDaBaixa, idsDaUrl, pagoNaParcela, resultadoIncerto, totalDaParcela, totalDispensado, type LinhaForma } from './regras'
+import { esquecerMarcasDaMemoria, gravarMarca, lerMarca, limparMarca } from './marca'
+import { baixaApareceu, caminhoBaixa, comoFica, conferirFormas, contarRecibos, descontoPct, entraEm, esperas, formasDaBaixa, fotografar, idsDaUrl, pagoNaParcela, resultadoIncerto, totalDaParcela, totalDispensado, type LinhaForma } from './regras'
 import { reais } from '@/ui'
 import rota from './rota'
 
@@ -51,11 +58,16 @@ const abrir = (urls: string[] = [`/host/financeiro/receber/${CLIENTE_ID}`, URL_B
 
 beforeEach(() => {
   flags.aceitaChave = false
+  limiteDesconto.valor = 5
+  esperas.releitura = 0
+  localStorage.clear()
+  esquecerMarcasDaMemoria()
   limparRecado()
   definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ })
   rpc.extratoCliente.mockResolvedValue(EXTRATO_EXEMPLO)
   rpc.parcelasCliente.mockImplementation(async (a: unknown) => respostaParcelas(a))
   rpc.formasPagamentoCaixa.mockResolvedValue(FORMAS_EXEMPLO)
+  rpc.recibosCliente.mockResolvedValue(RECIBOS_EXEMPLO)
   rpc.simularBaixa.mockImplementation(async (a: unknown) => simularExemplo(a))
   rpc.darBaixa.mockResolvedValue(RECIBO_ID_EXEMPLO)
   rpc.recibo.mockResolvedValue({ numero: NUMERO_RECIBO_EXEMPLO })
@@ -380,11 +392,6 @@ function adiada<T>() {
   return { promessa, resolver, rejeitar }
 }
 
-/** O servidor depois de uma baixa de R$ 300,00 nas duas vencidas: a 3/3 quitou e a 2/3 ficou com R$ 18,76. */
-const PARCELAS_DEPOIS_DA_BAIXA = respostaParcelas({ p_filtro: 'aberto' })
-  .filter((p) => p.titulo_id !== PARCELA_VENCIDA_1.titulo_id)
-  .map((p) => (p.titulo_id === PARCELA_VENCIDA_2.titulo_id ? { ...p, pago: 181.24, multa: 0, juros: 0, total_hoje: 18.76 } : p))
-
 describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
   test('FI-02 · a mesma chave vai em toda nova tentativa depois de resposta perdida; recusa de regra troca a chave', async () => {
     flags.aceitaChave = true
@@ -397,7 +404,7 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
 
     fireEvent.click(confirmar())
     expect(await screen.findByText('A resposta do servidor não chegou')).toBeInTheDocument()
-    expect(await screen.findByText('A baixa não foi gravada')).toBeInTheDocument()
+    expect(await screen.findByText('Não encontrei a baixa')).toBeInTheDocument()
     const primeira = rpc.darBaixa.mock.calls[0][0] as { p_uuid_local: string }
     expect(primeira.p_uuid_local).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -441,13 +448,14 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
     expect(rpc.darBaixa.mock.calls[0][0]).not.toHaveProperty('p_uuid_local')
   })
 
-  test('FI-02 · depois de erro sem resposta, Confirmar baixa só volta depois de recarregar as parcelas e a simulação', async () => {
+  test('FI-02 · depois de erro sem resposta, Confirmar baixa só volta depois de recarregar as parcelas, duas vezes, e sem prometer que a baixa não existe', async () => {
     rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo'))
     abrir()
     await esperarBaixa()
     const parcelasAntes = rpc.parcelasCliente.mock.calls.length
+    const recibosAntes = rpc.recibosCliente.mock.calls.length
     const simulacoesAntes = rpc.simularBaixa.mock.calls.length
-    // a releitura demora: enquanto isso o Confirmar fica travado
+    // a primeira releitura demora: enquanto isso o Confirmar fica travado
     const releitura = adiada<ReturnType<typeof respostaParcelas>>()
     rpc.parcelasCliente.mockImplementationOnce(() => releitura.promessa)
 
@@ -461,39 +469,88 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
       releitura.resolver(respostaParcelas({ p_filtro: 'aberto' }))
       await releitura.promessa
     })
-    expect(await screen.findByText('A baixa não foi gravada')).toBeInTheDocument()
+    // nada mudou, mas a tela não confia na primeira leitura: lê de novo (o 504 pode ter terminado a baixa depois)
+    expect(await screen.findByText('Não encontrei a baixa')).toBeInTheDocument()
+    expect(screen.queryByText(/não foi gravada/i)).toBeNull()
     await waitFor(() => expect(confirmar()).toBeEnabled())
-    expect(rpc.parcelasCliente.mock.calls.length).toBeGreaterThan(parcelasAntes)
+    expect(rpc.parcelasCliente.mock.calls.length).toBe(parcelasAntes + 2)
+    expect(rpc.recibosCliente.mock.calls.length).toBe(recibosAntes + 2)
     expect(rpc.simularBaixa.mock.calls.length).toBeGreaterThan(simulacoesAntes)
-    // nada mudou: os valores digitados ficam
     expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 318,76')
+    expect(lerMarca(CLIENTE_ID, IDS_VENCIDAS)).toBeNull()
   })
 
-  test('FI-02 · a baixa foi gravada e a resposta se perdeu: a tela vê as parcelas mudadas, avisa e recomeça do que falta', async () => {
+  test('FI-02 · a baixa aparece só na segunda leitura (504 de outro terminal): vai para a ficha, não deixa outra baixa pronta', async () => {
     flags.aceitaChave = true
-    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor')).mockResolvedValueOnce(RECIBO_ID_EXEMPLO)
+    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo'))
+    abrir()
+    await esperarBaixa()
+    // 1ª leitura: igual; 2ª leitura: a baixa já saiu (a 3/3 quitada, a 2/3 com R$ 181,24 pagos)
+    rpc.parcelasCliente.mockImplementationOnce(async (a: unknown) => respostaParcelas(a))
+    rpc.parcelasCliente.mockImplementation(async (a: unknown) => ((a as { p_filtro?: string }).p_filtro === 'aberto' ? PARCELAS_DEPOIS_DA_BAIXA : []))
+    fireEvent.click(confirmar())
+    expect(await screen.findByRole('heading', { name: 'Ficha aberta' })).toBeInTheDocument()
+    expect(rpc.darBaixa).toHaveBeenCalledTimes(1)
+    expect(pegarRecado(CLIENTE_ID)).toMatchObject({ tom: 'aviso', titulo: 'A baixa foi gravada' })
+    expect(lerMarca(CLIENTE_ID, IDS_VENCIDAS)).toBeNull()
+  })
+
+  test('FI-02 · a baixa foi gravada e a resposta se perdeu: volta para a ficha com o recado e não deixa outra baixa para o Enter', async () => {
+    flags.aceitaChave = true
+    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
     abrir()
     await esperarBaixa()
     digitarPago('300,00')
     await waitFor(() => expect(screen.getByTestId('fica-em-aberto')).toHaveTextContent('R$ 18,76'))
 
-    // o servidor gravou: na releitura a 3/3 sumiu e a 2/3 tem R$ 181,24 pagos
+    // o servidor gravou: na releitura a 3/3 sumiu e a 2/3 tem R$ 181,24 pagos (e a lista de recibos tem um novo do Lucas)
     rpc.parcelasCliente.mockImplementation(async (a: unknown) => ((a as { p_filtro?: string }).p_filtro === 'aberto' ? PARCELAS_DEPOIS_DA_BAIXA : []))
-    rpc.simularBaixa.mockImplementation(async (a: unknown) => simularExemplo(a, PARCELAS_DEPOIS_DA_BAIXA))
+    rpc.recibosCliente.mockResolvedValue([{ ...RECIBOS_EXEMPLO[0], recibo_id: 'r144', numero: 144, usuario: 'Lucas' }, ...RECIBOS_EXEMPLO])
     fireEvent.click(confirmar())
-    expect(await screen.findByText('A baixa anterior foi gravada')).toBeInTheDocument()
-    expect(screen.getByText('Uma parcela marcada já não está em aberto')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 18,76'))
-    await waitFor(() => expect(valorPago()).toBe('R$ 18,76'))
-    expect(rpc.darBaixa).toHaveBeenCalledTimes(1) // a tela não repetiu sozinha
+    expect(await screen.findByRole('heading', { name: 'Ficha aberta' })).toBeInTheDocument()
+    // a tela não ficou pronta para outro Enter e não repetiu sozinha
+    expect(rpc.darBaixa).toHaveBeenCalledTimes(1)
+    const recado = pegarRecado(CLIENTE_ID)
+    expect(recado).toMatchObject({ tom: 'aviso', titulo: 'A baixa foi gravada' })
+    expect(recado?.texto).toContain('recibo 0144')
+    expect(lerMarca(CLIENTE_ID, IDS_VENCIDAS)).toBeNull()
+  })
 
-    // o que falta é outra baixa: chave nova
+  test('FI-02 · baixa só de multa e juros (R$ 8,76) não muda pago nem situação, mas zera multa e juros: a tela acha a baixa', async () => {
+    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    await esperarBaixa()
+    digitarPago('8,76')
+    await waitFor(() => expect(screen.getByTestId('fica-em-aberto')).toHaveTextContent('R$ 310,00'))
+    // depois de pagar só os encargos: principal igual, multa e juros zerados, total de hoje = principal
+    const antes = respostaParcelas({ p_filtro: 'aberto' })
+    const soEncargos = antes.map((p) => (p.dias_atraso > 0 ? { ...p, multa: 0, juros: 0, total_hoje: p.valor - p.pago } : p))
+    expect(soEncargos.every((p, i) => p.pago === antes[i].pago && p.situacao === antes[i].situacao)).toBe(true)
+    rpc.parcelasCliente.mockImplementation(async (a: unknown) => ((a as { p_filtro?: string }).p_filtro === 'aberto' ? soEncargos : []))
     fireEvent.click(confirmar())
-    await screen.findByRole('heading', { name: 'Ficha aberta' })
-    const [a, b] = rpc.darBaixa.mock.calls.map((c) => c[0] as { p_uuid_local: string; p_valor_pago: number; p_titulo_ids: string[] })
-    expect(b.p_valor_pago).toBe(18.76)
-    expect(b.p_titulo_ids).toEqual([PARCELA_VENCIDA_2.titulo_id])
-    expect(b.p_uuid_local).not.toBe(a.p_uuid_local)
+    expect(await screen.findByRole('heading', { name: 'Ficha aberta' })).toBeInTheDocument()
+    expect(pegarRecado(CLIENTE_ID)).toMatchObject({ titulo: 'A baixa foi gravada' })
+    expect(rpc.darBaixa).toHaveBeenCalledTimes(1)
+  })
+
+  test('FI-02 · só o recibo novo do usuário já prova a baixa (parcelas iguais)', async () => {
+    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    await esperarBaixa()
+    rpc.recibosCliente.mockResolvedValue([{ ...RECIBOS_EXEMPLO[0], recibo_id: 'r150', numero: 150, usuario: 'Lucas' }, ...RECIBOS_EXEMPLO])
+    fireEvent.click(confirmar())
+    expect(await screen.findByRole('heading', { name: 'Ficha aberta' })).toBeInTheDocument()
+    expect(pegarRecado(CLIENTE_ID)?.texto).toContain('recibo 0150')
+  })
+
+  test('FI-02 · recibo novo de outro usuário não prova a baixa do Lucas', async () => {
+    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    await esperarBaixa()
+    rpc.recibosCliente.mockResolvedValue([{ ...RECIBOS_EXEMPLO[0], recibo_id: 'r150', numero: 150, usuario: 'Carla' }, ...RECIBOS_EXEMPLO])
+    fireEvent.click(confirmar())
+    expect(await screen.findByText('Não encontrei a baixa')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Dar baixa', level: 1 })).toBeInTheDocument()
   })
 
   test('FI-02 · se nem a releitura chega, o Confirmar fica travado até conseguir conferir', async () => {
@@ -505,7 +562,7 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
     expect(await screen.findByText('Não consegui conferir se a baixa foi gravada')).toBeInTheDocument()
     expect(confirmar()).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Conferir de novo' }))
-    expect(await screen.findByText('A baixa não foi gravada')).toBeInTheDocument()
+    expect(await screen.findByText('Não encontrei a baixa')).toBeInTheDocument()
     await waitFor(() => expect(confirmar()).toBeEnabled())
   })
 
@@ -537,21 +594,58 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
     expect(rpc.darBaixa).toHaveBeenCalledTimes(1)
   })
 
-  test('FI-02 · Dispensar multa e juros junto com desconto: avisa e não deixa confirmar (o banco aceita uma senha só)', async () => {
+  test('FI-02 · Dispensar multa e juros com desconto acima do limite sem senha: avisa e trava (o banco aceita uma senha só)', async () => {
+    // Carla não tem a função "desconto na baixa acima do limite": ficaria presa entre duas senhas
+    definirSessaoTeste({ nome: 'Carla', perfil: 'operador_caixa', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa'], loja: LOJA_PNZ })
+    abrir()
+    await esperarBaixa()
+    fireEvent.click(screen.getByRole('switch', { name: /Dispensar multa e juros/ }))
+    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '20,00' } }) // 20 de 310 = 6,5%, o limite é 5%
+    expect(await screen.findByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeInTheDocument()
+    expect(screen.getByText(/passa de 5% do total, o limite sem senha/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 290,00'))
+    expect(confirmar()).toBeDisabled()
+    fireEvent.keyDown(campoPago(), { key: 'Enter' })
+    expect(rpc.darBaixa).not.toHaveBeenCalled()
+    // baixando o desconto até o limite (10 de 310 = 3,2%), volta
+    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '10,00' } })
+    await waitFor(() => expect(screen.queryByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeNull())
+    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 300,00'))
+    await waitFor(() => expect(confirmar()).toBeEnabled())
+  })
+
+  test('FI-02 · dispensa com desconto dentro do limite não trava', async () => {
+    definirSessaoTeste({ nome: 'Carla', perfil: 'operador_caixa', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa'], loja: LOJA_PNZ })
     abrir()
     await esperarBaixa()
     fireEvent.click(screen.getByRole('switch', { name: /Dispensar multa e juros/ }))
     fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '10,00' } })
-    expect(await screen.findByText('Escolha só uma: dispensa ou desconto')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 300,00'))
-    expect(confirmar()).toBeDisabled()
-    fireEvent.keyDown(campoPago(), { key: 'Enter' })
-    expect(rpc.darBaixa).not.toHaveBeenCalled()
-    // tirando o desconto, volta
-    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '0,00' } })
-    await waitFor(() => expect(screen.queryByText('Escolha só uma: dispensa ou desconto')).toBeNull())
-    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 310,00'))
+    expect(screen.queryByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeNull()
     await waitFor(() => expect(confirmar()).toBeEnabled())
+  })
+
+  test('FI-02 · quem tem a função de desconto na baixa não trava mesmo acima do limite', async () => {
+    definirSessaoTeste({ nome: 'Marta', perfil: 'gerente', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa', 'financeiro.desconto_baixa'], loja: LOJA_PNZ })
+    abrir()
+    await esperarBaixa()
+    fireEvent.click(screen.getByRole('switch', { name: /Dispensar multa e juros/ }))
+    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '20,00' } })
+    await waitFor(() => expect(screen.getByTestId('total-devido')).toHaveTextContent('R$ 290,00'))
+    expect(screen.queryByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeNull()
+    await waitFor(() => expect(confirmar()).toBeEnabled())
+  })
+
+  test('FI-02 · limite de desconto que não deu para ler: por segurança trava dispensa com desconto', async () => {
+    limiteDesconto.valor = null
+    definirSessaoTeste({ nome: 'Carla', perfil: 'operador_caixa', permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa'], loja: LOJA_PNZ })
+    abrir()
+    await esperarBaixa()
+    fireEvent.click(screen.getByRole('switch', { name: /Dispensar multa e juros/ }))
+    fireEvent.change(screen.getByLabelText('Desconto'), { target: { value: '1,00' } })
+    expect(await screen.findByText('Escolha só uma: dispensa ou desconto acima do limite')).toBeInTheDocument()
+    expect(screen.getByText(/Não consegui ler o limite de desconto da loja/)).toBeInTheDocument()
+    expect(confirmar()).toBeDisabled()
   })
 
   test('FI-02 · enquanto a simulação do que está na tela não chega, a grade mostra "…" e não o valor velho', async () => {
@@ -632,7 +726,7 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
   test('FI-02 · quem vê as duas lojas e a parcela vem sem loja: aviso de que o banco recusa lojas misturadas', async () => {
     definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
     abrir()
-    expect(await screen.findByText('Parcelas de uma loja só')).toBeInTheDocument()
+    expect(await screen.findByText('Pode haver parcelas das duas lojas')).toBeInTheDocument()
     await esperarBaixa()
     expect(confirmar()).toBeEnabled()
   })
@@ -640,7 +734,7 @@ describe('FI-02 · H15 baixa em dobro, resposta perdida e travas', () => {
   test('FI-02 · quem vê uma loja só não leva aviso de loja (todas as parcelas dele são da loja dele)', async () => {
     abrir()
     await esperarBaixa()
-    expect(screen.queryByText('Parcelas de uma loja só')).toBeNull()
+    expect(screen.queryByText('Pode haver parcelas das duas lojas')).toBeNull()
   })
 })
 
@@ -667,5 +761,174 @@ describe('FI-02 · regras da baixa em dobro', () => {
     expect(montarArgsBaixa(pedido, false)).not.toHaveProperty('p_uuid_local')
     expect(montarArgsBaixa(pedido, true)).toMatchObject({ p_uuid_local: 'chave-1', p_valor_pago: 300 })
     expect(montarArgsBaixa({ ...pedido, token: 'tok' }, true)).toMatchObject({ p_token: 'tok' })
+  })
+})
+
+describe('FI-02 · H15 marca de baixa incerta (F5, voltar à ficha, outra aba) e Enter global', () => {
+  test('FI-02 · F5 com o pedido no ar: a próxima abertura confere o servidor e, achando a baixa, vai para a ficha', async () => {
+    const noAr = adiada<string>()
+    rpc.darBaixa.mockImplementationOnce(() => noAr.promessa) // a resposta nunca volta: o F5 acontece no meio
+    abrir()
+    await esperarBaixa()
+    fireEvent.click(confirmar())
+    await waitFor(() => expect(rpc.darBaixa).toHaveBeenCalledTimes(1))
+    expect(lerMarca(CLIENTE_ID, IDS_VENCIDAS)).toMatchObject({ usuario: 'Lucas', recibosAntes: 3 })
+
+    // F5: a página some e reabre (a marca está no navegador); o servidor terminou a baixa
+    cleanup()
+    rpc.parcelasCliente.mockImplementation(async (a: unknown) => ((a as { p_filtro?: string }).p_filtro === 'aberto' ? PARCELAS_DEPOIS_DA_BAIXA : []))
+    const { rotaAtual } = abrir([URL_BAIXA])
+    expect(await screen.findByRole('heading', { name: 'Ficha aberta' })).toBeInTheDocument()
+    expect(rotaAtual()).toBe(`/host/financeiro/receber/${CLIENTE_ID}`)
+    expect(pegarRecado(CLIENTE_ID)).toMatchObject({ titulo: 'A baixa foi gravada' })
+    expect(rpc.darBaixa).toHaveBeenCalledTimes(1)
+    expect(lerMarca(CLIENTE_ID, IDS_VENCIDAS)).toBeNull()
+  })
+
+  test('FI-02 · F5 e nada achado: abre travado, confere duas vezes, libera com a mesma chave e apaga a marca', async () => {
+    flags.aceitaChave = true
+    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor')).mockResolvedValueOnce(RECIBO_ID_EXEMPLO)
+    abrir()
+    await esperarBaixa()
+    // a releitura também falha: a marca fica
+    rpc.parcelasCliente.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    fireEvent.click(confirmar())
+    expect(await screen.findByText('Não consegui conferir se a baixa foi gravada')).toBeInTheDocument()
+    const chave1 = (rpc.darBaixa.mock.calls[0][0] as { p_uuid_local: string }).p_uuid_local
+    expect(lerMarca(CLIENTE_ID, IDS_VENCIDAS)?.chave).toBe(chave1)
+
+    // F5 com a rede de volta: a tela abre já conferindo, com o Confirmar travado
+    cleanup()
+    rpc.parcelasCliente.mockImplementation(async (a: unknown) => respostaParcelas(a))
+    const leituras = rpc.parcelasCliente.mock.calls.length
+    abrir([URL_BAIXA])
+    expect(await screen.findByText('Não encontrei a baixa')).toBeInTheDocument()
+    expect(rpc.parcelasCliente.mock.calls.length).toBe(leituras + 2)
+    await esperarBaixa()
+    expect(lerMarca(CLIENTE_ID, IDS_VENCIDAS)).toBeNull()
+
+    // a nova tentativa leva a mesma chave: se a primeira tinha sido gravada, o banco devolve o mesmo recibo
+    fireEvent.click(confirmar())
+    await screen.findByRole('heading', { name: 'Ficha aberta' })
+    expect((rpc.darBaixa.mock.calls[1][0] as { p_uuid_local: string }).p_uuid_local).toBe(chave1)
+  })
+
+  test('FI-02 · voltar à ficha e abrir a mesma baixa: a marca ainda vale', async () => {
+    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    await esperarBaixa()
+    rpc.parcelasCliente.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    fireEvent.click(confirmar())
+    await screen.findByText('Não consegui conferir se a baixa foi gravada')
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) // volta à ficha
+    })
+    await screen.findByRole('heading', { name: 'Ficha aberta' })
+    rpc.parcelasCliente.mockImplementation(async (a: unknown) => ((a as { p_filtro?: string }).p_filtro === 'aberto' ? PARCELAS_DEPOIS_DA_BAIXA : []))
+    cleanup()
+    abrir() // o operador abre a baixa de novo (mesmo cliente, mesmas parcelas)
+    expect(await screen.findByRole('heading', { name: 'Ficha aberta' })).toBeInTheDocument()
+    expect(pegarRecado(CLIENTE_ID)).toMatchObject({ titulo: 'A baixa foi gravada' })
+  })
+
+  test('FI-02 · saiu com Esc enquanto a conferência rodava e a baixa apareceu: o recado fica e a tela não volta mais uma vez', async () => {
+    rpc.darBaixa.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    const { rotaAtual } = abrir(['/host/financeiro/receber', `/host/financeiro/receber/${CLIENTE_ID}`, URL_BAIXA])
+    await esperarBaixa()
+    const leitura = adiada<ReturnType<typeof respostaParcelas>>()
+    rpc.parcelasCliente.mockImplementationOnce(() => leitura.promessa)
+    fireEvent.click(confirmar())
+    await screen.findByText('Conferindo se a baixa foi gravada…')
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) // o operador volta para a ficha
+    })
+    await screen.findByRole('heading', { name: 'Ficha aberta' })
+    rpc.parcelasCliente.mockImplementation(async (a: unknown) => ((a as { p_filtro?: string }).p_filtro === 'aberto' ? PARCELAS_DEPOIS_DA_BAIXA : []))
+    await act(async () => {
+      leitura.resolver(PARCELAS_DEPOIS_DA_BAIXA)
+      await leitura.promessa
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    expect(screen.getByRole('heading', { name: 'Ficha aberta' })).toBeInTheDocument()
+    expect(rotaAtual()).toBe(`/host/financeiro/receber/${CLIENTE_ID}`)
+    expect(lerMarca(CLIENTE_ID, IDS_VENCIDAS)).toBeNull()
+    expect(pegarRecado(CLIENTE_ID)).toMatchObject({ titulo: 'A baixa foi gravada' })
+  })
+
+  test('FI-02 · a marca é por cliente e por parcelas: outra baixa abre normal', async () => {
+    gravarMarca('outro-cliente', IDS_VENCIDAS, { chave: 'x', em: Date.now(), usuario: 'Lucas', recibosAntes: 0, parcelas: [] })
+    gravarMarca(CLIENTE_ID, [PARCELA_VENCIDA_1.titulo_id], { chave: 'y', em: Date.now(), usuario: 'Lucas', recibosAntes: 0, parcelas: [] })
+    abrir()
+    await esperarBaixa()
+    expect(screen.queryByText('Conferindo se a baixa foi gravada…')).toBeNull()
+  })
+
+  test('FI-02 · Enter fora de campo, apertado duas vezes no mesmo instante, grava uma baixa só (trava com useRef)', async () => {
+    const gravacao = adiada<string>()
+    rpc.darBaixa.mockImplementationOnce(() => gravacao.promessa)
+    abrir()
+    await esperarBaixa()
+    ;(document.activeElement as HTMLElement | null)?.blur() // foco no corpo da página: quem responde é o atalho global
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await act(async () => {
+      gravacao.resolver(RECIBO_ID_EXEMPLO)
+      await gravacao.promessa
+    })
+    await screen.findByRole('heading', { name: 'Ficha aberta' })
+    expect(rpc.darBaixa).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('FI-02 · marca de baixa incerta e comparação das parcelas', () => {
+  test('FI-02 · gravar, ler, limpar; ordem dos ids não importa; marca de mais de um dia vale nada', () => {
+    const marca = { chave: 'c', em: Date.now(), usuario: 'Lucas', recibosAntes: 2, parcelas: fotografar(respostaParcelas({ p_filtro: 'vencidas' })) }
+    expect(lerMarca('c1', ['b', 'a'])).toBeNull()
+    gravarMarca('c1', ['b', 'a'], marca)
+    expect(lerMarca('c1', ['a', 'b'])).toMatchObject({ chave: 'c', recibosAntes: 2 })
+    expect(lerMarca('c2', ['a', 'b'])).toBeNull()
+    limparMarca('c1', ['a', 'b'])
+    expect(lerMarca('c1', ['b', 'a'])).toBeNull()
+    gravarMarca('c1', ['a'], { ...marca, em: Date.now() - 25 * 60 * 60 * 1000 })
+    expect(lerMarca('c1', ['a'])).toBeNull()
+  })
+
+  test('FI-02 · sem localStorage a marca vale na memória da página', () => {
+    const real = Object.getOwnPropertyDescriptor(window, 'localStorage')
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get: () => {
+        throw new Error('bloqueado')
+      },
+    })
+    try {
+      gravarMarca('c9', ['a'], { chave: 'm', em: Date.now(), usuario: 'Lucas', recibosAntes: 0, parcelas: [] })
+      expect(lerMarca('c9', ['a'])?.chave).toBe('m')
+      limparMarca('c9', ['a'])
+      expect(lerMarca('c9', ['a'])).toBeNull()
+    } finally {
+      if (real) Object.defineProperty(window, 'localStorage', real)
+    }
+  })
+
+  test('FI-02 · baixaApareceu vê multa, juros e total de hoje (baixa só de encargos) e contarRecibos conta os do usuário', () => {
+    const antes = fotografar(respostaParcelas({ p_filtro: 'vencidas' }))
+    const depois = respostaParcelas({ p_filtro: 'vencidas' })
+    expect(baixaApareceu(antes, depois)).toBe(false)
+    expect(baixaApareceu(antes, depois.map((p, i) => (i === 0 ? { ...p, multa: 0 } : p)))).toBe(true)
+    expect(baixaApareceu(antes, depois.map((p, i) => (i === 0 ? { ...p, juros: 0 } : p)))).toBe(true)
+    expect(baixaApareceu(antes, depois.map((p, i) => (i === 1 ? { ...p, total_hoje: p.valor } : p)))).toBe(true)
+    expect(contarRecibos(RECIBOS_EXEMPLO, 'Lucas')).toBe(3)
+    expect(contarRecibos(RECIBOS_EXEMPLO, 'Carla')).toBe(2)
+    expect(contarRecibos(RECIBOS_EXEMPLO, 'Ninguém')).toBe(0)
+  })
+
+  test('FI-02 · descontoPct é desconto ÷ total sem desconto (como o banco confere)', () => {
+    const s = simularExemplo({ p_titulo_ids: IDS_VENCIDAS, p_desconto: 20, p_dispensar: true })
+    expect(s.total_devido).toBe(290)
+    expect(Math.round(descontoPct(s) * 100) / 100).toBe(6.45)
+    expect(descontoPct(simularExemplo({ p_titulo_ids: IDS_VENCIDAS }))).toBe(0)
   })
 })

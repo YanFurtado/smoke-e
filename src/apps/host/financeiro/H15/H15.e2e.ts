@@ -3,7 +3,7 @@
 // desenho; o servidor de mentira (simularExemplo) segue a mesma ordem do SQL: multa e juros, depois o principal.
 import type { Locator, Page, TestInfo } from '@playwright/test'
 import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../../tests/e2e/utilitarios/teste'
-import { AUTORIZADORES_EXEMPLO } from '../H14/exemplo'
+import { AUTORIZADORES_EXEMPLO, RECIBOS_EXEMPLO } from '../H14/exemplo'
 import {
   AGORA_EXEMPLO,
   CLIENTE_ID,
@@ -13,6 +13,7 @@ import {
   FORMA_PIX,
   IDS_VENCIDAS,
   NUMERO_RECIBO_EXEMPLO,
+  PARCELAS_DEPOIS_DA_BAIXA,
   RECIBO_ID_EXEMPLO,
   simularExemplo,
 } from './exemplo'
@@ -25,15 +26,34 @@ const naVitrine = (urls: string[]) => `${VITRINE}?url=${encodeURIComponent(urls.
 
 const tocar = (l: Locator, t: TestInfo) => (t.project.use.hasTouch ? l.tap() : l.click())
 
-async function abrir(page: Page, ids: string[] = IDS_VENCIDAS) {
+/** O que o servidor mostra: antes da baixa ou depois (o teste do F5 vira a chave no meio). */
+interface EstadoServidor {
+  baixaGravada: boolean
+}
+
+async function abrir(page: Page, ids: string[] = IDS_VENCIDAS, servidor: EstadoServidor = { baixaGravada: false }) {
   await fixarHora(page, AGORA_EXEMPLO, { parado: true })
   await simularRpc(page, 'registrar_acesso', null)
   await simularRpc(page, 'extrato_cliente', EXTRATO_EXEMPLO)
   // loja_id: o contrato novo de parcelas_cliente (a vitrine é a loja PNZ)
-  await simularRpc(page, 'parcelas_cliente', (corpo: unknown) => respostaParcelas(corpo).map((p) => ({ ...p, loja_id: 'loja-pnz' })))
+  await simularRpc(page, 'parcelas_cliente', (corpo: unknown) => {
+    const base = servidor.baixaGravada && (corpo as { p_filtro?: string }).p_filtro === 'aberto' ? PARCELAS_DEPOIS_DA_BAIXA : respostaParcelas(corpo)
+    return servidor.baixaGravada && (corpo as { p_filtro?: string }).p_filtro !== 'aberto' ? [] : base.map((p) => ({ ...p, loja_id: 'loja-pnz' }))
+  })
+  await simularRpc(page, 'recibos_cliente', RECIBOS_EXEMPLO)
   await simularRpc(page, 'formas_pagamento_caixa', FORMAS_EXEMPLO)
   const simulacoes = await simularRpc(page, 'simular_baixa', simularExemplo)
   await simularRpc(page, 'recibo', { numero: NUMERO_RECIBO_EXEMPLO })
+  // limite de desconto sem senha da loja (leitura da tabela configuracoes, GET)
+  await page.route(
+    (url) => url.pathname.endsWith('/rest/v1/configuracoes'),
+    async (route) => {
+      const req = route.request()
+      const cors = { 'access-control-allow-origin': req.headers()['origin'] ?? '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,OPTIONS' }
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+      return route.fulfill({ status: 200, headers: cors, json: { desconto_max_sem_senha: 5 } })
+    },
+  )
   await page.goto(naVitrine([FICHA, caminhoBaixa(CLIENTE_ID, ids)]))
   await expect(page.getByRole('heading', { name: 'Dar baixa', level: 1 })).toBeVisible()
   await expect(page.getByTestId('total-devido')).toHaveText('R$ 318,76')
@@ -162,4 +182,34 @@ test('FI-02 · teclado: Esc volta para a ficha sem gravar (computador)', async (
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading', { name: 'Ficha do cliente (marcador da H14)' })).toBeVisible()
   expect(gravacoes).toHaveLength(0)
+})
+
+test('FI-02 · F5 com a baixa no ar: ao reabrir, a tela confere o servidor e volta para a ficha com o recado', async ({ page }, testInfo) => {
+  const servidor: EstadoServidor = { baixaGravada: false }
+  await abrir(page, IDS_VENCIDAS, servidor)
+  const pedidos: unknown[] = []
+  // O dar_baixa sai e o servidor grava, mas a resposta nunca volta (a página é recarregada no meio).
+  await page.route(
+    (url) => url.pathname.endsWith('/rest/v1/rpc/dar_baixa'),
+    async (route) => {
+      const req = route.request()
+      if (req.method() === 'OPTIONS') {
+        return route.fulfill({
+          status: 204,
+          headers: { 'access-control-allow-origin': req.headers()['origin'] ?? '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS' },
+        })
+      }
+      pedidos.push(req.postDataJSON())
+      servidor.baixaGravada = true
+      await new Promise(() => {})
+    },
+  )
+  await tocar(page.getByRole('button', { name: /Confirmar baixa/ }), testInfo)
+  await expect.poll(() => pedidos.length).toBe(1)
+  await expect(page.getByRole('button', { name: /Confirmar baixa/ })).toBeDisabled()
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Ficha do cliente (marcador da H14)' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('recado')).toHaveText('A baixa foi gravada')
+  expect(pedidos).toHaveLength(1) // a tela não repetiu a baixa
 })

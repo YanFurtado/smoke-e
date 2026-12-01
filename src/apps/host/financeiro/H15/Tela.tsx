@@ -6,23 +6,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { SimulacaoBaixa } from '@/lib/rpc'
-import { autorizacaoCancelada, useAutorizacao, useSessao } from '@/lib/sessao'
+import { autorizacaoCancelada, temPermissao, useAutorizacao, useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, CampoSelecao, Chave, Icone, Tecla, cx, reais, useTamanho, useTeclas } from '@/ui'
 import { deixarRecado } from '../H14/recado'
-import { data, type Parcela } from '../H14/regras'
-import { carregarBaixa, confirmarBaixa, simular, type DadosBaixa, type PedidoSimulacao } from './dados'
+import { data } from '../H14/regras'
+import { carregarBaixa, confirmarBaixa, lerLimiteDesconto, simular, type DadosBaixa, type PedidoSimulacao } from './dados'
+import { gravarMarca, lerMarca, limparMarca, type MarcaIncerta } from './marca'
 import { Parcelas, type LinhaBaixa } from './Parcelas'
 import {
   baixaApareceu,
   caminhoFicha,
   centavos,
   conferirFormas,
+  contarRecibos,
+  descontoPct,
   entraEm,
-  formasDaBaixa,
+  esperas,
+  fotografar,
   idsDaUrl,
   lerValor,
   novoUuid,
   pagamentosDaBaixa,
+  reciboMaisNovo,
   resultadoIncerto,
   totalDispensado,
   type FormaBaixa,
@@ -73,8 +78,20 @@ export default function TelaDarBaixa() {
   const focou = useRef(false)
   // Uma chave por baixa aberta: a mesma em toda nova tentativa (ver stub-rpc.ts). Só troca depois de recusa de regra.
   const chaveBaixa = useRef(novoUuid())
-  const parcelasAntesDoErro = useRef<Parcela[]>([])
+  // A marca da baixa que saiu sem resposta (também fica no navegador: ver marca.ts) e a trava de conferência em curso.
+  const marcaAtiva = useRef<MarcaIncerta | null>(null)
+  const conferindoAgora = useRef(false)
   const gravando = useRef(false)
+  // A tela ainda está aberta? Se o operador saiu (Esc) enquanto a resposta ou a conferência voltava, não navega de novo.
+  const montado = useRef(true)
+  useEffect(() => {
+    montado.current = true
+    return () => {
+      montado.current = false
+    }
+  }, [])
+  // Limite de desconto sem senha da loja: undefined = lendo, null = não deu para ler.
+  const [limite, setLimite] = useState<number | null | undefined>(undefined)
 
   const formasIniciais = useCallback((formas: FormaBaixa[]): LinhaForma[] => {
     if (formas.length === 0) return []
@@ -90,7 +107,8 @@ export default function TelaDarBaixa() {
     [formasIniciais],
   )
 
-  // Parcelas, nome, data de hoje e formas. Baixa nova (outras parcelas na URL) = chave nova.
+  // Parcelas, nome, data de hoje e formas. Baixa nova (outras parcelas na URL) = chave nova. Se o navegador guarda a
+  // marca de uma baixa que saiu sem resposta (F5, outra aba, voltar à ficha), a tela confere o servidor antes de tudo.
   useEffect(() => {
     if (!lojaId || !clienteId) return
     if (ids.length === 0) {
@@ -100,6 +118,14 @@ export default function TelaDarBaixa() {
     let vivo = true
     setErro(null)
     chaveBaixa.current = novoUuid()
+    const marca = lerMarca(clienteId, ids)
+    if (marca) {
+      marcaAtiva.current = marca
+      chaveBaixa.current = marca.chave
+      setReleitura('conferindo')
+      void conferir(marca)
+      return
+    }
     carregarBaixa(clienteId, lojaId, ids)
       .then((d) => vivo && aplicar(d))
       .catch((e) => vivo && setErro(textoErro(e)))
@@ -107,6 +133,15 @@ export default function TelaDarBaixa() {
       vivo = false
     }
   }, [lojaId, clienteId, chaveIds, tentativa, aplicar]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!lojaId) return
+    let vivo = true
+    void lerLimiteDesconto(lojaId).then((l) => vivo && setLimite(l))
+    return () => {
+      vivo = false
+    }
+  }, [lojaId])
 
   const desconto = descontoTexto.trim() === '' ? 0 : lerValor(descontoTexto)
   const pagoDigitado = pagoEditado ? (pagoTexto.trim() === '' ? null : lerValor(pagoTexto)) : undefined
@@ -168,12 +203,28 @@ export default function TelaDarBaixa() {
   const conferencia = conferirFormas(linhas, pago)
   const passaDoDevido = !!simulacao && simAtual && simulacao.sobra > 0
   const descontoAlto = !!simulacao && simAtual && simulacao.desconto_sobra > 0
-  // O banco aceita um token só: dispensar multa e juros junto com desconto acima do limite deixaria o operador preso.
-  const juntaDispensaEDesconto = dispensar && desconto != null && desconto > 0
+  // O banco aceita um token só por baixa. Com "Dispensar multa e juros" ligado, o desconto acima do limite sem senha pede
+  // outra autorização que o banco não aceita junto (dar_baixa passa token nulo a ela): quem não tem a função
+  // financeiro.desconto_baixa ficaria preso. Só nesse caso a tela trava. Desconto dentro do limite, ou de quem tem a função, passa.
+  const temDescontoLivre = temPermissao('financeiro.desconto_baixa')
+  const comDesconto = desconto != null && desconto > 0
+  // null = ainda não dá para dizer (lendo o limite ou esperando a simulação do desconto atual).
+  const descontoAcimaDoLimite: boolean | null = !comDesconto
+    ? false
+    : limite === undefined
+      ? null
+      : limite === null
+        ? true // não deu para ler o limite: por segurança, assume que passa
+        : simulacao && valoresAtuais
+          ? descontoPct(simulacao) > limite
+          : null
+  const juntaDispensaEDesconto = dispensar && descontoAcimaDoLimite === true && !temDescontoLivre
+  const aguardaLimite = dispensar && comDesconto && !temDescontoLivre && descontoAcimaDoLimite === null
   const podeConfirmar =
     !confirmando &&
     releitura === null &&
     !juntaDispensaEDesconto &&
+    !aguardaLimite &&
     simAtual &&
     !!simulacao &&
     pago != null &&
@@ -189,37 +240,54 @@ export default function TelaDarBaixa() {
     else navegar(caminhoFicha(clienteId), { replace: true })
   }, [local.key, navegar, clienteId])
 
-  /** Depois de um erro em que a resposta não chegou: lê as parcelas de novo e só então libera o Confirmar. */
-  async function conferir() {
-    if (!lojaId) return
+  /**
+   * Depois de um erro em que a resposta não chegou (ou ao reabrir a baixa com a marca guardada): lê o servidor, e só
+   * libera o Confirmar se não achar a baixa. Lê duas vezes, com uma espera no meio: o servidor pode terminar a baixa
+   * depois do 504 (trava de outro terminal).
+   * Achou: vai para a ficha com o recado "A baixa foi gravada". Nunca deixa outra baixa pronta para o Enter.
+   */
+  async function conferir(marca: MarcaIncerta) {
+    if (!lojaId || conferindoAgora.current) return
+    conferindoAgora.current = true
     setReleitura('conferindo')
     setAviso(null)
+    const achou = (d: DadosBaixa) => baixaApareceu(marca.parcelas, d.parcelas) || contarRecibos(d.recibos, marca.usuario) > marca.recibosAntes
     try {
-      const d = await carregarBaixa(clienteId, lojaId, ids)
-      const gravou = baixaApareceu(parcelasAntesDoErro.current, d.parcelas)
+      let d = await carregarBaixa(clienteId, lojaId, ids)
+      if (!achou(d)) {
+        await new Promise((r) => setTimeout(r, esperas.releitura))
+        d = await carregarBaixa(clienteId, lojaId, ids)
+      }
+      if (achou(d)) {
+        limparMarca(clienteId, ids)
+        marcaAtiva.current = null
+        const numero = contarRecibos(d.recibos, marca.usuario) > marca.recibosAntes ? reciboMaisNovo(d.recibos, marca.usuario) : null
+        deixarRecado(clienteId, {
+          tom: 'aviso',
+          titulo: 'A baixa foi gravada',
+          texto: `A resposta do servidor não chegou, mas a baixa está lá${numero != null ? ` (recibo ${numeroRecibo(numero)})` : ''}. Veja o recibo na aba Pagamentos e recibos`,
+        })
+        if (montado.current) sair()
+        return
+      }
+      // Não achou, nem na segunda leitura: libera, com a mesma chave e sem prometer que não existe.
+      limparMarca(clienteId, ids)
+      marcaAtiva.current = null
+      chaveBaixa.current = marca.chave
       aplicar(d)
       setSim(null)
       setErroSim(null)
       setVersao((v) => v + 1)
-      if (gravou) {
-        // O que sobrou é outra conta: valores e chave novos, e o aviso diz onde ver o recibo.
-        chaveBaixa.current = novoUuid()
-        setPagoEditado(false)
-        setPagoTexto('')
-        setDescontoTexto('0,00')
-        setDispensar(false)
-        setLinhas(formasIniciais(d.formas))
-        setAviso({
-          tom: 'aviso',
-          titulo: 'A baixa anterior foi gravada',
-          texto: 'As parcelas mudaram. Veja o recibo na aba Pagamentos e recibos da ficha. Os valores abaixo são só o que ainda falta',
-        })
-      } else {
-        setAviso({ tom: 'info', titulo: 'A baixa não foi gravada', texto: 'Conferi as parcelas no servidor e nada mudou. Pode confirmar de novo' })
-      }
+      setAviso({
+        tom: 'aviso',
+        titulo: 'Não encontrei a baixa',
+        texto: 'Conferi as parcelas e os recibos duas vezes e não achei a baixa. Na dúvida, veja a aba Pagamentos e recibos da ficha antes de confirmar de novo',
+      })
       setReleitura(null)
     } catch {
       setReleitura('falhou')
+    } finally {
+      conferindoAgora.current = false
     }
   }
 
@@ -234,11 +302,22 @@ export default function TelaDarBaixa() {
     const nome = dados.cliente.nome
     const antes = dados.parcelas
     const chave = chaveBaixa.current
+    const tituloIds = antes.map((p) => p.titulo_id)
+    // A marca vai antes do pedido: se a página sumir no meio (F5, aba fechada), a próxima abertura confere o servidor.
+    const marca: MarcaIncerta = {
+      chave,
+      em: Date.now(),
+      usuario: sessao?.usuario.nome ?? '',
+      recibosAntes: contarRecibos(dados.recibos, sessao?.usuario.nome ?? ''),
+      parcelas: fotografar(antes),
+    }
+    gravarMarca(clienteId, tituloIds, marca)
+    marcaAtiva.current = marca
     const motivo = dispensar ? `Dar baixa de ${nome} dispensando multa e juros` : `Dar baixa de ${nome} com desconto de ${reais(desconto)}`
     try {
       const r = await aut.executar(dispensar ? 'financeiro.dispensar_juros' : 'financeiro.desconto_baixa', motivo, (token) =>
         confirmarBaixa({
-          tituloIds: antes.map((p) => p.titulo_id),
+          tituloIds,
           valorPago: pago,
           desconto,
           dispensar,
@@ -247,23 +326,27 @@ export default function TelaDarBaixa() {
           chave,
         }),
       )
+      limparMarca(clienteId, tituloIds)
+      marcaAtiva.current = null
       deixarRecado(clienteId, {
         tom: 'positivo',
         titulo: r.numero != null ? `Baixa feita. Recibo ${numeroRecibo(r.numero)}` : 'Baixa feita',
         texto: `${reais(pago)} recebidos de ${nome}. Para imprimir o recibo, abra a aba Pagamentos e recibos`,
       })
-      sair()
+      if (montado.current) sair()
     } catch (e) {
-      if (autorizacaoCancelada(e)) return
-      if (resultadoIncerto(e)) {
-        // A resposta pode ter se perdido com a baixa já gravada: não deixa confirmar antes de recarregar as parcelas.
+      if (resultadoIncerto(e) && !autorizacaoCancelada(e)) {
+        // A resposta pode ter se perdido com a baixa já gravada: a marca fica e a tela confere antes de deixar confirmar de novo.
         setFalha({ incerto: true, texto: textoErro(e) })
-        parcelasAntesDoErro.current = antes
-        void conferir()
+        void conferir(marca)
       } else {
-        // Recusa de regra: nada foi gravado. A próxima tentativa é outra baixa.
-        setFalha({ incerto: false, texto: textoErro(e) })
-        chaveBaixa.current = novoUuid()
+        // Recusa de regra ou senha cancelada: nada foi gravado. A próxima tentativa é outra baixa.
+        limparMarca(clienteId, tituloIds)
+        marcaAtiva.current = null
+        if (!autorizacaoCancelada(e)) {
+          setFalha({ incerto: false, texto: textoErro(e) })
+          chaveBaixa.current = novoUuid()
+        }
       }
     } finally {
       gravando.current = false
@@ -346,7 +429,7 @@ export default function TelaDarBaixa() {
       )}
       {releitura === 'conferindo' && (
         <Aviso tom="info" titulo="Conferindo se a baixa foi gravada…">
-          O Confirmar baixa volta quando a conferência terminar
+          O Confirmar baixa volta quando a conferência terminar. Se a baixa estiver lá, você volta para a ficha
         </Aviso>
       )}
       {releitura === 'falhou' && (
@@ -354,7 +437,7 @@ export default function TelaDarBaixa() {
           tom="erro"
           titulo="Não consegui conferir se a baixa foi gravada"
           acao={
-            <Botao tamanho="compacto" onClick={() => void conferir()}>
+            <Botao tamanho="compacto" onClick={() => marcaAtiva.current && void conferir(marcaAtiva.current)}>
               Conferir de novo
             </Botao>
           }
@@ -386,8 +469,8 @@ export default function TelaDarBaixa() {
         </Aviso>
       )}
       {dados && dados.lojaDesconhecida && dados.deOutraLoja === 0 && (sessao?.lojas.length ?? 0) > 1 && (
-        <Aviso tom="info" titulo="Parcelas de uma loja só">
-          O banco recusa a baixa com parcelas de lojas diferentes. Se recusar, volte à ficha e marque só as de uma loja
+        <Aviso tom="info" titulo="Pode haver parcelas das duas lojas">
+          A tela ainda não sabe de que loja é cada parcela. O banco recusa a baixa com lojas misturadas: se recusar, volte à ficha e marque só as de uma loja
         </Aviso>
       )}
       {dados && dados.parcelas.length === 0 && !erro && (
@@ -448,8 +531,9 @@ export default function TelaDarBaixa() {
               sub={dispensar && dispensado > 0 ? `Dispensados ${reais(dispensado)} de multa e juros. Pede a senha do supervisor` : 'Pede a senha do supervisor'}
             />
             {juntaDispensaEDesconto && (
-              <Aviso tom="aviso" titulo="Escolha só uma: dispensa ou desconto">
-                O banco aceita uma senha de supervisor por baixa. Tire o desconto ou desligue Dispensar multa e juros
+              <Aviso tom="aviso" titulo="Escolha só uma: dispensa ou desconto acima do limite">
+                {limite != null ? `O desconto passa de ${String(limite).replace('.', ',')}% do total, o limite sem senha. ` : 'Não consegui ler o limite de desconto da loja. '}
+                Dispensar multa e juros e desconto acima do limite pediriam duas senhas, e o banco aceita uma por baixa. Baixe o desconto até o limite ou desligue Dispensar multa e juros
               </Aviso>
             )}
             <div className="mt-auto flex items-baseline justify-between gap-4 border-t border-linha pt-4">

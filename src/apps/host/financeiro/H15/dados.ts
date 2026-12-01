@@ -1,6 +1,7 @@
 // Leituras e gravação da H15, todas pelo contrato do banco (src/lib/rpc). Nenhum valor de dinheiro é calculado aqui.
-import { darBaixa, extratoCliente, formasPagamentoCaixa, parcelasCliente, recibo, simularBaixa, type SimulacaoBaixa } from '@/lib/rpc'
-import { lerParcela, lojasDasParcelas, type Parcela } from '../H14/regras'
+import { darBaixa, extratoCliente, formasPagamentoCaixa, parcelasCliente, recibo, recibosCliente, simularBaixa, type SimulacaoBaixa } from '@/lib/rpc'
+import { supabase } from '@/lib/supabase/cliente'
+import { lerParcela, lojasDasParcelas, type Parcela, type ReciboLinha } from '../H14/regras'
 import { formasDaBaixa, lerSimulacao, type FormaBaixa } from './regras'
 import { NOME_DA_CHAVE, RPC_ACEITA_CHAVE } from './stub-rpc'
 
@@ -18,13 +19,16 @@ export interface DadosBaixa {
   /** Alguma parcela sem loja conhecida: o banco só recusa a mistura de lojas na hora da baixa. */
   lojaDesconhecida: boolean
   formas: FormaBaixa[]
+  /** Recibos do cliente (para saber, depois de um erro sem resposta, se apareceu um recibo novo). */
+  recibos: ReciboLinha[]
 }
 
 export async function carregarBaixa(clienteId: string, lojaId: string, tituloIds: string[]): Promise<DadosBaixa> {
-  const [extrato, abertas, formas] = await Promise.all([
+  const [extrato, abertas, formas, recibos] = await Promise.all([
     extratoCliente({ p_cliente_id: clienteId }),
     parcelasCliente({ p_cliente_id: clienteId, p_filtro: 'aberto' }),
     formasPagamentoCaixa({ p_loja_id: lojaId }),
+    recibosCliente({ p_cliente_id: clienteId }),
   ])
   const pedidas = (abertas ?? []).map(lerParcela).filter((p) => tituloIds.includes(p.titulo_id))
   const lojas = lojasDasParcelas(pedidas, extrato, lojaId)
@@ -38,6 +42,7 @@ export async function carregarBaixa(clienteId: string, lojaId: string, tituloIds
     outrasLojas: lojas.outrasLojas,
     lojaDesconhecida: lojas.desconhecida,
     formas: formasDaBaixa(formas ?? []),
+    recibos: recibos ?? [],
   }
 }
 
@@ -95,4 +100,23 @@ export async function confirmarBaixa(p: PedidoBaixa): Promise<{ reciboId: string
   // A baixa já está gravada: se a leitura do número falhar, a tela segue sem o número.
   const numero = await recibo({ p_recibo_id: reciboId }).then((r) => r.numero, () => null)
   return { reciboId, numero }
+}
+
+/**
+ * Limite de desconto sem senha da loja (configuracoes.desconto_max_sem_senha, o que dar_baixa confere). Leitura direta da
+ * tabela, como a H18 faz (RLS: as lojas que o usuário vê); só serve para avisar antes. null = não deu para ler.
+ * Pedido ao pdv-banco: devolver isso (ou "exige senha") em simular_baixa.
+ */
+export async function lerLimiteDesconto(lojaId: string): Promise<number | null> {
+  try {
+    const db = supabase as unknown as {
+      from(t: string): { select(c: string): { eq(c: string, v: string): { maybeSingle(): PromiseLike<{ data: { desconto_max_sem_senha?: number | string } | null; error: unknown }> } } }
+    }
+    const { data, error } = await db.from('configuracoes').select('desconto_max_sem_senha').eq('loja_id', lojaId).maybeSingle()
+    if (error || !data || data.desconto_max_sem_senha == null) return null
+    const n = Number(data.desconto_max_sem_senha)
+    return Number.isNaN(n) ? null : n
+  } catch {
+    return null
+  }
 }

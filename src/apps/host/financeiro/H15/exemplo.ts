@@ -17,6 +17,11 @@ export const [PARCELA_VENCIDA_1, PARCELA_VENCIDA_2] = respostaParcelas({ p_filtr
 /** As duas vencidas (3/3 do DAV 004517 e 2/3 do DAV 004702), as marcadas do desenho. */
 export const IDS_VENCIDAS = [PARCELA_VENCIDA_1.titulo_id, PARCELA_VENCIDA_2.titulo_id].sort()
 
+/** O servidor depois de uma baixa de R$ 300,00 nas duas vencidas: a 3/3 quitou e a 2/3 ficou com R$ 18,76. */
+export const PARCELAS_DEPOIS_DA_BAIXA: Parcela[] = PARCELAS_ABERTAS.filter((p) => p.titulo_id !== PARCELA_VENCIDA_1.titulo_id).map((p) =>
+  p.titulo_id === PARCELA_VENCIDA_2.titulo_id ? { ...p, pago: 181.24, multa: 0, juros: 0, total_hoje: 18.76 } : p,
+)
+
 const f = (n: number) => `00000000-0000-4000-8000-0000000004${String(n).padStart(2, '0')}`
 export const FORMAS_EXEMPLO: Retorno<'formas_pagamento_caixa'> = [
   { id: f(1), tipo: 'dinheiro', nome: 'Dinheiro', aceita_troco: true, permite_parcelar: false, max_parcelas: 1, saldo_cliente: null as unknown as number, ordem: 1 },

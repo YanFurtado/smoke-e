@@ -3,7 +3,7 @@
 // (simular_baixa e dar_baixa, BD-06). Aqui só se lê o que a tela digitou, se escolhe rótulo e se confere a soma das formas.
 import type { ParcelaSimulada, Retorno, SimulacaoBaixa } from '@/lib/rpc'
 import type { TomSituacao } from '@/ui'
-import { lerValor, num, type Parcela } from '../H14/regras'
+import { lerValor, num, type Parcela, type ReciboLinha } from '../H14/regras'
 
 export { lerValor, num }
 
@@ -151,13 +151,52 @@ export function resultadoIncerto(e: unknown): boolean {
   return codigo === 'sem_conexao' || codigo === 'erro_servidor'
 }
 
+/** Espera antes da segunda leitura (o servidor pode terminar a baixa depois que o gateway deu 504). Os testes zeram. */
+export const esperas = { releitura: 4000 }
+
+/** O que da parcela muda quando uma baixa é gravada, mesmo uma baixa só de multa e juros. */
+export interface FotoParcela {
+  titulo_id: string
+  situacao: string
+  pago: number
+  multa: number
+  juros: number
+  total_hoje: number
+}
+
+export const fotografar = (parcelas: Parcela[]): FotoParcela[] =>
+  parcelas.map((p) => ({ titulo_id: p.titulo_id, situacao: p.situacao, pago: p.pago, multa: p.multa, juros: p.juros, total_hoje: p.total_hoje }))
+
 /**
- * Comparando as parcelas de antes do erro com as de agora: alguma sumiu (quitada) ou mudou o que já foi pago?
- * Então a baixa foi gravada, mesmo sem a resposta.
+ * Comparando as parcelas de antes com as de agora: alguma sumiu (quitada) ou mudou pago, multa, juros ou total de hoje?
+ * Então houve baixa, mesmo sem a resposta. Uma baixa só de multa e juros (ex.: R$ 8,76) não muda pago nem situação, mas
+ * zera multa e juros e muda o total de hoje: por isso os quatro campos.
  */
-export function baixaApareceu(antes: Parcela[], depois: Parcela[]): boolean {
+export function baixaApareceu(antes: FotoParcela[], depois: Parcela[]): boolean {
   return antes.some((a) => {
     const d = depois.find((x) => x.titulo_id === a.titulo_id)
-    return !d || d.situacao !== 'aberto' || centavos(d.pago) !== centavos(a.pago)
+    return (
+      !d ||
+      d.situacao !== 'aberto' ||
+      centavos(d.pago) !== centavos(a.pago) ||
+      centavos(d.multa) !== centavos(a.multa) ||
+      centavos(d.juros) !== centavos(a.juros) ||
+      centavos(d.total_hoje) !== centavos(a.total_hoje)
+    )
   })
+}
+
+/** Quantos recibos o usuário tem na ficha (recibos_cliente). Baixa nova = um a mais, até a baixa só de encargos. */
+export const contarRecibos = (recibos: ReciboLinha[], usuario: string) => recibos.filter((r) => r.usuario === usuario).length
+
+/** O recibo mais novo do usuário (a lista vem do mais novo para o mais antigo). */
+export const reciboMaisNovo = (recibos: ReciboLinha[], usuario: string): number | null => {
+  const r = recibos.find((x) => x.usuario === usuario)
+  return r ? Number(r.numero) : null
+}
+
+/** Desconto em % do total sem desconto, como o banco confere (desconto ÷ total devido sem desconto). Só para avisar. */
+export function descontoPct(s: SimulacaoBaixa): number {
+  const bruto = s.total_devido + s.desconto
+  return bruto > 0 ? (s.desconto / bruto) * 100 : 0
 }

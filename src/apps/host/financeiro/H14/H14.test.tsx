@@ -226,12 +226,12 @@ describe('FI-01 · H14 Ficha do cliente a prazo', () => {
   test('FI-02 · quem vê as duas lojas e as parcelas vêm sem loja: aviso de uma loja só; quem vê uma loja não leva aviso', async () => {
     abrir()
     await esperarFicha()
-    expect(screen.queryByText('Esta ficha mostra parcelas das duas lojas')).toBeNull()
+    expect(screen.queryByText('Pode haver parcelas das duas lojas')).toBeNull()
     cleanup()
     definirSessaoTeste({ nome: 'Lucas', perfil: 'administrador', principal: true, loja: LOJA_PNZ, lojas: [LOJA_PNZ, LOJA_LEM] })
     abrir()
     await esperarFicha()
-    expect(screen.getByText('Esta ficha mostra parcelas das duas lojas')).toBeInTheDocument()
+    expect(screen.getByText('Pode haver parcelas das duas lojas')).toBeInTheDocument()
   })
 
   test('FI-01 · filtros Em aberto, Vencidas, Quitadas e Todas com a contagem do banco', async () => {

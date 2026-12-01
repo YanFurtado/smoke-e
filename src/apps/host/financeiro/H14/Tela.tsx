@@ -101,7 +101,8 @@ export default function TelaFichaPrazo() {
   }, [carregarTudo, tentativa])
 
   // Total de hoje das parcelas marcadas: simular_baixa (multa e juros pelo banco).
-  // Parcelas de outra loja não marcam: a baixa vale para a loja da sessão. Sem loja conhecida, só o aviso.
+  // Parcelas de outra loja não marcam: a baixa vale para a loja da sessão. Hoje nem parcelas_cliente nem o extrato trazem
+  // loja_id (pedido ao pdv-banco), então quase sempre a loja é desconhecida e só vale o aviso "pode haver parcelas das duas lojas".
   const lojasParcelas = useMemo(() => lojasDasParcelas(parcelas?.aberto ?? [], extrato, lojaId), [parcelas, extrato, lojaId])
   const idsMarcadas = useMemo(() => [...marcadas].sort(), [marcadas])
   const chaveMarcadas = idsMarcadas.join(',')
@@ -208,8 +209,8 @@ export default function TelaFichaPrazo() {
       : lojasParcelas.desconhecida && (sessao?.lojas.length ?? 0) > 1
         ? {
             tom: 'info',
-            titulo: 'Esta ficha mostra parcelas das duas lojas',
-            texto: 'Marque parcelas de uma loja só: o banco recusa a baixa com lojas misturadas',
+            titulo: 'Pode haver parcelas das duas lojas',
+            texto: 'A tela ainda não sabe de que loja é cada parcela. Marque parcelas de uma loja só: o banco recusa a baixa com lojas misturadas',
           }
         : null
 

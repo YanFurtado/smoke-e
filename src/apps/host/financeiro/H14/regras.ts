@@ -80,7 +80,7 @@ export interface LojasDasParcelas {
   deOutraLoja: ReadonlySet<string>
   /** As outras lojas (ids) onde há parcelas em aberto. */
   outrasLojas: string[]
-  /** Há parcela em aberto sem loja conhecida: o banco só recusa a mistura na hora da baixa. */
+  /** Há parcela em aberto sem loja conhecida (hoje, sempre): só se sabe da mistura de lojas quando o banco recusa a baixa. */
   desconhecida: boolean
 }
 
