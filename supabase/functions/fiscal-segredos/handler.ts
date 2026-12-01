@@ -14,6 +14,8 @@ export interface SegredosEntrada {
   csc?: string
   pfx_base64?: string
   senha?: string
+  /** Token de autorizar('fiscal.configurar', ...) quando quem está logado não tem a permissão. */
+  token_autorizacao?: string | null
 }
 
 export function validarSegredos(corpo: unknown): { ok: true; valor: SegredosEntrada } | { ok: false; erros: string[] } {
@@ -31,6 +33,9 @@ export function validarSegredos(corpo: unknown): { ok: true; valor: SegredosEntr
     }
     if (typeof o.senha !== 'string' || o.senha.length === 0 || o.senha.length > 128) erros.push('senha do certificado obrigatória')
   }
+  if (o.token_autorizacao !== undefined && o.token_autorizacao !== null && (typeof o.token_autorizacao !== 'string' || !UUID.test(o.token_autorizacao))) {
+    erros.push('token_autorizacao inválido')
+  }
   return erros.length ? { ok: false, erros } : { ok: true, valor: o as unknown as SegredosEntrada }
 }
 
@@ -44,8 +49,10 @@ export async function segredos(deps: Deps, corpo: unknown): Promise<{ status: nu
   if (!v.ok) return erro(422, 'dados inválidos', { erros: v.erros })
   const e = v.valor
 
-  const pode = await deps.rpcUsuario('config_fiscal', { p_loja_id: e.loja_id })
-  if (pode.error) return erro(statusDoErroRpc(pode.error), pode.error.message)
+  // 0820: confere fiscal.configurar (ou o token da senha do supervisor) e registra em autorizacoes quem trocou.
+  // Fica antes de qualquer chamada ao nfe-service: sem permissão, nada é cifrado nem conferido.
+  const pode = await deps.rpcUsuario('fiscal_autorizar_segredos', { p_loja_id: e.loja_id, p_acao: e.acao, p_token: e.token_autorizacao ?? null })
+  if (pode.error) return erro(statusDoErroRpc(pode.error), pode.error.message, pode.error.code === 'P0001' && /senha/i.test(pode.error.message) ? { codigo: 'senha_supervisor' } : {})
   const loja = await deps.lerComoUsuario<{ codigo: string }>('lojas', 'codigo', { id: e.loja_id })
   if (!loja?.codigo) return erro(404, 'loja não encontrada')
 

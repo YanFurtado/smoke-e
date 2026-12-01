@@ -143,8 +143,8 @@ describe('H09 · Entrada e saída manual', () => {
     expect(m.listarAutorizadores).toHaveBeenCalledWith('estoque.saida', 'loja-pnz')
     fireEvent.change(within(senha).getByLabelText(/Senha/), { target: { value: '1234' } })
     fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
-    expect(await screen.findByText('Saída lançada no Frente de loja: 22 → 20')).toBeInTheDocument()
-    expect(m.pedirToken).toHaveBeenCalledWith('estoque.saida', 'u-ger', '1234', 'Saída de 2 UN no Frente de loja')
+    expect(await screen.findByText('Saída lançada na Frente de loja: 22 → 20')).toBeInTheDocument()
+    expect(m.pedirToken).toHaveBeenCalledWith('estoque.saida', 'u-ger', '1234', 'Saída de 2 UN na Frente de loja')
     expect(m.lancar).toHaveBeenLastCalledWith('saida', expect.objectContaining({ quantidade: 2, motivo: 'uso_interno' }), 'token-1')
   })
 
