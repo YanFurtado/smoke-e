@@ -7,6 +7,7 @@
     smokehouse.loja.sigla             última loja escolhida  'pnz' | 'lem'
     smokehouse.loja.carrinho.<sigla>  itens do carrinho de cada loja
     smokehouse.loja.cookies           escolha do aviso de cookies  'todos' | 'essenciais'
+    smokehouse.loja.buscas-recentes   as 5 últimas buscas digitadas e enviadas (E06)  string[]
   O colaborador do link é guardado pela E15 (loja.colaborador, ver vitrine/E15/atribuicao.ts).
 */
 
@@ -15,6 +16,7 @@ export const CHAVES = {
   sigla: 'smokehouse.loja.sigla',
   carrinho: (sigla: string) => `smokehouse.loja.carrinho.${sigla}`,
   cookies: 'smokehouse.loja.cookies',
+  buscasRecentes: 'smokehouse.loja.buscas-recentes',
 } as const
 
 type Onde = 'local' | 'sessao'

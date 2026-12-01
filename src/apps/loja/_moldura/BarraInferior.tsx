@@ -56,6 +56,7 @@ export function BarraInferior() {
   return (
     <nav
       aria-label="Navegação da loja"
+      data-loja-barra
       className="loja-escuro fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 bg-loja-preto pb-[env(safe-area-inset-bottom)]"
     >
       {itens.map((it) => (
