@@ -126,6 +126,8 @@ export function catalogoExemplo(loja: string): LinhaLojaCatalogo[] {
   return PRODUTOS.map(([cat, marca, descricao, preco, promo, destaque], i) => ({
     id: `00000000-0000-4000-9000-${String(i + 1).padStart(12, '0')}`,
     codigo: 1000 + i + 1,
+    tamanho: null as unknown as string,
+    tipo_papel: null as unknown as string,
     descricao,
     marca,
     categoria_id: idCategoria(cat),
