@@ -142,6 +142,31 @@ describe('E12 · Pedido enviado', () => {
     expect(screen.getByRole('link', { name: 'Voltar para a loja' })).toHaveAttribute('href', '/loja/pnz')
   })
 
+  test('E12 · dinheiro na retirada: passo mostra o troco e o resumo a retirada grátis', async () => {
+    preparar({
+      ...PEDIDO,
+      entrega: { tipo: 'retirada', horario: 'O quanto antes (até 20 min)', taxa: 0 },
+      pagamento: { forma: 'dinheiro', parcelas: 1, troco_para: 100 },
+      totais: { ...PEDIDO.totais, taxaEntrega: 0 },
+      total: 91,
+    })
+    await abrir()
+    expect(screen.getByText('Em dinheiro na retirada, com troco para R$ 100,00')).toBeInTheDocument()
+    const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
+    expect(within(resumo).getByText('Grátis')).toBeInTheDocument()
+    expect(within(resumo).getByText('Dinheiro · troco para R$ 100,00')).toBeInTheDocument()
+    expect(within(resumo).getByText('R$ 91,00')).toBeInTheDocument()
+  })
+
+  test('E12 · pedido de outra loja no mesmo aparelho não aparece: só número e WhatsApp da loja da URL', async () => {
+    preparar()
+    localStorage.setItem(CHAVES.sigla, JSON.stringify('lem'))
+    renderApp('/loja/lem/pedido/PNZ-1043')
+    await screen.findByRole('heading', { level: 1, name: /Pedido PNZ-1043/i }, { timeout: 4000 })
+    expect(screen.queryByRole('region', { name: 'Resumo do pedido' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Mariana Albuquerque')).not.toBeInTheDocument()
+  })
+
   test('E12 · Esc volta para a loja', async () => {
     preparar()
     const { rotaAtual } = await abrir()
