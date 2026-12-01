@@ -15,6 +15,7 @@
 */
 import type { Page } from '@playwright/test'
 import { simularRpc } from '@testes/e2e/utilitarios/teste'
+import { equipeExemplo, filtrarPedidos, financeiroExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
 
 export const AGORA_E2E = '2026-11-30T10:00:00-03:00'
 
@@ -30,6 +31,8 @@ export interface OpcoesDonosE2E {
   logado?: boolean
   permissoes?: string[]
   nome?: string
+  /** Simula as leituras do painel com as respostas de exemplo (padrão). Com false, o teste simula o que precisar. */
+  leituras?: boolean
 }
 
 function jwtFalso(sub: string) {
@@ -50,7 +53,7 @@ export function minhaSessaoE2E(permissoes: string[], nome = 'Donos') {
 }
 
 export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
-  const { logado = true, permissoes = PERMISSOES_DONOS, nome = 'Donos' } = opcoes
+  const { logado = true, permissoes = PERMISSOES_DONOS, nome = 'Donos', leituras = true } = opcoes
   const acesso = jwtFalso('auth-1')
   const usuario = { id: 'auth-1', aud: 'authenticated', role: 'authenticated', email: 'donos@exemplo.test', app_metadata: {}, user_metadata: {}, created_at: AGORA_E2E }
 
@@ -93,5 +96,14 @@ export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
     const lojas = route.request().url().includes('/lojas')
     return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: lojas ? LOJAS_E2E : [] })
   })
-  return { sessao: await simularRpc(page, 'minha_sessao', minhaSessaoE2E(permissoes, nome)) }
+  const sessao = await simularRpc(page, 'minha_sessao', minhaSessaoE2E(permissoes, nome))
+  // sem tempo real nos testes: o canal do Realtime nunca abre
+  await page.routeWebSocket(/realtime/, (ws) => ws.close())
+  if (!leituras) return { sessao }
+  const pedidosTrocados = new Map<string, string>()
+  const geral = await simularRpc(page, 'donos_visao_geral', (c) => visaoGeralExemplo((c as { p_loja?: string })?.p_loja ?? 'ALL'))
+  const financeiro = await simularRpc(page, 'donos_financeiro', () => financeiroExemplo())
+  const pedidos = await simularRpc(page, 'donos_pedidos', (c) => filtrarPedidos(PEDIDOS_EXEMPLO, c as { p_loja?: string }, pedidosTrocados))
+  const equipe = await simularRpc(page, 'donos_equipe', () => equipeExemplo())
+  return { sessao, geral, financeiro, pedidos, equipe, pedidosTrocados }
 }
