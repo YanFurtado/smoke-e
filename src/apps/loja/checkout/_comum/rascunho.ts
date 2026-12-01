@@ -56,8 +56,11 @@ export interface RascunhoPedido {
   entrega?: EntregaRascunho
   pagamento?: PagamentoRascunho
   observacao?: string
-  /** Última tentativa de envio (ver `prepararTentativa`). */
-  tentativa?: { assinatura: string; recusada: boolean }
+  /**
+    Há um envio sem resposta certa (rede, servidor, aba fechada no meio): o pedido pode ter chegado. Antes de
+    enviar de novo, a E11 consulta loja_pedido_por_uuid com o uuid_local deste rascunho.
+  */
+  envioIncerto?: boolean
   atualizadoEm: string
 }
 
@@ -83,30 +86,15 @@ export function lerRascunho(sigla: Sigla): RascunhoPedido | null {
 
 /**
   Falhas em que não dá para saber se o servidor gravou o pedido: a resposta pode ter se perdido depois do commit.
-  Qualquer outra resposta do banco (recusa de regra como sem_estoque ou parcelas_invalidas, erro de constraint)
-  chega com a transação desfeita: nada foi gravado.
+  Qualquer outra resposta do banco (recusa de regra como sem_estoque ou troco_insuficiente) chega com a
+  transação desfeita: nada foi gravado.
 */
 const FALHAS_INCERTAS = new Set(['sem_conexao', 'erro_servidor'])
 export const falhaIncerta = (codigo: string | undefined) => codigo === undefined || FALHAS_INCERTAS.has(codigo)
 
-/**
-  uuid_local da tentativa de envio. O servidor devolve o pedido que já existe quando recebe o mesmo uuid_local:
-  - depois de falha incerta (rede, servidor), o uuid fica mesmo que a pessoa mude algo: se o pedido chegou, o
-    servidor devolve ele e não cria um segundo (com duas reservas); a E12 avisa se o total veio diferente;
-  - depois de recusa de regra (a transação desfez tudo), mudou algo (itens, dados, entrega, pagamento,
-    observação): uuid novo; o mesmo pedido de novo mantém o uuid.
-  `assinatura` é o pedido montado sem o uuid_local (assinaturaPedido). A tentativa nasce "não recusada":
-  se a aba fechar no meio do envio, vale como incerta.
-*/
-export function prepararTentativa(r: RascunhoPedido, assinatura: string): RascunhoPedido {
-  const t = r.tentativa
-  const trocar = !!t && t.recusada === true && t.assinatura !== assinatura
-  return { ...r, uuidLocal: trocar ? novoUuid() : r.uuidLocal, tentativa: { assinatura, recusada: false } }
-}
-
-/** A última tentativa foi recusada por regra: a próxima, se mudar algo, leva uuid novo. */
-export function marcarRecusada(r: RascunhoPedido): RascunhoPedido {
-  return r.tentativa ? { ...r, tentativa: { ...r.tentativa, recusada: true } } : r
+/** uuid_local novo (o pedido anterior com o uuid velho não existe mais para este rascunho). */
+export function comUuidNovo(r: RascunhoPedido): RascunhoPedido {
+  return { ...r, uuidLocal: novoUuid(), envioIncerto: false }
 }
 
 export function novoRascunho(sigla: Sigla): RascunhoPedido {

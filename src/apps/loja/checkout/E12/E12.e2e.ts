@@ -45,7 +45,24 @@ const MENSAGEM = [
   '*Total: R$ 98,00*',
   '*Pagamento:* Cartão de crédito em 3x sem juros',
 ].join('\n')
-const CRIADO = { pedido_id: 'p1', codigo: 'PNZ-1043', total: 98, mensagem_whatsapp: MENSAGEM, whatsapp_loja: '5587988257595' }
+/** O que loja_criar_pedido devolve: itens, totais e hora gravados pelo servidor (o isqueiro pode ter subido de R$ 45 para R$ 55). */
+const criadoDe = (macarico = 45) => ({
+  pedido_id: 'p1',
+  codigo: 'PNZ-1043',
+  total: 53 + macarico,
+  mensagem_whatsapp: macarico === 45 ? MENSAGEM : MENSAGEM.replace('R$ 45,00', 'R$ 55,00').replace('Subtotal: R$ 96,00', 'Subtotal: R$ 106,00').replace('Total: R$ 98,00', 'Total: R$ 108,00'),
+  whatsapp_loja: '5587988257595',
+  criado_em: '2026-12-01T18:20:00+00:00',
+  subtotal: 51 + macarico,
+  desconto_promocao: 5,
+  desconto_pix: 0,
+  taxa_entrega: 7,
+  itens: CARRINHO.map((c, i) => {
+    const preco = c.produtoId === 'macarico' ? macarico : c.preco
+    return { produto_id: c.produtoId, codigo: i + 1, descricao: c.nome, unidade: 'UN', quantidade: c.quantidade, preco_unitario: preco, total: preco * c.quantidade }
+  }),
+})
+const CRIADO = criadoDe()
 
 /** Faz o pedido pela E11 (crédito em 3x) e chega na E12. */
 async function fazerPedido(page: Page) {
@@ -88,10 +105,15 @@ test.describe('E12 · Pedido enviado', () => {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('smokehouse.loja.carrinho.pnz') ?? '[]'))).toEqual([])
   })
 
+  test('E12 · hora do servidor: "Registrado em 01/12/2026 às 15:20", na hora da loja', async ({ page }) => {
+    await fazerPedido(page)
+    await expect(page.locator('time')).toHaveText('01/12/2026 às 15:20')
+    await expect(page.locator('time')).toHaveAttribute('datetime', '2026-12-01T18:20:00+00:00')
+  })
+
   test('E12 · preço subiu antes do pedido: mostra o que o servidor gravou (isqueiro R$ 55,00, total R$ 108,00)', async ({ page }) => {
-    const mensagem = MENSAGEM.replace('R$ 45,00', 'R$ 55,00').replace('Subtotal: R$ 96,00', 'Subtotal: R$ 106,00').replace('Total: R$ 98,00', 'Total: R$ 108,00')
     await simularRpc(page, 'loja_catalogo', CATALOGO.map((l) => (l.id === 'macarico' ? { ...l, preco: 55 } : l)))
-    await simularRpc(page, 'loja_criar_pedido', [{ ...CRIADO, total: 108, mensagem_whatsapp: mensagem }])
+    await simularRpc(page, 'loja_criar_pedido', [criadoDe(55)])
     await fazerPedido(page)
     const resumo = page.getByRole('region', { name: 'Resumo do pedido' })
     await expect(resumo.getByText('R$ 108,00', { exact: true })).toBeVisible()
@@ -102,23 +124,12 @@ test.describe('E12 · Pedido enviado', () => {
   })
 
   test('E12 · servidor com total diferente do da tela: aviso "Confira antes de enviar" com os dois valores', async ({ page }) => {
-    const mensagem = MENSAGEM.replace('R$ 45,00', 'R$ 55,00').replace('Subtotal: R$ 96,00', 'Subtotal: R$ 106,00').replace('Total: R$ 98,00', 'Total: R$ 108,00')
-    await simularRpc(page, 'loja_criar_pedido', [{ ...CRIADO, total: 108, mensagem_whatsapp: mensagem }]) // a tela leu R$ 45 e mostrava R$ 98,00
+    await simularRpc(page, 'loja_criar_pedido', [criadoDe(55)]) // a tela leu R$ 45 e mostrava R$ 98,00
     await fazerPedido(page)
     const aviso = page.getByRole('alert')
     await expect(aviso).toContainText('Confira antes de enviar')
     await expect(aviso).toContainText(/O total deste pedido é R\$\s108,00, e a tela de pagamento mostrava R\$\s98,00/)
-  })
-
-  test('E12 · mensagem que não dá para ler: só o total do servidor e a mensagem, sem conta da tela', async ({ page }, testInfo) => {
-    await simularRpc(page, 'loja_criar_pedido', [{ ...CRIADO, mensagem_whatsapp: '*Pedido PNZ-1043* · Smoke House PNZ\n\n*Total: R$ 98,00*' }])
-    await fazerPedido(page)
-    const resumo = page.getByRole('region', { name: 'Resumo do pedido' })
-    await expect(resumo.getByText('R$ 98,00', { exact: true })).toBeVisible()
-    await expect(resumo.getByText(/Os itens e os descontos estão na mensagem do pedido/)).toBeVisible()
-    await expect(resumo.getByText('Promoção 3 por 2')).toHaveCount(0)
-    if (testInfo.project.name === 'celular') await expect(resumo.getByText('Pedido PNZ-1043')).toBeVisible()
-    else await expect(page.getByRole('complementary', { name: 'Mensagem que vai para a loja' }).getByText('Pedido PNZ-1043')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Resumo do pedido' }).getByText('R$ 55,00', { exact: true })).toBeVisible()
   })
 
   test('E12 · toque: guardar os dados só marcando a caixa', async ({ page }, testInfo) => {
