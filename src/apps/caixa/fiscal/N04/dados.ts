@@ -1,8 +1,22 @@
 // N04 · leituras (tabelas com RLS por loja) e as Edge Functions fiscal-arquivo e fiscal-consultar.
 import { agora, ErroRpc, paraErroRpc } from '@/lib/rpc'
 import { supabase } from '@/lib/supabase/cliente'
-import { tributosDosItens } from './stub-rpc'
 import type { DetalheNota, NotaLista, SituacaoNfce } from './regras'
+
+export interface TributoItem {
+  vCbs: number | null
+  vIbs: number | null
+  pCbs: number | null
+  pIbsUf: number | null
+}
+
+/** CBS e IBS por item gravados na emissão (nfce_itens_tributos, 0810). */
+export async function tributosDosItens(nfceId: string): Promise<Map<number, TributoItem>> {
+  const { data, error } = await supabase.from('nfce_itens_tributos').select('n_item, v_cbs, v_ibs, p_cbs, p_ibs_uf').eq('nfce_id', nfceId)
+  if (error) throw paraErroRpc(error)
+  const num = (v: number | null) => (v == null ? null : Number(v))
+  return new Map((data ?? []).map((l) => [Number(l.n_item), { vCbs: num(l.v_cbs), vIbs: num(l.v_ibs), pCbs: num(l.p_cbs), pIbsUf: num(l.p_ibs_uf) }]))
+}
 
 export async function hojeNoServidor(): Promise<string> {
   const iso = await agora()
