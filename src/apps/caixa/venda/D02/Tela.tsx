@@ -1,7 +1,7 @@
 // D02 · Caixa livre: "CAIXA LIVRE" grande, relógio com segundos (hora do servidor) e, acima,
 // "Operador nome · data". Dicas e Fechar caixa à direita. Barra de busca sem texto de exemplo.
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Aviso, BarraBusca, Tecla } from '@/ui'
 import { abrirVenda, definirClienteVenda } from '@/lib/rpc'
 import {
@@ -33,7 +33,12 @@ export default function CaixaLivre() {
   const [menuAberto, setMenuAberto] = useState(false)
   const [clienteAberto, setClienteAberto] = useState(false)
   const [movimento, setMovimento] = useState<AcaoMovimento | null>(null)
-  const [aviso, setAviso] = useState<string | null>(null)
+  const local = useLocation()
+  // a D04 volta para cá com a venda finalizada ("DAV 123 finalizado · troco R$ 10,00")
+  const [aviso, setAviso] = useState<{ titulo: string; tom: 'aviso' | 'positivo'; texto?: string } | null>(() => {
+    const vindo = local.state as { aviso?: string; tom?: 'aviso' | 'positivo'; texto?: string } | null
+    return vindo?.aviso ? { titulo: vindo.aviso, tom: vindo.tom ?? 'positivo', texto: vindo.texto } : null
+  })
   const desativadasPeloCaixa = useDesativadasPeloCaixa()
   const busca = useRef<HTMLInputElement>(null)
   const janelaAberta = dicasAberta || menuAberto || clienteAberto || movimento !== null
@@ -64,7 +69,7 @@ export default function CaixaLivre() {
     setMenuAberto(false)
     if (acao === 'identificar_cliente') abrirCliente()
     else if (ehMovimento(acao)) setMovimento(acao)
-    else setAviso(avisoSemTela(acao))
+    else setAviso({ titulo: avisoSemTela(acao), tom: 'aviso' })
   }
 
   useTeclasDaTela([
@@ -86,8 +91,8 @@ export default function CaixaLivre() {
       <BarraBusca ref={busca} autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} aoMenu={abrirMenu} />
       {aviso && (
         <Aviso
-          tom="aviso"
-          titulo={aviso}
+          tom={aviso.tom}
+          titulo={aviso.titulo}
           className="relative z-10 mt-3"
           acao={
             <button type="button" onClick={() => setAviso(null)} className="inline-flex items-center gap-1.5 text-celula text-secundario">
@@ -95,7 +100,9 @@ export default function CaixaLivre() {
               <span className="sr-only tablet:not-sr-only">Voltar</span>
             </button>
           }
-        />
+        >
+          {aviso.texto}
+        </Aviso>
       )}
 
       <div className="mt-4 hidden justify-end gap-2 tablet:flex">

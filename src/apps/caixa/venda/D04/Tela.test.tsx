@@ -250,20 +250,53 @@ describe('D04 · Venda em andamento', () => {
     expect(screen.getByRole('main').querySelector('button[aria-keyshortcuts="F6"]')).toHaveTextContent('Cancelar cupom')
   })
 
-  it('VE-03 · sem estoque na frente: aviso com o fundo, produto não entra; Esc volta à busca com o texto selecionado', async () => {
+  it('VE-02 · sem estoque na frente (pela busca): janela D05 com o fundo, produto não entra; Esc volta à busca com o cadastro selecionado', async () => {
     vendaCom([['p-9001', 1]])
     montar()
     await esperar()
     await digitar('9001')
-    expect(screen.getByText('Sem estoque na frente de loja. Há 3 no fundo de loja: peça a reposição')).toBeInTheDocument()
+    const aviso = screen.getByRole('dialog', { name: 'Produto sem estoque' })
+    expect(aviso).toHaveTextContent('Sem estoque na frente de loja')
+    expect(aviso).toHaveTextContent('Há 3 no fundo de loja: peça a reposição')
+    expect(aviso).toHaveTextContent('Narguilé Triton Mini')
+    expect(aviso).toHaveTextContent('O produto não entrou na venda')
     expect(linhasDoCupom()).toHaveLength(1)
     await tecla('Escape')
-    expect(screen.queryByText(/Sem estoque/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Produto sem estoque' })).not.toBeInTheDocument()
     // a busca volta com o cadastro selecionado: a próxima leitura substitui
     const el = document.activeElement as HTMLInputElement
     expect(screen.getByRole('dialog', { name: 'Busca de produto' })).toContainElement(el)
     expect(el).toHaveValue('009001')
     expect([el.selectionStart, el.selectionEnd]).toEqual([0, 6])
+  })
+
+  it('VE-02 · sem estoque na frente (pelo leitor): Esc volta à barra com o código lido selecionado', async () => {
+    vendaCom([['p-9001', 1]])
+    montar()
+    await esperar()
+    for (const ch of '7898950239001') fireEvent.keyDown(document.body, { key: ch })
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Produto sem estoque' })).toBeInTheDocument(), { timeout: 4000 })
+    expect(linhasDoCupom()).toHaveLength(1)
+    await tecla('Escape')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const el = busca() as HTMLInputElement
+    expect(el).toHaveFocus()
+    expect(el).toHaveValue('7898950239001')
+    expect([el.selectionStart, el.selectionEnd]).toEqual([0, 13])
+  })
+
+  it('VE-02 · produto em falta na frente e no fundo: "Em falta na frente e no fundo"', async () => {
+    estado.srv.produtos.find((p) => p.id === 'p-9001')!.fundo = 0
+    estado.srv.produtos.find((p) => p.id === 'p-9001')!.frente = 0
+    vendaCom([['p-6264', 1]])
+    montar()
+    await esperar()
+    await digitar('9001')
+    const aviso = screen.getByRole('dialog', { name: 'Produto sem estoque' })
+    expect(aviso).toHaveTextContent('Em falta na frente e no fundo')
+    expect(aviso).not.toHaveTextContent('peça a reposição')
+    expect(linhasDoCupom()).toHaveLength(1)
   })
 
   it('VE-04 · F7 guarda a atual e abre outra; não abre com a atual vazia; máximo 4', async () => {
@@ -342,7 +375,8 @@ describe('D04 · Venda em andamento', () => {
     montar()
     await esperar()
     await digitar('9001')
-    expect(screen.getByText('Sem estoque na frente de loja. Há 3 no fundo de loja: peça a reposição')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Produto sem estoque' })).toHaveTextContent('Há 3 no fundo de loja: peça a reposição')
+    expect(screen.getByRole('dialog', { name: 'Produto sem estoque' })).toHaveTextContent('Reservado em vendas abertas')
     expect(linhasDoCupom()).toHaveLength(1)
   })
 

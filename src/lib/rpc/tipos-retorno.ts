@@ -35,6 +35,9 @@ export interface ProdutoDetalhe {
   descricao: string
   codigo_barras: string | null
   referencia: string | null
+  /** Sedas: tamanho (King Size, 1 1/4...) e tipo de papel (Brown, Branco...). O servidor sempre manda; opcional aqui para não quebrar os exemplos antigos. */
+  tamanho?: string | null
+  tipo_papel?: string | null
   categoria_id: Uuid | null
   categoria: string | null
   marca_id: Uuid | null
@@ -97,6 +100,10 @@ export interface XmlCompraLido {
     fracionada: boolean
     produto_id: Uuid | null
     produto: string | null
+    /** Como o produto foi achado: pelo código de barras, pelo código do fornecedor em nota anterior, ou não achado. */
+    ligacao: 'gtin' | 'fornecedor' | null
+    /** Custo atual do produto ligado (null sem ligação). */
+    custo_atual: number | null
   }[]
 }
 
@@ -146,7 +153,7 @@ export interface VendaDetalhe {
   origem: 'caixa' | 'site'
   numero: number | null
   serie: number
-  situacao: 'aberta' | 'finalizada' | 'cancelada' | 'importada'
+  situacao: 'aberta' | 'finalizada' | 'aguardando_autorizacao' | 'cancelada' | 'importada'
   cliente_id: Uuid | null
   cpf_na_nota: string | null
   observacao: string | null
@@ -185,9 +192,22 @@ export interface PreviaCancelamento {
   produtos: { descricao: string; quantidade: number }[]
   sai_do_historico: boolean
   dinheiro_devolver: number
+  /** Crédito que volta ao cliente: o crédito do cliente pago + o crédito de troca usado na venda. */
   credito_volta: number
+  /** A parte de credito_volta que veio de troca (volta como crédito do cliente; a troca já está usada). */
+  credito_troca_volta: number
+  credito_troca_modo: 'credito_do_cliente' | null
   prazo_cancelado: number
   estornos: { forma: string; tipo: string; valor: number }[]
+}
+
+/** registrar_devolucao (D19). `repetida` só vem quando o mesmo p_uuid_local já tinha sido registrado. */
+export interface DevolucaoRegistrada {
+  id: Uuid
+  valor: number
+  abatido: number
+  reembolsado: number
+  repetida?: boolean
 }
 
 // ── Caixa ───────────────────────────────────────────────────────────────────
@@ -335,24 +355,91 @@ export interface Recibo {
   loja: { nome_fantasia: string; cnpj: string | null; cidade: string; uf: string }
 }
 
+/** meus_chamados (H20): um chamado com quem concluiu e o histórico. */
+export interface ChamadoEvento {
+  id: Uuid
+  tipo: 'abertura' | 'resposta' | 'em_andamento' | 'concluido' | 'reaberto'
+  texto: string | null
+  usuario_id: Uuid
+  usuario: string
+  em: DataHoraISO
+}
+
+export interface Chamado {
+  id: Uuid
+  categoria: string
+  titulo: string
+  descricao: string | null
+  situacao: 'aberto' | 'em_andamento' | 'concluido'
+  aberto_por: string
+  para: string
+  criado_em: DataHoraISO
+  concluido_em: DataHoraISO | null
+  /** Última resposta (as anteriores estão em `eventos`). */
+  resposta: string | null
+  /** Nome de quem concluiu; null enquanto não concluído. */
+  concluido_por: string | null
+  /** Histórico em ordem de gravação: abertura, respostas, andamento, conclusão, reabertura. */
+  eventos: ChamadoEvento[]
+}
+
+/** ficha_prazo (H14): cabeçalho da ficha a prazo. Em aberto e vencido somam todas as lojas; `disponivel` vem pronto do servidor (0 se bloqueado). */
+export interface FichaPrazo {
+  cliente_id: Uuid
+  nome: string
+  limite: number
+  em_aberto: number
+  vencido: number
+  /** Bloqueado só para venda a prazo. */
+  bloqueado_prazo: boolean
+  /** "Vendas bloqueadas, fale com o gerente": a venda recusa qualquer forma. */
+  bloqueado_vendas: boolean
+  /** Um dos dois bloqueios. */
+  bloqueado: boolean
+  /** limite − em aberto (nunca negativo); 0 se bloqueado. */
+  disponivel: number
+  situacao: 'bloqueado' | 'em_atraso' | 'em_dia'
+  agora: DataHoraISO
+}
+
 export interface ExtratoCliente {
   cliente: { id: Uuid; nome: string; telefone: string | null; documento: string | null; limite: number; bloqueado: boolean }
   compras: {
     venda_id: Uuid; tipo: string; numero: number; data: DataHoraISO; total: number; cancelada: boolean
     produtos: { descricao: string; quantidade: number; preco_unitario: number; total: number }[]
-    parcelas: { titulo_id: Uuid; parcela: number; total_parcelas: number; vencimento: DataISO; valor: number; principal_aberto: number; situacao: string; dias_atraso: number; multa: number; juros: number; total_hoje: number }[]
+    loja_id: Uuid
+    parcelas: { titulo_id: Uuid; loja_id: Uuid; parcela: number; total_parcelas: number; vencimento: DataISO; valor: number; principal_aberto: number; situacao: string; dias_atraso: number; multa: number; juros: number; total_hoje: number }[]
   }[]
   total_hoje: number
   agora: DataHoraISO
 }
 
 // ── Loja (e-commerce) ───────────────────────────────────────────────────────
+/** Item como o servidor gravou na venda do pedido (preço do cadastro, não o do navegador). */
+export interface PedidoCriadoItem {
+  produto_id: Uuid
+  codigo: number
+  descricao: string
+  unidade: string
+  quantidade: number
+  preco_unitario: number
+  total: number
+}
+
 export interface PedidoCriado {
   pedido_id: Uuid
   codigo: string
   total: number
   mensagem_whatsapp: string
   whatsapp_loja: string | null
+  /** Hora do servidor em que o pedido foi gravado (igual na repetição por uuid_local). */
+  criado_em: DataHoraISO
+  /** Soma dos itens, antes de promoção, Pix e taxa. total = subtotal − desconto_promocao − desconto_pix + taxa_entrega. */
+  subtotal: number
+  desconto_promocao: number
+  desconto_pix: number
+  taxa_entrega: number
+  itens: PedidoCriadoItem[]
 }
 
 export interface PedidoSite {
