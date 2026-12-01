@@ -13,7 +13,7 @@ import { CartaoDaVitrine } from '../../_moldura/CartaoDaVitrine'
 import { caminhoLoja } from '../../_moldura/caminhos'
 import { useLojaAtual, type CategoriaVitrine } from '../../_moldura/contexto'
 import { hora } from '../../_moldura/horario'
-import { STICKERS, type NomeSticker } from '../../_moldura/marca'
+import { STICKERS, stickerDaCategoria } from '../../_moldura/marca'
 import { useCatalogo, type ProdutoVitrine } from '../../_moldura/produtos'
 import banner from './banner-loja.webp'
 
@@ -23,18 +23,6 @@ export const SLUG_OFERTAS = 'ofertas'
 
 const POR_PRATELEIRA = 4
 
-// sticker de cada categoria (círculos do site de hoje); a ordem dos seis primeiros é a da prévia
-const STICKER_CATEGORIA: Record<string, NomeSticker> = {
-  sedas: 'seda',
-  isqueiros: 'zippo',
-  'tattoo-supply': 'coroa',
-  acessorios: 'grafite',
-  presentes: 'trevo',
-  atacado: 'etiqueta',
-  piteiras: 'charuto',
-  narguile: 'narguile',
-  vinhos: 'bloco',
-}
 const ORDEM_CIRCULOS = ['sedas', 'isqueiros', 'tattoo-supply', 'acessorios', 'presentes', 'atacado']
 
 /** Os seis círculos: os da prévia que existirem na loja, completados pelas outras categorias com produto. */
@@ -134,7 +122,7 @@ function Circulos() {
           <li key={c.id}>
             <Link to={caminhoLoja.categoria(sigla, c.slug)} className="group grid justify-items-center gap-2 text-center">
               <span className="grid size-23 place-items-center overflow-hidden rounded-full bg-loja-preto transition-transform duration-200 group-hover:-translate-y-1 tablet:size-28 computador:size-30">
-                <img src={STICKERS[STICKER_CATEGORIA[c.slug] ?? 'bloco']} alt="" className="w-[72%] object-contain" />
+                <img src={STICKERS[stickerDaCategoria(c.slug)]} alt="" className="w-[72%] object-contain" />
               </span>
               <span className="text-xs font-semibold tablet:text-[13px]">{c.nome}</span>
             </Link>

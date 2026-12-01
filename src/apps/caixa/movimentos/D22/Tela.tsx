@@ -333,7 +333,10 @@ export default function FechamentoDeCaixa() {
                 <Cartao titulo="Recebido por forma de pagamento">
                   <Linhas
                     linhas={[
-                      ...resumo.por_forma.map((f) => [nomeDaForma(f), f.total] as [string, number]),
+                      ...resumo.por_forma.flatMap((f): Linha[] => [
+                        [nomeDaForma(f), f.total],
+                        ...(f.tipo === 'prazo' && (resumo.prazo_abatido ?? 0) > 0 ? [['Vendido a prazo', resumo.prazo_bruto ?? f.total + (resumo.prazo_abatido ?? 0), 'sub'] as Linha] : []),
+                      ]),
                       ...(resumo.devolucoes > 0 ? [['Devoluções', -resumo.devolucoes] as [string, number]] : []),
                     ]}
                     total={['Total recebido', resumo.total_recebido]}
@@ -347,7 +350,10 @@ export default function FechamentoDeCaixa() {
                       ['Sangrias', -resumo.sangrias],
                       ['Recebido de clientes', resumo.recebido_clientes],
                       ['Devoluções em dinheiro', -resumo.devolucoes_dinheiro],
-                      ...(resumo.cancelamentos_dinheiro > 0 ? [['Cancelamentos em dinheiro', -resumo.cancelamentos_dinheiro] as [string, number]] : []),
+                      ...(resumo.cancelamentos_dinheiro > 0 ? [['Cancelamentos em dinheiro', -resumo.cancelamentos_dinheiro] as Linha] : []),
+                      ...((resumo.prazo_abatido ?? 0) > 0 ? [['Abatido no PRAZO', -(resumo.prazo_abatido ?? 0)] as Linha] : []),
+                      ...((resumo.davs_cancelados ?? 0) > 0 ? [[`DAVs cancelados (${resumo.davs_cancelados})`, resumo.davs_cancelados_valor ?? 0] as Linha] : []),
+                      ...((resumo.nfce_canceladas ?? 0) > 0 ? [['NFC-e canceladas', String(resumo.nfce_canceladas)] as Linha] : []),
                     ]}
                     total={['Dinheiro na gaveta', resumo.dinheiro_gaveta]}
                   />
@@ -413,13 +419,16 @@ function Cartao({ titulo, children }: { titulo: string; children: ReactNode }) {
   )
 }
 
-function Linhas({ linhas, total }: { linhas: [string, number][]; total?: [string, number] }) {
+/** [rótulo, valor (número em reais ou texto pronto), 'sub' para a linha de detalhe, recuada e apagada]. */
+type Linha = [string, number | string] | [string, number | string, 'sub']
+
+function Linhas({ linhas, total }: { linhas: Linha[]; total?: [string, number] }) {
   return (
     <dl className="flex flex-col">
-      {linhas.map(([rotulo, v]) => (
-        <div key={rotulo} className="flex h-[26px] items-center justify-between gap-3 text-corpo">
-          <dt className="min-w-0 truncate text-secundario">{rotulo}</dt>
-          <dd className="font-mono text-tinta">{reais(v, { simbolo: false })}</dd>
+      {linhas.map(([rotulo, v, sub]) => (
+        <div key={rotulo} className={cx('flex items-center justify-between gap-3', sub ? 'h-[22px] pl-4 text-celula' : 'h-[26px] text-corpo')}>
+          <dt className={cx('min-w-0 truncate', sub ? 'text-apagado' : 'text-secundario')}>{rotulo}</dt>
+          <dd className={cx('font-mono', sub ? 'text-secundario' : 'text-tinta')}>{typeof v === 'number' ? reais(v, { simbolo: false }) : v}</dd>
         </div>
       ))}
       {total && (
