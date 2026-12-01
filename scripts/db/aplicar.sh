@@ -9,6 +9,8 @@
 #   scripts/db/aplicar.sh --ate 0400 aplica as pendentes até esse prefixo (inclusive)
 #
 # Variáveis: SSH_HOST (smokehousevps), DB_CONTAINER (apps_supabase-db-1).
+# CHECAR_CORPOS=0 desliga a checagem do corpo das funções na criação (check_function_bodies): só para recriar o banco de teste do zero,
+# onde uma migração antiga (0320) declara tipos de tabelas que só nascem numa migração de número maior (0400). Na VPS fica ligada.
 
 source "$(dirname "$0")/_comum.sh"
 
@@ -75,6 +77,7 @@ for f in "${pendentes[@]}"; do
   echo "→ aplicando $nome"
   {
     echo "set client_min_messages = warning;"
+    [ "${CHECAR_CORPOS:-1}" = "0" ] && echo "set check_function_bodies = off;"
     echo "\\set QUIET on"
     cat "$f"
     echo
