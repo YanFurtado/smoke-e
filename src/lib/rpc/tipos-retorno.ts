@@ -35,6 +35,9 @@ export interface ProdutoDetalhe {
   descricao: string
   codigo_barras: string | null
   referencia: string | null
+  /** Sedas: tamanho (King Size, 1 1/4...) e tipo de papel (Brown, Branco...). O servidor sempre manda; opcional aqui para não quebrar os exemplos antigos. */
+  tamanho?: string | null
+  tipo_papel?: string | null
   categoria_id: Uuid | null
   categoria: string | null
   marca_id: Uuid | null

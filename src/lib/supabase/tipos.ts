@@ -3454,6 +3454,8 @@ export type Database = {
           st_bc_ret_unit: number | null
           st_icms_ret_unit: number | null
           st_p_consumidor: number | null
+          tamanho: string | null
+          tipo_papel: string | null
           unidade: string
           unidade_tributavel: string | null
           visivel_site: boolean
@@ -3492,6 +3494,8 @@ export type Database = {
           st_bc_ret_unit?: number | null
           st_icms_ret_unit?: number | null
           st_p_consumidor?: number | null
+          tamanho?: string | null
+          tipo_papel?: string | null
           unidade?: string
           unidade_tributavel?: string | null
           visivel_site?: boolean
@@ -3530,6 +3534,8 @@ export type Database = {
           st_bc_ret_unit?: number | null
           st_icms_ret_unit?: number | null
           st_p_consumidor?: number | null
+          tamanho?: string | null
+          tipo_papel?: string | null
           unidade?: string
           unidade_tributavel?: string | null
           visivel_site?: boolean
@@ -5108,6 +5114,15 @@ export type Database = {
           situacao: string
         }[]
       }
+      estoque_reservado: {
+        Args: { p_loja_id: string; p_produto_ids?: string[] }
+        Returns: {
+          disponivel: number
+          frente: number
+          produto_id: string
+          reservado: number
+        }[]
+      }
       estoque_saida: {
         Args: {
           p_local: string
@@ -5352,6 +5367,8 @@ export type Database = {
           preco_atacado: number
           promocao_3por2: boolean
           qtd_min_atacado: number
+          tamanho: string
+          tipo_papel: string
           unidade: string
         }[]
       }
@@ -5555,8 +5572,11 @@ export type Database = {
       }
       rastrear_produto: {
         Args: {
+          p_antes?: string
+          p_antes_id?: string
           p_ate?: string
           p_de?: string
+          p_limite?: number
           p_loja_id: string
           p_produto_id: string
         }
@@ -5573,6 +5593,7 @@ export type Database = {
           saldo_antes: number
           saldo_depois: number
           tipo: string
+          total: number
           usuario: string
         }[]
       }

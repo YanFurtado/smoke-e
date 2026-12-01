@@ -128,7 +128,7 @@ export async function lojaBairros(args: Args<'loja_bairros'>): Promise<Retorno<'
   return await chamar('loja_bairros', args)
 }
 
-/** Público (anon): produtos ativos e visíveis no site da loja (PNZ ou LEM) com preço, foto e disponível na Frente de loja (frente − reservado, P6). Sem custo.
+/** Público (anon): produtos ativos e visíveis no site da loja (PNZ ou LEM) com preço, foto e disponível na Frente de loja (frente − reservado, P6). Sem custo. Traz tamanho e tipo_papel (sedas) para o filtro.
  * Telas: E03,E04,E05,E06,E08,C05 · situação: pronta · público (anon) */
 export async function lojaCatalogo(args: Args<'loja_catalogo'>): Promise<Retorno<'loja_catalogo'>> {
   return await chamar('loja_catalogo', args)
