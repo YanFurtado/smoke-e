@@ -1564,6 +1564,7 @@ export type Database = {
           numero: number
           reembolsado: number
           usuario_id: string
+          uuid_local: string | null
           valor_total: number
           venda_id: string
         }
@@ -1580,6 +1581,7 @@ export type Database = {
           numero: number
           reembolsado?: number
           usuario_id: string
+          uuid_local?: string | null
           valor_total: number
           venda_id: string
         }
@@ -1596,6 +1598,7 @@ export type Database = {
           numero?: number
           reembolsado?: number
           usuario_id?: string
+          uuid_local?: string | null
           valor_total?: number
           venda_id?: string
         }
@@ -1795,6 +1798,7 @@ export type Database = {
           quantidade: number
           saldo_antes: number
           saldo_depois: number
+          seq: number
           tipo: string
           usuario_id: string | null
           uuid_local: string | null
@@ -1815,6 +1819,7 @@ export type Database = {
           quantidade: number
           saldo_antes: number
           saldo_depois: number
+          seq?: never
           tipo: string
           usuario_id?: string | null
           uuid_local?: string | null
@@ -1835,6 +1840,7 @@ export type Database = {
           quantidade?: number
           saldo_antes?: number
           saldo_depois?: number
+          seq?: never
           tipo?: string
           usuario_id?: string | null
           uuid_local?: string | null
@@ -4110,6 +4116,7 @@ export type Database = {
           sobra_credito: number
           ticket: string | null
           usuario_id: string
+          uuid_local: string | null
           valor_credito: number
           venda_destino_id: string | null
           venda_origem_id: string
@@ -4126,6 +4133,7 @@ export type Database = {
           sobra_credito?: number
           ticket?: string | null
           usuario_id: string
+          uuid_local?: string | null
           valor_credito: number
           venda_destino_id?: string | null
           venda_origem_id: string
@@ -4142,6 +4150,7 @@ export type Database = {
           sobra_credito?: number
           ticket?: string | null
           usuario_id?: string
+          uuid_local?: string | null
           valor_credito?: number
           venda_destino_id?: string | null
           venda_origem_id?: string
@@ -5598,8 +5607,7 @@ export type Database = {
       }
       rastrear_produto: {
         Args: {
-          p_antes?: string
-          p_antes_id?: string
+          p_antes_seq?: number
           p_ate?: string
           p_de?: string
           p_limite?: number
@@ -5618,6 +5626,7 @@ export type Database = {
           quantidade: number
           saldo_antes: number
           saldo_depois: number
+          seq: number
           tipo: string
           total: number
           usuario: string
@@ -5651,17 +5660,20 @@ export type Database = {
           p_forma_id?: string
           p_forma_reembolso: string
           p_itens: Json
+          p_reembolso_esperado?: number
           p_terminal_id?: string
           p_token?: string
+          p_uuid_local?: string
           p_venda_id: string
         }
-        Returns: string
+        Returns: Json
       }
       registrar_troca: {
         Args: {
           p_itens: Json
           p_ticket?: string
           p_token?: string
+          p_uuid_local?: string
           p_venda_destino_id: string
           p_venda_origem_id: string
         }

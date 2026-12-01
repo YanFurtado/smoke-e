@@ -1,7 +1,7 @@
 // Gerado por scripts/db/gerar-rpc.mjs a partir dos comentários das funções no banco. Não editar à mão.
 /* eslint-disable */
 import { chamar, primeira, ErroRpc, type Args, type Retorno } from './_base'
-import type { FinalizarVenda, LancarItem, PreviaCancelamento, VendaDetalhe, VendaOffline } from './tipos-retorno'
+import type { DevolucaoRegistrada, FinalizarVenda, LancarItem, PreviaCancelamento, VendaDetalhe, VendaOffline } from './tipos-retorno'
 
 void ErroRpc
 void primeira
@@ -96,19 +96,19 @@ export async function preVisualizarCupom(args: Args<'pre_visualizar_cupom'>): Pr
   return (await chamar('pre_visualizar_cupom', args)) as unknown as VendaDetalhe
 }
 
-/** Produtos que voltam à frente, dinheiro a devolver, crédito que volta, estornos e bloqueios (devolução, parcela paga, importado). NFC-e com nota autorizada (ou em contingência) não cancela por aqui: "Cancele a NFC-e primeiro" (N06); o cancelamento da nota cancela a venda.
+/** Produtos que voltam à frente, dinheiro a devolver, crédito que volta (credito_volta = crédito do cliente usado + crédito de troca usado; credito_troca_volta mostra a parte da troca, que volta como crédito do cliente), estornos e bloqueios (devolução, troca não desfeita, parcela paga, importado, nota autorizada: Cancele a NFC-e primeiro).
  * Telas: D17 · situação: pronta */
 export async function previaCancelamento(args: Args<'previa_cancelamento'>): Promise<PreviaCancelamento> {
   return (await chamar('previa_cancelamento', args)) as unknown as PreviaCancelamento
 }
 
-/** Itens pelo valor pago de fato; prazo abate parcelas em aberto (mais nova primeiro, P10); o resto volta em dinheiro, crédito do cliente (pede cliente) ou outra forma. Grava operador e quem autorizou.
+/** Itens pelo valor pago de fato; prazo abate parcelas em aberto (mais nova primeiro, P10); o resto volta em dinheiro, crédito do cliente (pede cliente) ou outra forma da loja. Faz valer Configurações › devolução (forma_reembolso_fixa). p_reembolso_esperado: recusa (reembolso_mudou) se o reembolso calculado for outro. Idempotente por p_uuid_local. Devolve {id, valor, abatido, reembolsado}. Grava operador e quem autorizou.
  * Telas: D19 · situação: pronta */
-export async function registrarDevolucao(args: Args<'registrar_devolucao'>): Promise<Retorno<'registrar_devolucao'>> {
-  return await chamar('registrar_devolucao', args)
+export async function registrarDevolucao(args: Args<'registrar_devolucao'>): Promise<DevolucaoRegistrada> {
+  return (await chamar('registrar_devolucao', args)) as unknown as DevolucaoRegistrada
 }
 
-/** P11: itens devolvidos pelo valor pago de fato viram crédito de troca na venda aberta. Prazo, ticket e senha conforme Configurações. Troca de venda a prazo ainda não implementada.
+/** P11: itens devolvidos pelo valor pago de fato viram crédito de troca na venda aberta. Prazo, ticket e senha conforme Configurações. Troca de venda a prazo ainda não implementada. Idempotente por p_uuid_local (repetir devolve a troca já feita, antes das conferências); trava a venda de origem (for update).
  * Telas: D18,D07b · situação: pronta */
 export async function registrarTroca(args: Args<'registrar_troca'>): Promise<Retorno<'registrar_troca'>> {
   return await chamar('registrar_troca', args)

@@ -84,7 +84,7 @@ export async function produtoDetalhe(args: Args<'produto_detalhe'>): Promise<Pro
   return (await chamar('produto_detalhe', args)) as unknown as ProdutoDetalhe
 }
 
-/** Tudo o que movimentou o produto na loja: vendas, cancelamentos, trocas, devoluções, transferências (e desfeitas), entradas, saídas, XML e estoque inicial. Paginado (p_limite, padrão 500; p_antes e p_antes_id = último criado_em e id da página anterior); `total` em cada linha diz quantos movimentos casam o filtro.
+/** Tudo o que movimentou o produto na loja: vendas, cancelamentos, trocas, devoluções, transferências (e desfeitas), entradas, saídas, XML e estoque inicial. Ordenado pela ordem de gravação (seq, a corrente do saldo), do mais novo para o mais antigo. Paginado (p_limite, padrão 500; p_antes_seq = seq da última linha da página anterior); `total` em cada linha diz quantos movimentos casam o filtro.
  * Telas: H11,H08 · situação: pronta */
 export async function rastrearProduto(args: Args<'rastrear_produto'>): Promise<Retorno<'rastrear_produto'>> {
   return await chamar('rastrear_produto', args)

@@ -14,7 +14,7 @@ create temp table ctx (k text primary key, v text) on commit drop;
 do $$
 declare
   pnz uuid := (select id from public.lojas where codigo = 'PNZ');
-  prod uuid; p1 record; p2 record; p3 record; n integer; h text; ids uuid[] := '{}'; r record; ult_em timestamptz; ult_id uuid;
+  prod uuid; n integer; h text; ids uuid[] := '{}'; r record; ult_seq bigint; seqs bigint[] := '{}';
 begin
   perform pg_temp.como('admin.teste');
   prod := public.salvar_produto(null, jsonb_build_object('descricao', 'Teste Rastreio Paginado', 'custo', 2, 'preco_venda', 5, 'codigo_barras', public.gerar_codigo_barras(),
@@ -33,14 +33,18 @@ begin
   -- percorre as páginas de 2 em 2 pelo cursor: sem repetir e sem perder
   loop
     n := 0;
-    for r in select * from public.rastrear_produto(prod, pnz, null, null, 2, ult_em, ult_id) loop
+    for r in select * from public.rastrear_produto(prod, pnz, null, null, 2, ult_seq) loop
       assert not (r.id = any (ids)), 'movimento repetido entre páginas';
-      ids := ids || r.id; ult_em := r.criado_em; ult_id := r.id; n := n + 1;
+      ids := ids || r.id; seqs := seqs || r.seq; ult_seq := r.seq; n := n + 1;
     end loop;
     exit when n = 0;
   end loop;
   assert cardinality(ids) = 5, 'as páginas somam os 5 movimentos: ' || cardinality(ids);
-  assert ids = (select array_agg(id order by criado_em desc, id) from public.estoque_movimentos where produto_id = prod and loja_id = pnz), 'na ordem do rastreio';
+  assert ids = (select array_agg(id order by seq desc) from public.estoque_movimentos where produto_id = prod and loja_id = pnz), 'na ordem de gravação (seq), do mais novo para o mais antigo';
+  -- a ordem é a da corrente do saldo: cada linha parte do saldo em que a anterior (mais antiga) terminou
+  assert not exists (select 1 from public.rastrear_produto(prod, pnz) a join public.rastrear_produto(prod, pnz) b on b.seq = (select max(x.seq) from public.rastrear_produto(prod, pnz) x where x.seq < a.seq and x.local = a.local)
+                     where b.saldo_depois <> a.saldo_antes), 'saldo_antes de cada linha = saldo_depois da anterior no mesmo local';
+  assert seqs = (select array_agg(s order by s desc) from unnest(seqs) s), 'seq decrescente';
 
   -- limite fora da faixa é ajustado (1 a 2000)
   assert (select count(*) from public.rastrear_produto(prod, pnz, null, null, 0)) = 1 and (select count(*) from public.rastrear_produto(prod, pnz, null, null, null)) = 5, 'limite 0 vira 1; nulo vira o padrão';

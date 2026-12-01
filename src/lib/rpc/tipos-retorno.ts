@@ -192,9 +192,22 @@ export interface PreviaCancelamento {
   produtos: { descricao: string; quantidade: number }[]
   sai_do_historico: boolean
   dinheiro_devolver: number
+  /** Crédito que volta ao cliente: o crédito do cliente pago + o crédito de troca usado na venda. */
   credito_volta: number
+  /** A parte de credito_volta que veio de troca (volta como crédito do cliente; a troca já está usada). */
+  credito_troca_volta: number
+  credito_troca_modo: 'credito_do_cliente' | null
   prazo_cancelado: number
   estornos: { forma: string; tipo: string; valor: number }[]
+}
+
+/** registrar_devolucao (D19). `repetida` só vem quando o mesmo p_uuid_local já tinha sido registrado. */
+export interface DevolucaoRegistrada {
+  id: Uuid
+  valor: number
+  abatido: number
+  reembolsado: number
+  repetida?: boolean
 }
 
 // ── Caixa ───────────────────────────────────────────────────────────────────
