@@ -1,10 +1,11 @@
 // N04 · Notas emitidas (/caixa/nfce/notas): NFC-e da loja no período, com filtros por situação, busca
 // por número, chave ou cliente, e o detalhe com chave, protocolo, itens (CBS e IBS informativos) e
 // pagamentos. Abre o DANFE e o XML (URL assinada curta do bucket privado) e consulta na SEFAZ.
-// Cancelar NFC-e fica declarado e desligado: chega com a N06 (Onda 2).
+// Cancelar NFC-e abre a N06 (só nota autorizada; prazo e senha do supervisor o banco confere).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSessao } from '@/lib/sessao'
+import { JanelaCancelarNfce } from '@/apps/caixa/fiscal/N06'
 import { Aviso, Campo, Filtros, FolhaDeBaixo, Icone, Situacao, cx, reais, useTamanho, useTeclas } from '@/ui'
 import * as dados from './dados'
 import {
@@ -47,6 +48,7 @@ export default function Tela() {
   const [detalhe, setDetalhe] = useState<DetalheNota | null>(null)
   const [mensagem, setMensagem] = useState<{ tom: 'positivo' | 'erro' | 'info'; texto: string } | null>(null)
   const [tentativa, setTentativa] = useState(0)
+  const [cancelando, setCancelando] = useState<NotaLista | null>(null)
 
   useEffect(() => {
     dados
@@ -114,6 +116,12 @@ export default function Tela() {
     } catch (e) {
       setMensagem({ tom: 'erro', texto: e instanceof Error ? e.message : 'Consulta indisponível' })
     }
+  }, [])
+
+  const cancelar = useCallback((n: NotaLista) => {
+    setMenuDe(null)
+    setMensagem(null)
+    setCancelando(n)
   }, [])
 
   const mover = (passo: 1 | -1) => {
@@ -244,7 +252,7 @@ export default function Tela() {
                           >
                             <Icone nome="pontos" />
                           </button>
-                          {menuDe === n.id && <MenuAcoes nota={n} aoDanfe={() => void abrirArquivo(n, 'danfe')} aoXml={() => void abrirArquivo(n, 'xml')} aoConsultar={() => void consultar(n)} />}
+                          {menuDe === n.id && <MenuAcoes nota={n} aoDanfe={() => void abrirArquivo(n, 'danfe')} aoXml={() => void abrirArquivo(n, 'xml')} aoConsultar={() => void consultar(n)} aoCancelar={() => cancelar(n)} />}
                         </td>
                       </tr>
                     )
@@ -257,12 +265,22 @@ export default function Tela() {
         {!celular && atual && <PainelDetalhe nota={atual} detalhe={detalhe} />}
       </div>
 
+      <JanelaCancelarNfce
+        aberta={!!cancelando}
+        nota={cancelando && { id: cancelando.id, serie: cancelando.serie, numero: cancelando.numero, total: cancelando.total, cliente: cancelando.cliente, dhEmi: cancelando.dhEmi, protocolo: cancelando.id === atual?.id ? (detalhe?.protocolo ?? null) : null }}
+        aoFechar={() => setCancelando(null)}
+        aoCancelada={() => {
+          setMensagem({ tom: 'positivo', texto: `NFC-e ${numeroNota(cancelando?.numero ?? 0)} cancelada na SEFAZ` })
+          setTentativa((t) => t + 1)
+        }}
+      />
+
       {celular && (
         <FolhaDeBaixo aberta={folha && !!atual} aoFechar={() => setFolha(false)} titulo={atual ? `NFC-e ${numeroNota(atual.numero)} · série ${atual.serie}` : ''}>
           {atual && (
             <div className="flex flex-col gap-4">
               <PainelDetalhe nota={atual} detalhe={detalhe} semCartao />
-              <AcoesCelular nota={atual} aoDanfe={() => void abrirArquivo(atual, 'danfe')} aoXml={() => void abrirArquivo(atual, 'xml')} aoConsultar={() => void consultar(atual)} />
+              <AcoesCelular nota={atual} aoDanfe={() => void abrirArquivo(atual, 'danfe')} aoXml={() => void abrirArquivo(atual, 'xml')} aoConsultar={() => void consultar(atual)} aoCancelar={() => { setFolha(false); cancelar(atual) }} />
             </div>
           )}
         </FolhaDeBaixo>
@@ -271,7 +289,7 @@ export default function Tela() {
   )
 }
 
-function MenuAcoes({ nota, aoDanfe, aoXml, aoConsultar }: { nota: NotaLista; aoDanfe: () => void; aoXml: () => void; aoConsultar: () => void }) {
+function MenuAcoes({ nota, aoDanfe, aoXml, aoConsultar, aoCancelar }: { nota: NotaLista; aoDanfe: () => void; aoXml: () => void; aoConsultar: () => void; aoCancelar: () => void }) {
   const a = acoes(nota)
   const primeiro = useRef<HTMLButtonElement>(null)
   useEffect(() => primeiro.current?.focus(), [])
@@ -287,14 +305,14 @@ function MenuAcoes({ nota, aoDanfe, aoXml, aoConsultar }: { nota: NotaLista; aoD
       <button role="menuitem" type="button" className={cx(item, 'text-tinta')} disabled={!a.consultar} onClick={aoConsultar}>
         <Icone nome="busca" /> Consultar na SEFAZ
       </button>
-      <button role="menuitem" type="button" className={cx(item, 'text-erro')} disabled title="Cancelamento chega com a N06 (Onda 2)">
+      <button role="menuitem" type="button" className={cx(item, 'text-erro')} disabled={!a.cancelar} onClick={aoCancelar}>
         <Icone nome="fechar" /> Cancelar NFC-e
       </button>
     </div>
   )
 }
 
-function AcoesCelular({ nota, aoDanfe, aoXml, aoConsultar }: { nota: NotaLista; aoDanfe: () => void; aoXml: () => void; aoConsultar: () => void }) {
+function AcoesCelular({ nota, aoDanfe, aoXml, aoConsultar, aoCancelar }: { nota: NotaLista; aoDanfe: () => void; aoXml: () => void; aoConsultar: () => void; aoCancelar: () => void }) {
   const a = acoes(nota)
   const botao = 'flex h-11 items-center justify-center gap-2 rounded-controle border border-linha bg-cartao text-corpo text-tinta disabled:text-apagado'
   return (
@@ -302,7 +320,7 @@ function AcoesCelular({ nota, aoDanfe, aoXml, aoConsultar }: { nota: NotaLista; 
       <button type="button" className={botao} disabled={!a.danfe} onClick={aoDanfe}><Icone nome="impressora" /> DANFE</button>
       <button type="button" className={botao} disabled={!a.xml} onClick={aoXml}><Icone nome="doc" /> XML</button>
       <button type="button" className={botao} disabled={!a.consultar} onClick={aoConsultar}><Icone nome="busca" /> Consultar</button>
-      <button type="button" className={cx(botao, 'text-erro')} disabled title="Cancelamento chega com a N06 (Onda 2)"><Icone nome="fechar" /> Cancelar</button>
+      <button type="button" className={cx(botao, 'text-erro')} disabled={!a.cancelar} onClick={aoCancelar}><Icone nome="fechar" /> Cancelar</button>
     </div>
   )
 }
