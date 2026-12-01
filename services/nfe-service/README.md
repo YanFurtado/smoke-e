@@ -25,6 +25,19 @@ No primeiro build, gere e versione o `composer.lock` (`docker run --rm -v "$PWD"
 
 Variáveis: [.env.example](.env.example). Exemplo de serviço (não aplicado): [docker-compose.exemplo.yml](docker-compose.exemplo.yml).
 
+## Primeira subida (o PHP não roda fora do contêiner)
+
+Este código foi escrito sem PHP instalado na máquina de desenvolvimento: nenhum `php -l` nem PHPUnit rodou ainda. Antes de ligar a transmissão:
+
+```bash
+# 1) sintaxe (php -l em todo src, public e tests) + PHPUnit, tudo no build do alvo "teste"
+docker build --target teste -t smokehouse/nfe-service:teste services/nfe-service
+# 2) só se o 1 passar: a imagem de verdade
+docker build -t smokehouse/nfe-service services/nfe-service
+```
+
+Se o passo 1 falhar, o erro vem com arquivo e linha. Os testes que mais dependem de suposições sobre a sped-nfe, a conferir primeiro: `tests/AutorizarRespostaTest.php` (usa `createMock(Tools::class)` e respostas XML escritas à mão), `tests/ReemissaoDuplicidadeTest.php` (cNF reaproveitado) e o `Complements::toAuthorize` com a resposta da consulta (`retConsSitNFe`). O roteiro de homologação fica em [docs/](docs/).
+
 ## Rotas
 
 Todas `POST` com JSON, exceto `GET /healthz`. Erros: `401` sem token, `404` rota, `422 {erro, erros: [..]}` dados recusados (a lista inteira, para o HOST mostrar de uma vez), `500 {erro, id}` falha interna sem detalhe.
@@ -96,7 +109,9 @@ Resposta (200):
   "avisos": ["item 3: NCM 24022000 costuma ter ST ..."] }
 ```
 
-Duplicidade (cStat 204 e 539): a SEFAZ já tem uma nota com este número, que pode estar autorizada. O serviço consulta a chave que a SEFAZ conhece (no 539 ela vem no xMotivo, `[chNFe:...]`, e é a da tentativa anterior). Autorizada e com o mesmo XML: `autorizada`. Autorizada com outro XML (outra chave ou outro digest): `ja_autorizada`, com `chave_autorizada`, `protocolo` e `duplicidade`; o XML que vale é o assinado na tentativa anterior, que a Edge Function guarda e devolve em `/v1/nfce/consultar`. Sem a chave ou sem resposta da consulta: `sem_resposta` (nunca `rejeitada`, para ninguém abandonar a venda e inutilizar um número autorizado). Cancelamento com cStat 573 (duplicidade de evento) consulta a chave: se a SEFAZ diz cancelada, volta `cancelada: true` com `ja_cancelada: true`.
+Quando a resposta vira `rejeitada` e quando não (revisão do N07): `rejeitada` só se a SEFAZ devolveu o protocolo da nota (`protNFe`) com um cStat de rejeição. Lote sem protocolo da nota (103 recebido, 105 em processamento, 106 não localizado, serviço parado, falha do lote), resposta que não deu para ler e qualquer exceção depois de transmitir voltam **200 `sem_resposta`**, com a chave e o `xml_assinado_base64`, nunca 422 nem 500: a nota pode estar autorizada, e a Edge Function só a recupera (consulta e procNFe) se receber a chave e o XML. Erros que ainda são 422 são os de antes de transmitir (dados, certificado, schema, transmissão desligada).
+
+Duplicidade (cStat 204 e 539): a SEFAZ já tem uma nota com este número, que pode estar autorizada. O serviço consulta a chave que a SEFAZ conhece (no 539 ela vem no xMotivo, `[chNFe:...]`, e é a da tentativa anterior). Autorizada e com o mesmo XML: `autorizada`. Autorizada com outro XML (outra chave ou outro digest): `ja_autorizada`, com `chave_autorizada` e `protocolo`; o XML que vale é o assinado na tentativa anterior, que a Edge Function guarda e devolve em `/v1/nfce/consultar`. Qualquer outra resposta da consulta (não encontrada, cancelada, denegada, outra, sem resposta) e 539 sem chave: `sem_resposta` com `duplicidade: {chave, situacao, cstat, motivo}`, nunca `rejeitada`, para ninguém abandonar a venda e inutilizar um número autorizado. Cancelamento com cStat 573 (duplicidade de evento) consulta a chave: se a SEFAZ diz cancelada, volta `cancelada: true` com `ja_cancelada: true`.
 
 `sem_resposta` não vira contingência sozinho: quem decide é o caixa/banco (FS-06), que chama `emitir` de novo com `nota.contingencia`.
 

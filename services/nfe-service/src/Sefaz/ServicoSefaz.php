@@ -319,6 +319,12 @@ final class ServicoSefaz
         }
     }
 
+    /** dhEmi do XML assinado (a hora que vale na nota; o banco grava a do XML autorizado). */
+    public static function dhEmiDoXml(string $xml): ?string
+    {
+        return preg_match('/<dhEmi>([^<]+)<\/dhEmi>/', $xml, $m) === 1 ? $m[1] : null;
+    }
+
     public static function chaveDoXml(string $xml): string
     {
         if (preg_match('/Id="NFe(\d{44})"/', $xml, $m)) {

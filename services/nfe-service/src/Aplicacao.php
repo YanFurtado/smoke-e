@@ -105,7 +105,7 @@ final class Aplicacao
         unset($cred);
 
         if (!$emitir) {
-            return $out + ['situacao' => 'assinada', 'assinada' => true, 'xml_base64' => base64_encode($assinado)];
+            return $out + ['situacao' => 'assinada', 'assinada' => true, 'dh_emi' => ServicoSefaz::dhEmiDoXml($assinado), 'xml_base64' => base64_encode($assinado)];
         }
 
         if ($p['nota']['contingencia'] !== null) {
@@ -118,29 +118,49 @@ final class Aplicacao
             ];
         }
 
-        $r = $this->sefaz->autorizar($tools, $assinado, $p['ambiente']);
-        $out = $out + ['situacao' => $r['situacao'], 'cstat' => $r['cstat'] ?? null, 'motivo' => $r['motivo'] ?? null,
-            'protocolo' => $r['protocolo'] ?? null, 'data_autorizacao' => $r['data_autorizacao'] ?? null];
-        // Duplicidade (204/539): a chave com que a SEFAZ já tem o número e o que a consulta respondeu sobre ela.
-        foreach (['chave_autorizada', 'duplicidade'] as $k) {
-            if (isset($r[$k])) {
-                $out[$k] = $r[$k];
-            }
-        }
-        if (isset($r['xml_autorizado'])) {
-            $out['xml_base64'] = base64_encode($r['xml_autorizado']);
-            if ($r['situacao'] === 'autorizada') {
-                try {
-                    $out['danfe_pdf_base64'] = base64_encode(ServicoSefaz::danfe($r['xml_autorizado']));
-                } catch (ErroValidacao $e) {
-                    $out['danfe_pdf_base64'] = null; // DANFE é acessório: a nota já está autorizada
-                    $out['avisos'][] = $e->getMessage();
+        return $this->transmitirAssinado($tools, $assinado, $p['ambiente'], $out);
+    }
+
+    /**
+     * Transmite o XML já assinado e monta a resposta. Depois de transmitir, nenhuma exceção sai daqui (nem 422 nem 500): a SEFAZ
+     * pode ter autorizado, e a Edge Function só recupera a nota se receber a chave e o XML. O que não deu para montar vira
+     * `sem_resposta`, com `xml_assinado_base64`.
+     *
+     * @param array<string,mixed> $out campos já conhecidos (chave, número, itens, IBS/CBS…)
+     * @return array<string,mixed>
+     */
+    private function transmitirAssinado(\NFePHP\NFe\Tools $tools, string $assinado, int $ambiente, array $out): array
+    {
+        $r = $this->sefaz->autorizar($tools, $assinado, $ambiente);
+        try {
+            $out = $out + ['situacao' => $r['situacao'], 'cstat' => $r['cstat'] ?? null, 'motivo' => $r['motivo'] ?? null,
+                'protocolo' => $r['protocolo'] ?? null, 'data_autorizacao' => $r['data_autorizacao'] ?? null,
+                'dh_emi' => ServicoSefaz::dhEmiDoXml($assinado)];
+            // Duplicidade (204/539): a chave com que a SEFAZ já tem o número e o que a consulta respondeu sobre ela.
+            foreach (['chave_autorizada', 'duplicidade', 'aviso'] as $k) {
+                if (isset($r[$k])) {
+                    $out[$k] = $r[$k];
                 }
             }
-        } else {
-            $out['xml_assinado_base64'] = base64_encode($assinado);
+            if (isset($r['xml_autorizado'])) {
+                $out['xml_base64'] = base64_encode($r['xml_autorizado']);
+                if ($r['situacao'] === 'autorizada') {
+                    try {
+                        $out['danfe_pdf_base64'] = base64_encode(ServicoSefaz::danfe($r['xml_autorizado']));
+                    } catch (\Throwable $e) {
+                        $out['danfe_pdf_base64'] = null; // DANFE é acessório: a nota já está autorizada
+                        $out['avisos'][] = $e->getMessage();
+                    }
+                }
+            } else {
+                $out['xml_assinado_base64'] = base64_encode($assinado);
+            }
+            return $out;
+        } catch (\Throwable $e) {
+            return ['situacao' => 'sem_resposta', 'cstat' => $r['cstat'] ?? null, 'motivo' => 'resposta montada com erro (a nota pode ter sido autorizada): ' . mb_substr($e->getMessage(), 0, 200),
+                'protocolo' => $r['protocolo'] ?? null, 'data_autorizacao' => $r['data_autorizacao'] ?? null,
+                'xml_assinado_base64' => base64_encode($assinado)] + $out;
         }
-        return $out;
     }
 
     /**
