@@ -4,6 +4,7 @@
 */
 import { donosEquipe, donosFinanceiro, donosPedidos } from '@/lib/rpc'
 import type { PedidoSite } from '@/lib/rpc'
+import { supabase } from '@/lib/supabase/cliente'
 
 export type { PedidoSite }
 
@@ -36,6 +37,22 @@ export async function listarPedidos(args: { loja: string; situacao?: string; bus
 export async function listarEquipe(periodo: string): Promise<ColaboradorEquipe[]> {
   const r = await donosEquipe({ p_periodo: periodo })
   return (Array.isArray(r) ? r : []) as unknown as ColaboradorEquipe[]
+}
+
+export interface ComissaoDoPedido {
+  valor: number
+  pct: number
+  situacao: 'a_receber' | 'paga' | 'cancelada'
+}
+
+/**
+ * Comissão que o banco gravou ao concluir o pedido (leitura direta de `comissoes`, liberada só para loja.equipe pela RLS).
+ * Null enquanto o pedido não foi concluído, sem colaborador ou sem permissão.
+ */
+export async function comissaoDoPedido(pedidoId: string): Promise<ComissaoDoPedido | null> {
+  const { data, error } = await supabase.from('comissoes').select('valor, pct, situacao').eq('pedido_id', pedidoId).maybeSingle()
+  if (error || !data) return null
+  return { valor: Number(data.valor), pct: Number(data.pct), situacao: data.situacao as ComissaoDoPedido['situacao'] }
 }
 
 /** Comissões a pagar das duas lojas (independe do período). */

@@ -146,6 +146,7 @@ export function EstadoDaCarga({ erro, carregando, tentar }: { erro: string | nul
 export function SelecaoLoja({
   rotulo,
   visivel,
+  desativado,
   valor,
   opcoes,
   aoMudar,
@@ -155,6 +156,7 @@ export function SelecaoLoja({
   rotulo: string
   /** Mostra o rótulo em cima do campo. Sem isto, só leitor de tela. */
   visivel?: boolean
+  desativado?: boolean
   valor: string
   opcoes: { valor: string; rotulo: string }[]
   aoMudar: (v: string) => void
@@ -167,9 +169,10 @@ export function SelecaoLoja({
       <span className="relative flex items-center">
         <select
           id={id}
+          disabled={desativado}
           value={valor}
           onChange={(e) => aoMudar(e.target.value)}
-          className="h-12 w-full min-w-0 appearance-none truncate rounded-controle border-[1.5px] border-loja-linha bg-loja-cartao pl-3.5 pr-10 text-base text-loja-texto outline-none transition-[border-color,box-shadow] duration-150 ease-padrao focus:border-loja-verde-botao focus:shadow-[0_0_0_3px_rgb(52_146_94/0.15)] tablet:text-[15px]"
+          className="h-12 w-full min-w-0 appearance-none truncate rounded-controle border-[1.5px] border-loja-linha bg-loja-cartao pl-3.5 pr-10 text-base text-loja-texto outline-none transition-[border-color,box-shadow] duration-150 ease-padrao focus:border-loja-verde-botao focus:shadow-[0_0_0_3px_rgb(52_146_94/0.15)] disabled:opacity-60 tablet:text-[15px]"
         >
           {opcoes.map((o) => (
             <option key={o.valor} value={o.valor}>

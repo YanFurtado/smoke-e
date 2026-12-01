@@ -185,22 +185,8 @@ export const PEDIDOS_EXEMPLO: PedidoSite[] = [
 ]
 
 export function equipeExemplo(): ColaboradorEquipe[] {
+  // mesma ordem do banco: loja e nome
   return [
-    {
-      id: 'c-joao',
-      nome: 'João',
-      slug: 'joao',
-      loja: 'PNZ',
-      ativo: true,
-      cor: '#ffbe00',
-      meta_mensal: 2500,
-      comissao_pct: 5,
-      usuario_id: null,
-      vendido: 2547.4,
-      pedidos: 18,
-      comissao_a_pagar: 29.57,
-      tarefas: [{ id: 't-1', texto: 'Receber o distribuidor de sedas e conferir a nota', feita: false }],
-    },
     {
       id: 'c-bia',
       nome: 'Bia',
@@ -234,6 +220,21 @@ export function equipeExemplo(): ColaboradorEquipe[] {
         { id: 't-4', texto: 'Repor vitrine de isqueiros', feita: true },
       ],
     },
+    {
+      id: 'c-joao',
+      nome: 'João',
+      slug: 'joao',
+      loja: 'PNZ',
+      ativo: true,
+      cor: '#ffbe00',
+      meta_mensal: 2500,
+      comissao_pct: 5,
+      usuario_id: null,
+      vendido: 2547.4,
+      pedidos: 18,
+      comissao_a_pagar: 29.57,
+      tarefas: [{ id: 't-1', texto: 'Receber o distribuidor de sedas e conferir a nota', feita: false }],
+    },
   ]
 }
 
@@ -245,8 +246,16 @@ export function rpcDonosExemplo() {
     donosFinanceiro: async () => financeiroExemplo(),
     donosPedidos: async (a?: { p_loja?: string; p_situacao?: string; p_busca?: string }) => filtrarPedidos(PEDIDOS_EXEMPLO, a, situacoes),
     donosEquipe: async () => equipeExemplo(),
+    donosPedido: async (a: { p_pedido_id: string }) => pedidoAbertoExemplo(a.p_pedido_id, situacoes),
     situacoes,
   }
+}
+
+/** O que donos_pedido devolve: o pedido com itens, histórico e a mensagem do WhatsApp (a situação pode ter mudado no teste). */
+export function pedidoAbertoExemplo(id: string, trocadas: Map<string, string> = new Map()): PedidoSite & { mensagem_whatsapp: string } {
+  const p = PEDIDOS_EXEMPLO.find((x) => x.id === id)
+  if (!p) throw new Error('Pedido não encontrado')
+  return { ...p, situacao: (trocadas.get(id) as PedidoSite['situacao'] | undefined) ?? p.situacao, mensagem_whatsapp: `*Pedido ${p.codigo}* · Smoke House ${p.loja}` }
 }
 
 /** O mesmo filtro do banco: loja, situação (ou "ativos") e busca por código ou nome do cliente. */

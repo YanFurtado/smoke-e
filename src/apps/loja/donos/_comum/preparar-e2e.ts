@@ -15,7 +15,7 @@
 */
 import type { Page } from '@playwright/test'
 import { simularRpc } from '@testes/e2e/utilitarios/teste'
-import { equipeExemplo, filtrarPedidos, financeiroExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
+import { equipeExemplo, filtrarPedidos, financeiroExemplo, pedidoAbertoExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
 
 export const AGORA_E2E = '2026-11-30T10:00:00-03:00'
 
@@ -104,6 +104,13 @@ export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
   const geral = await simularRpc(page, 'donos_visao_geral', (c) => visaoGeralExemplo((c as { p_loja?: string })?.p_loja ?? 'ALL'))
   const financeiro = await simularRpc(page, 'donos_financeiro', () => financeiroExemplo())
   const pedidos = await simularRpc(page, 'donos_pedidos', (c) => filtrarPedidos(PEDIDOS_EXEMPLO, c as { p_loja?: string }, pedidosTrocados))
+  const pedido = await simularRpc(page, 'donos_pedido', (c) => pedidoAbertoExemplo((c as { p_pedido_id: string }).p_pedido_id, pedidosTrocados))
   const equipe = await simularRpc(page, 'donos_equipe', () => equipeExemplo())
-  return { sessao, geral, financeiro, pedidos, equipe, pedidosTrocados }
+  // gravação simulada: guarda a nova situação (o banco da VPS nunca recebe escrita nos testes)
+  const atualizar = await simularRpc(page, 'atualizar_pedido', (c) => {
+    const a = c as { p_pedido_id: string; p_situacao?: string }
+    if (a.p_situacao) pedidosTrocados.set(a.p_pedido_id, a.p_situacao)
+    return null
+  })
+  return { sessao, geral, financeiro, pedidos, pedido, equipe, atualizar, pedidosTrocados }
 }
