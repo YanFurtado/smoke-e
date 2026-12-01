@@ -43,7 +43,7 @@ test('E04 · toque: "Filtrar" abre a folha, a marca filtra e "Ver 2 produtos" fe
 })
 
 test('E04 · busca do topo abre o resultado com a mesma listagem', async ({ page }) => {
-  const campo = page.getByRole('searchbox', { name: 'Buscar produtos' })
+  const campo = page.getByRole('combobox', { name: 'Buscar produtos' })
   await campo.fill('raw')
   await campo.press('Enter')
   await expect(page).toHaveURL(/\/loja\/pnz\/busca\?q=raw$/)

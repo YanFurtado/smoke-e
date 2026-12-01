@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { lojaCatalogo, type Args, type Retorno } from '@/lib/rpc'
 import { supabase } from '@/lib/supabase/cliente'
 import type { LojaPublica } from './dados'
+import { descontoPixEmCentavos, emCentavos } from './totais'
 
 type LinhaCatalogo = Retorno<'loja_catalogo'>[number]
 
@@ -49,8 +50,10 @@ export function parcelasDe(preco: number): { vezes: number; valor: number } | un
   return vezes > 1 ? { vezes, valor: centavos(preco / vezes) } : undefined
 }
 
+/** Preço no Pix: o do cartão menos o desconto, em centavos inteiros e meio para cima, como `loja_criar_pedido` (totais.ts). */
 export function precoNoPix(preco: number, descontoPixPct: number): number {
-  return centavos(preco * (1 - (descontoPixPct || 0) / 100))
+  const c = emCentavos(preco)
+  return (c - descontoPixEmCentavos(c, descontoPixPct)) / 100
 }
 
 function urlDaFoto(caminho: string | null | undefined): string | undefined {
