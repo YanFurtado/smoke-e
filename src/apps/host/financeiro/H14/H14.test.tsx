@@ -54,10 +54,10 @@ function extratoComOutraLoja(): ExtratoCliente {
     compras: [
       ...EXTRATO_EXEMPLO.compras,
       {
-        venda_id: 'v-outra', tipo: 'dav', numero: 120, data: '2026-10-01T10:00:00-03:00', total: 400, cancelada: false, produtos: [],
+        loja_id: 'loja-pnz', venda_id: 'v-outra', tipo: 'dav', numero: 120, data: '2026-10-01T10:00:00-03:00', total: 400, cancelada: false, produtos: [],
         parcelas: [
-          { titulo_id: 't-outra-1', parcela: 1, total_parcelas: 2, vencimento: '2026-11-19', valor: 100, principal_aberto: 100, situacao: 'aberto', dias_atraso: 5, multa: 2, juros: 0.17, total_hoje: 102.17 },
-          { titulo_id: 't-outra-2', parcela: 2, total_parcelas: 2, vencimento: '2026-12-19', valor: 300, principal_aberto: 300, situacao: 'aberto', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 300 },
+          { titulo_id: 't-outra-1', loja_id: 'loja-pnz', parcela: 1, total_parcelas: 2, vencimento: '2026-11-19', valor: 100, principal_aberto: 100, situacao: 'aberto', dias_atraso: 5, multa: 2, juros: 0.17, total_hoje: 102.17 },
+          { titulo_id: 't-outra-2', loja_id: 'loja-pnz', parcela: 2, total_parcelas: 2, vencimento: '2026-12-19', valor: 300, principal_aberto: 300, situacao: 'aberto', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 300 },
         ],
       },
     ],

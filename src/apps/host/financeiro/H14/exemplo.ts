@@ -14,46 +14,46 @@ export const EXTRATO_EXEMPLO: ExtratoCliente = {
   cliente: { id: CLIENTE_ID, nome: 'Rafael Coelho Nunes', telefone: '87991027754', documento: '98765432100', limite: 1000, bloqueado: false },
   compras: [
     {
-      venda_id: v(1), tipo: 'dav', numero: 4517, data: '2026-08-03T10:12:00-03:00', total: 330, cancelada: false,
+      loja_id: 'loja-pnz', venda_id: v(1), tipo: 'dav', numero: 4517, data: '2026-08-03T10:12:00-03:00', total: 330, cancelada: false,
       produtos: [
         { descricao: 'Isqueiro Zippo Classic Brushed Chrome', quantidade: 1, preco_unitario: 289, total: 289 },
         { descricao: 'Essência Zomo Love 66 50 g', quantidade: 2, preco_unitario: 18, total: 36 },
         { descricao: 'Seda Zomo King Size Brown', quantidade: 1, preco_unitario: 5, total: 5 },
       ],
       parcelas: [
-        { titulo_id: t(1), parcela: 1, total_parcelas: 3, vencimento: '2026-08-18', valor: 110, principal_aberto: 0, situacao: 'quitado', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 0 },
-        { titulo_id: t(2), parcela: 2, total_parcelas: 3, vencimento: '2026-09-18', valor: 110, principal_aberto: 0, situacao: 'quitado', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 0 },
-        { titulo_id: t(3), parcela: 3, total_parcelas: 3, vencimento: '2026-10-18', valor: 110, principal_aberto: 110, situacao: 'aberto', dias_atraso: 37, multa: 2.2, juros: 1.36, total_hoje: 113.56 },
+        { titulo_id: t(1), loja_id: 'loja-pnz', parcela: 1, total_parcelas: 3, vencimento: '2026-08-18', valor: 110, principal_aberto: 0, situacao: 'quitado', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 0 },
+        { titulo_id: t(2), loja_id: 'loja-pnz', parcela: 2, total_parcelas: 3, vencimento: '2026-09-18', valor: 110, principal_aberto: 0, situacao: 'quitado', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 0 },
+        { titulo_id: t(3), loja_id: 'loja-pnz', parcela: 3, total_parcelas: 3, vencimento: '2026-10-18', valor: 110, principal_aberto: 110, situacao: 'aberto', dias_atraso: 37, multa: 2.2, juros: 1.36, total_hoje: 113.56 },
       ],
     },
     {
-      venda_id: v(2), tipo: 'dav', numero: 4702, data: '2026-09-06T16:40:00-03:00', total: 600, cancelada: false,
+      loja_id: 'loja-pnz', venda_id: v(2), tipo: 'dav', numero: 4702, data: '2026-09-06T16:40:00-03:00', total: 600, cancelada: false,
       produtos: [
         { descricao: 'Caixa c/50 Seda Zomo KS Brown', quantidade: 3, preco_unitario: 120, total: 360 },
         { descricao: 'Dichavador metal 4 partes 50 mm', quantidade: 2, preco_unitario: 45, total: 90 },
         { descricao: 'Piteira de vidro Squadafum 6 mm', quantidade: 6, preco_unitario: 25, total: 150 },
       ],
       parcelas: [
-        { titulo_id: t(4), parcela: 1, total_parcelas: 3, vencimento: '2026-10-06', valor: 200, principal_aberto: 0, situacao: 'quitado', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 0 },
-        { titulo_id: t(5), parcela: 2, total_parcelas: 3, vencimento: '2026-11-06', valor: 200, principal_aberto: 200, situacao: 'aberto', dias_atraso: 18, multa: 4, juros: 1.2, total_hoje: 205.2 },
-        { titulo_id: t(6), parcela: 3, total_parcelas: 3, vencimento: '2026-12-06', valor: 200, principal_aberto: 200, situacao: 'aberto', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 200 },
+        { titulo_id: t(4), loja_id: 'loja-pnz', parcela: 1, total_parcelas: 3, vencimento: '2026-10-06', valor: 200, principal_aberto: 0, situacao: 'quitado', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 0 },
+        { titulo_id: t(5), loja_id: 'loja-pnz', parcela: 2, total_parcelas: 3, vencimento: '2026-11-06', valor: 200, principal_aberto: 200, situacao: 'aberto', dias_atraso: 18, multa: 4, juros: 1.2, total_hoje: 205.2 },
+        { titulo_id: t(6), loja_id: 'loja-pnz', parcela: 3, total_parcelas: 3, vencimento: '2026-12-06', valor: 200, principal_aberto: 200, situacao: 'aberto', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 200 },
       ],
     },
     {
-      venda_id: v(3), tipo: 'dav', numero: 4931, data: '2026-11-02T11:05:00-03:00', total: 39.9, cancelada: true,
+      loja_id: 'loja-pnz', venda_id: v(3), tipo: 'dav', numero: 4931, data: '2026-11-02T11:05:00-03:00', total: 39.9, cancelada: true,
       produtos: [{ descricao: 'Bandeja Bem Bolado média', quantidade: 1, preco_unitario: 39.9, total: 39.9 }],
       parcelas: [
-        { titulo_id: t(7), parcela: 1, total_parcelas: 1, vencimento: '2026-12-02', valor: 39.9, principal_aberto: 0, situacao: 'cancelado', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 0 },
+        { titulo_id: t(7), loja_id: 'loja-pnz', parcela: 1, total_parcelas: 1, vencimento: '2026-12-02', valor: 39.9, principal_aberto: 0, situacao: 'cancelado', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 0 },
       ],
     },
     {
-      venda_id: v(4), tipo: 'dav', numero: 4988, data: '2026-11-10T18:22:00-03:00', total: 184.8, cancelada: false,
+      loja_id: 'loja-pnz', venda_id: v(4), tipo: 'dav', numero: 4988, data: '2026-11-10T18:22:00-03:00', total: 184.8, cancelada: false,
       produtos: [
         { descricao: 'Kit presente Smoke House', quantidade: 2, preco_unitario: 79.9, total: 159.8 },
         { descricao: 'Piteira de vidro Squadafum 6 mm', quantidade: 1, preco_unitario: 25, total: 25 },
       ],
       parcelas: [
-        { titulo_id: t(8), parcela: 1, total_parcelas: 1, vencimento: '2026-12-10', valor: 184.8, principal_aberto: 184.8, situacao: 'aberto', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 184.8 },
+        { titulo_id: t(8), loja_id: 'loja-pnz', parcela: 1, total_parcelas: 1, vencimento: '2026-12-10', valor: 184.8, principal_aberto: 184.8, situacao: 'aberto', dias_atraso: 0, multa: 0, juros: 0, total_hoje: 184.8 },
       ],
     },
   ],
@@ -63,7 +63,7 @@ export const EXTRATO_EXEMPLO: ExtratoCliente = {
 
 const TODAS: Parcela[] = EXTRATO_EXEMPLO.compras.flatMap((c) =>
   c.parcelas.map((p) => ({
-    titulo_id: p.titulo_id, venda_id: c.venda_id, venda_numero: c.numero, venda_tipo: c.tipo, compra_em: c.data,
+    titulo_id: p.titulo_id, loja_id: p.loja_id, venda_id: c.venda_id, venda_numero: c.numero, venda_tipo: c.tipo, compra_em: c.data,
     parcela: p.parcela, total_parcelas: p.total_parcelas, vencimento: p.vencimento, dias_atraso: p.dias_atraso,
     valor: p.valor, pago: p.situacao === 'cancelado' ? 0 : p.valor - p.principal_aberto, multa: p.multa, juros: p.juros,
     total_hoje: p.total_hoje, situacao: p.situacao, venda_cancelada: c.cancelada,

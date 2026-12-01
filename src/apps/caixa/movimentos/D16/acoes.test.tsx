@@ -1,6 +1,6 @@
 // D16 · ações do menu ⋯ (CX-04): WhatsApp, ticket de troca, importar no NFC-e, alterar forma de pagamento,
 // DAV cancelado sem reimpressão e busca por número com zeros à esquerda.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { comoTexto } from '@/lib/dispositivos'
 import { ErroRpc } from '@/lib/rpc'
@@ -10,7 +10,7 @@ import type { DavEmitido } from './banco'
 import { normalizarBusca } from './banco'
 import { AGORA, detalheExemplo, LISTA } from './exemplo'
 import { conferirSoma } from './JanelaAlterarPagamento'
-import { acoesDoDav } from './regras'
+import { acoesDoDav, pagamentosQueMudam, semFormaParaTrocar } from './regras'
 import { linkWhatsapp, mascaraTelefone, validarTelefone } from './telefone'
 import { dataDoServidor, montarTicketTroca } from './ticket'
 import { resumoParaWhatsapp } from './JanelaWhatsapp'
@@ -54,9 +54,10 @@ const davs: DavEmitido[] = LISTA.map((l) => ({
 }))
 
 const FORMAS = [
-  { id: 'f-dinheiro', nome: 'Dinheiro', tipo: 'dinheiro', ordem: 1, aceitaTroco: true },
-  { id: 'f-pix', nome: 'Pix', tipo: 'pix', ordem: 2, aceitaTroco: false },
-  { id: 'f-debito', nome: 'Débito', tipo: 'debito', ordem: 3, aceitaTroco: false },
+  { id: 'f-dinheiro', nome: 'Dinheiro', tipo: 'dinheiro', ordem: 1, aceitaTroco: true, permiteParcelar: false, maxParcelas: 1 },
+  { id: 'f-pix', nome: 'Pix', tipo: 'pix', ordem: 2, aceitaTroco: false, permiteParcelar: false, maxParcelas: 1 },
+  { id: 'f-debito', nome: 'Débito', tipo: 'debito', ordem: 3, aceitaTroco: false, permiteParcelar: false, maxParcelas: 1 },
+  { id: 'f-credito', nome: 'Crédito', tipo: 'credito', ordem: 4, aceitaTroco: false, permiteParcelar: true, maxParcelas: 6 },
 ]
 
 function montar() {
@@ -351,5 +352,115 @@ describe('D16 · alterar forma de pagamento', () => {
     const j = await abrirJanela()
     fireEvent.click(within(j).getByRole('button', { name: /Alterar forma/ }))
     expect(await within(j).findByText('O caixa desta venda já foi fechado')).toBeInTheDocument()
+  })
+})
+
+describe('D16 · alterar forma de pagamento · venda sem forma para trocar e parcelas do cartão', () => {
+  const prazoECredito = [
+    { id: 'pg1', forma_id: 'f-prazo', forma: 'PRAZO', tipo: 'prazo', valor: 54, parcelas: 2, ativo: true },
+    { id: 'pg2', forma_id: 'f-cc', forma: 'Crédito do cliente', tipo: 'credito_cliente', valor: 12, parcelas: 1, ativo: true },
+  ]
+
+  it('CX-04 · só PRAZO e crédito do cliente: nada a trocar; com Pix, há', () => {
+    expect(semFormaParaTrocar({ pagamentos: prazoECredito })).toBe(true)
+    expect(semFormaParaTrocar({ pagamentos: [] })).toBe(true)
+    expect(semFormaParaTrocar({ pagamentos: [...prazoECredito, { tipo: 'pix', ativo: true }] })).toBe(false)
+    expect(semFormaParaTrocar({ pagamentos: [{ tipo: 'pix', ativo: false }, ...prazoECredito] })).toBe(true) // pagamento substituído não conta
+    expect(pagamentosQueMudam([{ tipo: 'pix', ativo: true }, { tipo: 'prazo', ativo: true }])).toHaveLength(1)
+  })
+
+  it('CX-04 · o menu apaga "Alterar forma de pagamento" quando o detalhe mostra venda toda a prazo ou em crédito', () => {
+    const finalizado = { situacao: 'finalizada', devolvido: false }
+    const telas = { cancelar: false, troca: false, devolucao: false }
+    expect(acoesDoDav(finalizado, telas).find((a) => a.acao === 'alterar_pagamento')?.desativado).toBe(false)
+    expect(acoesDoDav(finalizado, telas, { semFormaParaTrocar: true }).find((a) => a.acao === 'alterar_pagamento')?.desativado).toBe(true)
+  })
+
+  it('CX-04 · na tela, DAV todo a prazo (detalhe lido) tem a ação apagada no menu', async () => {
+    m.lerDetalhe.mockImplementation(async (id: string) => ({ ...detalheExemplo(id), pagamentos: id === 'v-1481' ? prazoECredito : detalheExemplo(id).pagamentos }))
+    montar()
+    await screen.findByText('001481')
+    fireEvent.click(screen.getByText('João Sampaio'))
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Detalhe da venda' })).getByText('DAV 001481')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Ações do DAV 001481' }))
+    const menu = await screen.findByRole('menu', { name: 'Ações do DAV 001481' })
+    expect(within(menu).getByRole('menuitem', { name: 'Alterar forma de pagamento' })).toHaveAttribute('aria-disabled', 'true')
+    expect(within(menu).getByRole('menuitem', { name: 'Imprimir ticket para troca' })).not.toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('CX-04 · a janela aberta numa venda toda a prazo avisa e não deixa continuar', async () => {
+    montar()
+    const menu = await abrirMenu('001479')
+    // o detalhe da tela (com forma normal) já chegou; a janela lê a venda de novo e agora ela só tem PRAZO e crédito
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Detalhe da venda' })).getByText('DAV 001479')).toBeInTheDocument())
+    m.lerDetalhe.mockImplementation(async (id: string) => ({ ...detalheExemplo(id), pagamentos: prazoECredito }))
+    escolher(menu, 'Alterar forma de pagamento')
+    const j = await screen.findByRole('dialog', { name: 'Alterar forma de pagamento' })
+    expect(await within(j).findByText('Nada para trocar neste DAV')).toBeInTheDocument()
+    expect(within(j).queryByLabelText('Pix')).not.toBeInTheDocument()
+    expect(within(j).getByRole('button', { name: /Continuar|Alterar forma/ })).toBeDisabled()
+    expect(m.alterarPagamento).not.toHaveBeenCalled()
+  })
+
+  async function abrirComCredito() {
+    montar()
+    escolher(await abrirMenu('001479'), 'Alterar forma de pagamento')
+    const j = await screen.findByRole('dialog', { name: 'Alterar forma de pagamento' })
+    await waitFor(() => expect(within(j).getByLabelText('Pix')).toHaveValue('66,00'))
+    return j
+  }
+
+  it('CX-04 · cartão de crédito como forma nova pergunta as parcelas; Pix e valor zero não perguntam', async () => {
+    comoSupervisor()
+    const j = await abrirComCredito()
+    expect(within(j).queryByLabelText('Parcelas no Crédito')).not.toBeInTheDocument()
+    fireEvent.change(within(j).getByLabelText('Pix'), { target: { value: '30' } })
+    fireEvent.change(within(j).getByLabelText('Crédito'), { target: { value: '36' } })
+    const parcelas = within(j).getByLabelText('Parcelas no Crédito')
+    expect(within(parcelas).getAllByRole('option').map((o) => o.textContent)).toEqual(['À vista (1x)', '2x de R$ 18,00', '3x de R$ 12,00', '4x de R$ 9,00', '5x de R$ 7,20', '6x de R$ 6,00'].map((t) => expect.stringContaining(t.split(' ')[0])))
+    expect(within(j).queryByLabelText('Parcelas no Pix')).not.toBeInTheDocument()
+    fireEvent.change(parcelas, { target: { value: '3' } })
+    fireEvent.click(within(j).getByRole('button', { name: /Alterar forma/ }))
+    await waitFor(() => expect(m.alterarPagamento).toHaveBeenCalled())
+    expect(m.alterarPagamento).toHaveBeenCalledWith(
+      'v-1479',
+      [
+        { forma_id: 'f-pix', valor: 30, parcelas: 1 },
+        { forma_id: 'f-credito', valor: 36, parcelas: 3 },
+      ],
+      null,
+    )
+  })
+
+  it('CX-04 · sem escolher, o cartão fica à vista (1x); venda paga em 2x mantém as 2 parcelas ao reaproveitar a forma', async () => {
+    comoSupervisor()
+    m.lerDetalhe.mockImplementation(async (id: string) => ({
+      ...detalheExemplo(id),
+      pagamentos: [{ id: 'pg1', forma_id: 'f-credito', forma: 'Crédito', tipo: 'credito', valor: 66, parcelas: 2, ativo: true }],
+    }))
+    montar()
+    escolher(await abrirMenu('001479'), 'Alterar forma de pagamento')
+    const j = await screen.findByRole('dialog', { name: 'Alterar forma de pagamento' })
+    await waitFor(() => expect(within(j).getByLabelText('Crédito')).toHaveValue('66,00'))
+    expect(within(j).getByLabelText('Parcelas no Crédito')).toHaveValue('2')
+    fireEvent.click(within(j).getByRole('button', { name: /Alterar forma/ }))
+    await waitFor(() => expect(m.alterarPagamento).toHaveBeenCalled())
+    expect(m.alterarPagamento.mock.calls[0][1]).toEqual([{ forma_id: 'f-credito', valor: 66, parcelas: 2 }])
+  })
+
+  it('CX-04 · dois envios no mesmo instante alteram uma vez só', async () => {
+    comoSupervisor()
+    let liberar: () => void = () => {}
+    m.alterarPagamento.mockReturnValue(new Promise<void>((r) => (liberar = r)))
+    const j = await abrirComCredito()
+    const form = j.querySelector('form') as HTMLFormElement
+    await act(async () => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(m.alterarPagamento).toHaveBeenCalledTimes(1))
+    await act(async () => liberar())
+    expect(m.alterarPagamento).toHaveBeenCalledTimes(1)
   })
 })
