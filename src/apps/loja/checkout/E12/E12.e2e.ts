@@ -9,7 +9,8 @@ const CARRINHO = [
   { produtoId: 'macarico', nome: 'Isqueiro maçarico Smoking', preco: 45, quantidade: 1 },
   { produtoId: 'piteira', nome: 'Piteira de vidro 6 mm', preco: 25, quantidade: 1 },
 ]
-const linha = (id: string, marca: string, promo: boolean) => ({ id, marca, promocao_3por2: promo, disponivel: 10 })
+const PRECO: Record<string, number> = { zomo: 5, papelito: 7, lion: 9, macarico: 45, piteira: 25 }
+const linha = (id: string, marca: string, promo: boolean) => ({ id, marca, preco: PRECO[id], promocao_3por2: promo, disponivel: 10 })
 const CATALOGO = [linha('zomo', 'Zomo', true), linha('papelito', 'Papelito', true), linha('lion', 'Lion', true), linha('macarico', 'Smoking', false), linha('piteira', 'Squadafum', false)]
 const RASCUNHO = {
   versao: 1,
@@ -85,6 +86,18 @@ test.describe('E12 · Pedido enviado', () => {
     expect(url.origin + url.pathname).toBe('https://wa.me/5587988257595')
     expect(url.searchParams.get('text')).toBe(MENSAGEM)
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('smokehouse.loja.carrinho.pnz') ?? '[]'))).toEqual([])
+  })
+
+  test('E12 · preço subiu antes do pedido: mostra o que o servidor gravou (isqueiro R$ 55,00, total R$ 108,00)', async ({ page }) => {
+    const mensagem = MENSAGEM.replace('R$ 45,00', 'R$ 55,00').replace('Subtotal: R$ 96,00', 'Subtotal: R$ 106,00').replace('Total: R$ 98,00', 'Total: R$ 108,00')
+    await simularRpc(page, 'loja_catalogo', CATALOGO.map((l) => (l.id === 'macarico' ? { ...l, preco: 55 } : l)))
+    await simularRpc(page, 'loja_criar_pedido', [{ ...CRIADO, total: 108, mensagem_whatsapp: mensagem }])
+    await fazerPedido(page)
+    const resumo = page.getByRole('region', { name: 'Resumo do pedido' })
+    await expect(resumo.getByText('R$ 108,00', { exact: true })).toBeVisible()
+    await expect(resumo.getByText('R$ 55,00', { exact: true })).toBeVisible()
+    await expect(resumo.getByText('R$ 45,00', { exact: true })).toHaveCount(0)
+    await expect(resumo.getByText(/3x de R\$\s36,00 sem juros/)).toBeVisible()
   })
 
   test('E12 · toque: guardar os dados só marcando a caixa', async ({ page }, testInfo) => {

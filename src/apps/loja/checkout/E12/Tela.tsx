@@ -161,12 +161,12 @@ export default function PedidoEnviadoTela() {
 
           <section aria-label="Resumo do pedido" className="mt-6 rounded-cartao border border-loja-linha bg-loja-cartao p-4 tablet:p-5">
             <ul className="grid gap-2 text-sm">
-              {pedido.itens.map((i) => (
-                <li key={i.nome} className="flex justify-between gap-4">
+              {pedido.itens.map((i, n) => (
+                <li key={`${n}-${i.nome}`} className="flex justify-between gap-4">
                   <span>
                     {i.quantidade}× {i.nome}
                   </span>
-                  <span className="shrink-0">{reais(i.preco * i.quantidade)}</span>
+                  <span className="shrink-0">{reais(i.total)}</span>
                 </li>
               ))}
             </ul>

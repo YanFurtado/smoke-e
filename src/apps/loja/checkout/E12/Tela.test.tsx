@@ -23,15 +23,14 @@ const PEDIDO: PedidoEnviado = {
   mensagemWhatsApp: MENSAGEM,
   whatsappLoja: '5587988257595',
   itens: [
-    { nome: 'Seda Zomo King Size Brown', preco: 5, quantidade: 2 },
-    { nome: 'Isqueiro maçarico Smoking', preco: 45, quantidade: 1 },
+    { nome: 'Seda Zomo King Size Brown', quantidade: 2, total: 10 },
+    { nome: 'Isqueiro maçarico Smoking', quantidade: 1, total: 45 },
   ],
   totais: { subtotal: 96, promocao: 5, descontoPix: 0, taxaEntrega: 7 },
   entrega: { tipo: 'entrega', bairro: 'Areia Branca', rua: 'Rua Dr. Pacífico da Luz', numero: '214', taxa: 7 },
   pagamento: { forma: 'credito', parcelas: 3 },
   cliente: { nome: 'Mariana Albuquerque', whatsapp: '(87) 98841-2207', nascimento: '27/11/1994' },
   prazoEntrega: '20 a 60 min',
-  enviadoEm: '2026-12-01T18:20:00.000Z',
 }
 
 function preparar(pedido: PedidoEnviado | null = PEDIDO) {
@@ -165,6 +164,21 @@ describe('E12 · Pedido enviado', () => {
     await screen.findByRole('heading', { level: 1, name: /Pedido PNZ-1043/i }, { timeout: 4000 })
     expect(screen.queryByRole('region', { name: 'Resumo do pedido' })).not.toBeInTheDocument()
     expect(screen.queryByText('Mariana Albuquerque')).not.toBeInTheDocument()
+  })
+
+  test('E12 · cada linha mostra o total que o servidor gravou, sem refazer a conta com preço velho', async () => {
+    preparar({ ...PEDIDO, itens: [{ nome: 'Isqueiro maçarico Smoking', quantidade: 2, total: 110 }], totais: { subtotal: 110, promocao: 0, descontoPix: 0, taxaEntrega: 7 }, total: 117 })
+    await abrir()
+    const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
+    expect(within(resumo).getByText('2× Isqueiro maçarico Smoking')).toBeInTheDocument()
+    expect(within(resumo).getByText('R$ 110,00')).toBeInTheDocument()
+    expect(within(resumo).getByText('R$ 117,00')).toBeInTheDocument()
+  })
+
+  test('E12 · o pedido guardado não leva hora do aparelho', async () => {
+    preparar()
+    await abrir()
+    expect(JSON.parse(sessionStorage.getItem('smokehouse.loja.pedido.PNZ-1043')!)).not.toHaveProperty('enviadoEm')
   })
 
   test('E12 · Esc volta para a loja', async () => {
