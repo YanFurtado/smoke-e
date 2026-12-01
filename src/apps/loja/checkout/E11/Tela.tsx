@@ -2,8 +2,10 @@
   E11 · Checkout · pagamento (/loja/<sigla>/checkout/pagamento).
   Pix (com o desconto da loja), cartão de crédito em até 3x sem juros, débito, carteira digital e dinheiro com
   troco. Sem boleto (P7). O Pix com QR depende da API PIX: por enquanto a loja combina o pagamento pelo WhatsApp.
-  "Confirmar pedido" cria o pedido em loja_criar_pedido com o uuid_local do rascunho (repetir não duplica),
-  guarda o pedido para a E12, esvazia o carrinho e abre /loja/<sigla>/pedido/<código>.
+  "Confirmar pedido" cria o pedido em loja_criar_pedido com o uuid_local do rascunho (repetir o mesmo pedido
+  não duplica; mudou algo depois de uma falha, o uuid é novo), guarda para a E12 o que o servidor devolveu,
+  esvazia o carrinho e abre /loja/<sigla>/pedido/<código>.
+  Preço: vale o do loja_catalogo (useItensDoResumo), não o guardado no carrinho; o botão só libera com ele lido.
 */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
@@ -18,8 +20,8 @@ import { caminhoCheckout } from '../_comum/caminhos'
 import { EtapaFeita, Etapas, MigalhasCheckout } from '../_comum/Etapas'
 import { useItensDoResumo } from '../_comum/itens'
 import { FORMAS_PAGAMENTO, lerValor, rotuloPagamento } from '../_comum/pagamento'
-import { gravarPedidoEnviado, montarPedido } from '../_comum/pedido'
-import { apagarRascunho, gravarRascunho, lerRascunho, type FormaPagamento, type PagamentoRascunho, type RascunhoPedido } from '../_comum/rascunho'
+import { assinaturaPedido, gravarPedidoEnviado, lerMensagemPedido, montarPedido } from '../_comum/pedido'
+import { apagarRascunho, gravarRascunho, lerRascunho, prepararTentativa, type FormaPagamento, type PagamentoRascunho, type RascunhoPedido } from '../_comum/rascunho'
 import { ResumoLateral, ResumoRecolhido } from '../_comum/Resumo'
 import { calcularTotais, parcelasMaximas } from '../_comum/totais'
 
@@ -93,16 +95,21 @@ export default function CheckoutPagamento() {
 
   const confirmar = async (ev: FormEvent) => {
     ev.preventDefault()
-    if (enviando) return
+    if (enviando || estado === 'carregando') return
     const e = validar()
     setErros(e)
     if (e.troco) return refTroco.current?.focus()
     if (e.maioridade) return refMaior.current?.focus()
     setFalha(null)
     setEnviando(true)
-    const final = gravarRascunho({ ...r, pagamento, observacao, etapas: { ...r.etapas, pagamento: true } })
+    // uuid_local: o mesmo se o pedido é o da tentativa anterior; novo se algo mudou (o servidor devolveria o pedido velho)
+    const base: RascunhoPedido = { ...r, pagamento, observacao, etapas: { ...r.etapas, pagamento: true } }
+    const final = gravarRascunho(prepararTentativa(base, assinaturaPedido(montarPedido(base, carrinho.itens, observacao))))
+    rascunho.current = final
     try {
       const criado = await lojaCriarPedido({ p_loja: loja.codigo, p_pedido: montarPedido(final, carrinho.itens, observacao) })
+      // a E12 mostra o que o servidor gravou (itens e contas da mensagem dele); sem conseguir ler, o que esta tela calculou
+      const doServidor = lerMensagemPedido(criado.mensagem_whatsapp)
       gravarPedidoEnviado({
         versao: 1,
         sigla,
@@ -110,13 +117,12 @@ export default function CheckoutPagamento() {
         total: Number(criado.total),
         mensagemWhatsApp: criado.mensagem_whatsapp,
         whatsappLoja: (criado.whatsapp_loja || loja.whatsapp).replace(/\D/g, ''),
-        itens: carrinho.itens.map((i) => ({ nome: i.nome, preco: i.preco, quantidade: i.quantidade })),
-        totais: { subtotal: totais.subtotal, promocao: totais.promocao, descontoPix: totais.descontoPix, taxaEntrega: totais.taxaEntrega },
+        itens: doServidor?.itens ?? itens.map((i) => ({ nome: i.nome, quantidade: i.quantidade, total: Math.round(i.preco * i.quantidade * 100) / 100 })),
+        totais: doServidor ?? { subtotal: totais.subtotal, promocao: totais.promocao, descontoPix: totais.descontoPix, taxaEntrega: totais.taxaEntrega },
         entrega: final.entrega!,
         pagamento,
         cliente: { nome: final.cliente!.nome, whatsapp: final.cliente!.whatsapp, nascimento: final.cliente!.nascimento },
         prazoEntrega: loja.prazoEntrega,
-        enviadoEm: new Date().toISOString(),
       })
       // primeiro sai da tela, depois esvazia: com o carrinho vazio esta tela mandaria de volta para a E09
       enviado.current = true
@@ -320,14 +326,14 @@ export default function CheckoutPagamento() {
                     <p className="text-xs text-loja-apagado">{forma === 'credito' && parcelasValidas > 1 ? `Total · ${parcelasValidas}x de ${reais(totais.total / parcelasValidas)}` : forma === 'pix' ? 'Total no Pix' : 'Total'}</p>
                     <p className="text-2xl font-semibold">{reais(totais.total)}</p>
                   </div>
-                  <BotaoLoja type="submit" variante="verde" tamanho="medio" disabled={enviando} className="min-w-40">
+                  <BotaoLoja type="submit" variante="verde" tamanho="medio" disabled={enviando || estado === 'carregando'} className="min-w-40">
                     {textoBotao}
                   </BotaoLoja>
                 </div>
               </div>
             ) : (
               <>
-                <BotaoLoja type="submit" variante="verde" tamanho="medio" disabled={enviando} className="mt-5">
+                <BotaoLoja type="submit" variante="verde" tamanho="medio" disabled={enviando || estado === 'carregando'} className="mt-5">
                   {!enviando && <IconeWhatsApp tamanho={18} />}
                   {textoBotao}
                 </BotaoLoja>
