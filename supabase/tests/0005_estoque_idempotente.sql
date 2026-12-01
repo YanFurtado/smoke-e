@@ -64,9 +64,15 @@ begin
   assert n_transf = 1 and n_mov = 2, format('uma transferência e dois movimentos (%s, %s)', n_transf, n_mov);
   raise notice 'ok transferir: mesmo uuid devolve a transferência % sem mover de novo (fundo 16, frente 4)', t1;
 
-  -- repetição com os mesmos dados mesmo que a lista mude de ordem/valor: vale o que foi gravado, não o que veio
-  t1b := public.estoque_transferir(pnz, 'fundo', 'frente', jsonb_build_array(jsonb_build_object('produto_id', prod, 'quantidade', 9)), null, null, u1);
-  assert t1b = t1 and interno.saldo(pnz, prod, 'fundo') = 16, 'repetição ignora a lista nova';
+  -- o mesmo uuid com outra quantidade é outra operação (0872): a tela precisa saber, nada se move
+  begin
+    perform public.estoque_transferir(pnz, 'fundo', 'frente', jsonb_build_array(jsonb_build_object('produto_id', prod, 'quantidade', 9)), null, null, u1);
+    raise exception 'devia recusar o uuid com outra quantidade';
+  exception when others then
+    get stacked diagnostics h = pg_exception_hint;
+    assert h = 'uuid_local_em_uso', coalesce(h, sqlerrm);
+  end;
+  assert interno.saldo(pnz, prod, 'fundo') = 16, 'uuid com outra quantidade não moveu nada';
 
   -- o mesmo uuid em outra rota é um erro da tela, não uma repetição
   begin

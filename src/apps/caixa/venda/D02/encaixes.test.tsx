@@ -6,6 +6,11 @@ import { definirSessaoTeste, LOJA_PNZ, reiniciarSessaoTeste, TERMINAL_01 } from 
 import { ACOES_COM_CAIXA_ABERTO, useDesativadasPeloCaixa } from '../D04/janelas'
 import CaixaLivre from './Tela'
 
+// Troca, Devolução e Crédito do cliente têm janelas com testes próprios; aqui só o encaixe (D04/janelas-falsas.tsx)
+vi.mock('@/apps/caixa/movimentos/D18', async () => (await import('../D04/janelas-falsas')).d18Falso)
+vi.mock('@/apps/caixa/movimentos/D19', async () => (await import('../D04/janelas-falsas')).d19Falso)
+vi.mock('@/apps/caixa/movimentos/D21', async () => (await import('../D04/janelas-falsas')).d21Falso)
+
 const rpc = vi.hoisted(() => ({ abrirVenda: vi.fn(), definirClienteVenda: vi.fn() }))
 vi.mock('@/lib/rpc', async (original) => {
   const real = await original<typeof import('@/lib/rpc')>()
@@ -54,7 +59,7 @@ describe('D02 · Caixa livre: menu e cliente', () => {
   })
   afterEach(() => reiniciarSessaoTeste())
 
-  it('VE-07 · F11 abre o menu (D11) com o que pede venda apagado; ação sem tela avisa e Esc fecha o aviso', async () => {
+  it('VE-07 · F11 abre o menu (D11) com o que pede venda apagado; Devolução abre a janela da D19 e Esc volta ao Caixa livre', async () => {
     montar()
     await esperar()
     fireEvent.keyDown(document.body, { key: 'F11' })
@@ -65,11 +70,48 @@ describe('D02 · Caixa livre: menu e cliente', () => {
     }
     fireEvent.click(within(menu).getByRole('menuitem', { name: /Devolução/ }))
     await esperar()
-    expect(screen.getByText('Devolução ainda não disponível neste caixa')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Devolução (teste)' })).toBeInTheDocument()
     fireEvent.keyDown(document.body, { key: 'Escape' })
     await esperar()
-    expect(screen.queryByText(/ainda não disponível/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeInTheDocument()
+  })
+
+  it('VE-07 · Menu › Troca no Caixa livre abre a janela da D18 sem venda de destino (ela usa a venda vazia do terminal e leva à venda)', async () => {
+    montar()
+    await esperar()
+    fireEvent.keyDown(document.body, { key: 'F11' })
+    await esperar()
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Menu principal' })).getByRole('menuitem', { name: /^Troca\b/ }))
+    await esperar()
+    expect(screen.getByRole('dialog', { name: 'Troca (teste)' })).toBeInTheDocument()
+    expect(screen.getByTestId('troca-destino')).toHaveTextContent('sem venda')
+  })
+
+  it('VE-07 · Menu › Devolução registrada: o aviso aparece no Caixa livre', async () => {
+    montar()
+    await esperar()
+    fireEvent.keyDown(document.body, { key: 'F11' })
+    await esperar()
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Menu principal' })).getByRole('menuitem', { name: /^Devolução/ }))
+    await esperar()
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar a devolução' }))
+    await esperar()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByText('Devolução registrada: R$ 15,00 · R$ 15,00 em Dinheiro')).toBeInTheDocument()
+  })
+
+  it('VE-07 · Menu › Crédito do cliente abre a janela da D21 sem cliente e, ao lançar, avisa', async () => {
+    montar()
+    await esperar()
+    fireEvent.keyDown(document.body, { key: 'F11' })
+    await esperar()
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Menu principal' })).getByRole('menuitem', { name: /^Crédito do cliente/ }))
+    await esperar()
+    expect(screen.getByTestId('credito-cliente')).toHaveTextContent('sem cliente')
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar o crédito' }))
+    await esperar()
+    expect(screen.getByText('Crédito de R$ 25,00 lançado para Cliente X')).toBeInTheDocument()
   })
 
   it('VE-07 · o ☰ ao lado da busca abre o mesmo menu', async () => {

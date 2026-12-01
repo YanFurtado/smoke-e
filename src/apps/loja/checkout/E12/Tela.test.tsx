@@ -5,7 +5,7 @@ import { CHAVES } from '@/apps/loja/_moldura/armazenamento'
 import { gravarPedidoEnviado, type PedidoEnviado } from '../_comum/pedido'
 import { CHAVE_CLIENTE_SALVO } from '../_comum/rascunho'
 import rota from './rota'
-import { linkWhatsAppPedido } from './Tela'
+import { dataHoraDoPedido, linkWhatsAppPedido } from './Tela'
 
 vi.mock('@/lib/rpc', async (original) => {
   const real = await original<typeof import('@/lib/rpc')>()
@@ -18,23 +18,26 @@ const MENSAGEM =
 const TOTAIS = { subtotal: 96, promocao: 5, descontoPix: 0, taxaEntrega: 7 }
 
 const PEDIDO: PedidoEnviado = {
-  versao: 1,
+  versao: 2,
   sigla: 'pnz',
   codigo: 'PNZ-1043',
   total: 98,
   mensagemWhatsApp: MENSAGEM,
   whatsappLoja: '5587988257595',
+  criadoEm: '2026-12-01T18:20:00+00:00',
   itens: [
-    { nome: 'Seda Zomo King Size Brown', quantidade: 2, total: 10 },
-    { nome: 'Isqueiro maçarico Smoking', quantidade: 1, total: 45 },
+    { produtoId: 'zomo', nome: 'Seda Zomo King Size Brown', quantidade: 2, precoUnitario: 5, total: 10 },
+    { produtoId: 'macarico', nome: 'Isqueiro maçarico Smoking', quantidade: 1, precoUnitario: 45, total: 45 },
   ],
   totais: TOTAIS,
+  chegouAntes: false,
   conferir: null,
   entrega: { tipo: 'entrega', bairro: 'Areia Branca', rua: 'Rua Dr. Pacífico da Luz', numero: '214', taxa: 7 },
   pagamento: { forma: 'credito', parcelas: 3 },
   cliente: { nome: 'Mariana Albuquerque', whatsapp: '(87) 98841-2207', nascimento: '27/11/1994' },
   prazoEntrega: '20 a 60 min',
 }
+const CONFERE = { totalNaTela: 98, totalDiferente: false, itensDiferentes: false, pagamentoDiferente: false, entregaDiferente: false }
 
 function preparar(pedido: PedidoEnviado | null = PEDIDO) {
   localStorage.setItem(CHAVES.idade, JSON.stringify({ confirmadaEm: '2026-11-30T12:00:00.000Z' }))
@@ -170,7 +173,7 @@ describe('E12 · Pedido enviado', () => {
   })
 
   test('E12 · cada linha mostra o total que o servidor gravou, sem refazer a conta com preço velho', async () => {
-    preparar({ ...PEDIDO, itens: [{ nome: 'Isqueiro maçarico Smoking', quantidade: 2, total: 110 }], totais: { subtotal: 110, promocao: 0, descontoPix: 0, taxaEntrega: 7 }, total: 117 })
+    preparar({ ...PEDIDO, itens: [{ produtoId: 'macarico', nome: 'Isqueiro maçarico Smoking', quantidade: 2, precoUnitario: 55, total: 110 }], totais: { subtotal: 110, promocao: 0, descontoPix: 0, taxaEntrega: 7 }, total: 117 })
     await abrir()
     const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
     expect(within(resumo).getByText('2× Isqueiro maçarico Smoking')).toBeInTheDocument()
@@ -178,14 +181,37 @@ describe('E12 · Pedido enviado', () => {
     expect(within(resumo).getByText('R$ 117,00')).toBeInTheDocument()
   })
 
-  test('E12 · pedido que confere com a tela: sem aviso', async () => {
+  test('E12 · mostra a hora do servidor (criado_em) na hora da loja', async () => {
     preparar()
     await abrir()
+    const hora = screen.getByText('01/12/2026 às 15:20')
+    expect(hora.tagName).toBe('TIME')
+    expect(hora).toHaveAttribute('datetime', '2026-12-01T18:20:00+00:00')
+  })
+
+  test('E12 · hora: UTC-3 sem horário de verão, meia-noite e data inválida', () => {
+    expect(dataHoraDoPedido('2026-12-01T18:20:00+00:00')).toBe('01/12/2026 às 15:20')
+    expect(dataHoraDoPedido('2026-12-02T02:05:00Z')).toBe('01/12/2026 às 23:05')
+    expect(dataHoraDoPedido('2026-12-01T03:00:00Z')).toBe('01/12/2026 às 00:00')
+    expect(dataHoraDoPedido('ontem')).toBeNull()
+  })
+
+  test('E12 · pedido que confere com a tela: sem aviso e sem "já tinha chegado"', async () => {
+    preparar()
+    await abrir()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Seu pedido anterior já tinha chegado/)).not.toBeInTheDocument()
+  })
+
+  test('E12 · pedido que já tinha chegado: avisa "Seu pedido anterior já tinha chegado"', async () => {
+    preparar({ ...PEDIDO, chegouAntes: true })
+    await abrir()
+    expect(screen.getByText('Seu pedido anterior já tinha chegado.')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   test('E12 · total do servidor diferente do da tela: avisa os dois valores antes de enviar', async () => {
-    preparar({ ...PEDIDO, total: 108, conferir: { totalNaTela: 98, totalDiferente: true, pagamentoDiferente: false } })
+    preparar({ ...PEDIDO, total: 108, conferir: { ...CONFERE, totalDiferente: true } })
     await abrir()
     const aviso = screen.getByRole('alert')
     expect(aviso).toHaveTextContent('Confira antes de enviar')
@@ -193,8 +219,14 @@ describe('E12 · Pedido enviado', () => {
     expect(aviso).not.toHaveTextContent(/forma de pagamento do pedido registrado/)
   })
 
+  test('E12 · itens do servidor diferentes do carrinho: avisa', async () => {
+    preparar({ ...PEDIDO, conferir: { ...CONFERE, itensDiferentes: true } })
+    await abrir()
+    expect(screen.getByRole('alert')).toHaveTextContent('Os itens do pedido registrado não são os do seu carrinho.')
+  })
+
   test('E12 · forma de pagamento do servidor diferente da escolhida: avisa e não repete a forma da tela', async () => {
-    preparar({ ...PEDIDO, conferir: { totalNaTela: 98, totalDiferente: false, pagamentoDiferente: true } })
+    preparar({ ...PEDIDO, conferir: { ...CONFERE, pagamentoDiferente: true } })
     await abrir()
     expect(screen.getByRole('alert')).toHaveTextContent(/forma de pagamento do pedido registrado não é a que você escolheu agora/)
     const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
@@ -203,31 +235,24 @@ describe('E12 · Pedido enviado', () => {
     expect(screen.queryByText(/Link seguro do cartão/)).not.toBeInTheDocument()
   })
 
-  test('E12 · sem itens e contas do servidor: só o total dele e a mensagem, nada de conta da tela', async () => {
-    preparar({ ...PEDIDO, itens: null, totais: null })
+  test('E12 · entrega ou retirada do servidor diferente da escolhida: avisa e usa texto neutro no resumo e nos passos', async () => {
+    preparar({ ...PEDIDO, conferir: { ...CONFERE, entregaDiferente: true } })
     await abrir()
+    expect(screen.getByRole('alert')).toHaveTextContent('A entrega ou retirada do pedido registrado não é a que você escolheu agora.')
     const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
-    expect(within(resumo).getByText('R$ 98,00')).toBeInTheDocument()
-    expect(within(resumo).getByText(/Os itens e os descontos estão na mensagem do pedido, ao lado\./)).toBeInTheDocument()
-    expect(within(resumo).queryByText(/Promoção 3 por 2/)).not.toBeInTheDocument()
-    expect(within(resumo).queryByText(/Entrega · Areia Branca/)).not.toBeInTheDocument()
-    expect(within(resumo).queryByText(/Cartão de crédito em 3x/)).not.toBeInTheDocument()
-    expect(within(screen.getByRole('complementary', { name: 'Mensagem que vai para a loja' })).getByText('Pedido PNZ-1043')).toBeInTheDocument()
+    expect(within(resumo).getByText('Entrega ou retirada')).toBeInTheDocument()
+    expect(within(resumo).queryByText(/Areia Branca/)).not.toBeInTheDocument()
+    expect(within(resumo).getByText('R$ 7,00')).toBeInTheDocument() // a taxa é a que o servidor gravou
+    expect(screen.queryByText('Entrega em 20 a 60 min')).not.toBeInTheDocument()
+    expect(screen.getByText('Como está na mensagem do pedido. Tenha um documento com foto de maior de 18 anos')).toBeInTheDocument()
   })
 
-  test('E12 · celular sem itens e contas: a mensagem aparece dentro do resumo', async () => {
-    const original = window.matchMedia
-    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia
-    try {
-      preparar({ ...PEDIDO, itens: null, totais: null })
-      await abrir()
-      const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
-      expect(within(resumo).getByText(/logo abaixo\./)).toBeInTheDocument()
-      expect(within(resumo).getByText(/Seda Zomo King Size Brown — R\$ 10,00/)).toBeInTheDocument()
-      expect(screen.queryByRole('complementary', { name: 'Mensagem que vai para a loja' })).not.toBeInTheDocument()
-    } finally {
-      window.matchMedia = original
-    }
+  test('E12 · a taxa vem do servidor: retirada sem taxa é "Grátis", entrega com taxa mostra o valor', async () => {
+    preparar({ ...PEDIDO, entrega: { tipo: 'retirada', horario: 'Hoje, 18h', taxa: 0 }, totais: { ...TOTAIS, taxaEntrega: 0 }, total: 91 })
+    await abrir()
+    const resumo = screen.getByRole('region', { name: 'Resumo do pedido' })
+    expect(within(resumo).getByText('Retirada · Hoje, 18h')).toBeInTheDocument()
+    expect(within(resumo).getByText('Grátis')).toBeInTheDocument()
   })
 
   test('E12 · Esc volta para a loja', async () => {
