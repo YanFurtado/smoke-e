@@ -93,11 +93,12 @@ export default function TelaContasReceber() {
   // Listas com a busca. Sem busca, reaproveita as da carga inicial.
   useEffect(() => {
     if (!lojaId) return
+    // Incrementa também sem busca: invalida a resposta atrasada de uma busca anterior.
+    const meu = ++pedido.current
     if (!buscaFeita) {
       setListas(base)
       return
     }
-    const meu = ++pedido.current
     carregarListas(lojaId, buscaFeita)
       .then((l) => meu === pedido.current && setListas(l))
       .catch((e) => meu === pedido.current && setErro(textoErro(e)))

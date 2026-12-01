@@ -19,6 +19,29 @@ export interface ClienteRascunho {
   nascimentoISO: string
 }
 
+/** p_pedido.entrega (E10), mais a taxa (só para o resumo; o servidor recalcula pelo bairro). */
+export interface EntregaRascunho {
+  tipo: 'retirada' | 'entrega'
+  /** Retirada: "O quanto antes (até 20 min)", "Hoje, 18h"… */
+  horario?: string
+  bairro?: string
+  rua?: string
+  numero?: string
+  complemento?: string
+  referencia?: string
+  taxa: number
+}
+
+export type FormaPagamento = 'pix' | 'credito' | 'debito' | 'carteira' | 'dinheiro'
+
+/** p_pedido.pagamento (E11). Sem boleto (P7). */
+export interface PagamentoRascunho {
+  forma: FormaPagamento
+  parcelas: number
+  /** Só no dinheiro; vazio = sem troco. */
+  troco_para?: number | null
+}
+
 export interface RascunhoPedido {
   versao: 1
   sigla: Sigla
@@ -30,9 +53,11 @@ export interface RascunhoPedido {
   /** Colaborador do link (E15) quando o checkout começou. */
   colaborador: { id: string; nome: string } | null
   /** Preenchidos pela E10 e E11 (formato do p_pedido). */
-  entrega?: Record<string, unknown>
-  pagamento?: Record<string, unknown>
+  entrega?: EntregaRascunho
+  pagamento?: PagamentoRascunho
   observacao?: string
+  /** Última tentativa de envio (ver `prepararTentativa`). */
+  tentativa?: { assinatura: string; recusada: boolean }
   atualizadoEm: string
 }
 
@@ -54,6 +79,34 @@ export function lerRascunho(sigla: Sigla): RascunhoPedido | null {
   } catch {
     return null
   }
+}
+
+/**
+  Falhas em que não dá para saber se o servidor gravou o pedido: a resposta pode ter se perdido depois do commit.
+  Qualquer outra resposta do banco (recusa de regra como sem_estoque ou parcelas_invalidas, erro de constraint)
+  chega com a transação desfeita: nada foi gravado.
+*/
+const FALHAS_INCERTAS = new Set(['sem_conexao', 'erro_servidor'])
+export const falhaIncerta = (codigo: string | undefined) => codigo === undefined || FALHAS_INCERTAS.has(codigo)
+
+/**
+  uuid_local da tentativa de envio. O servidor devolve o pedido que já existe quando recebe o mesmo uuid_local:
+  - depois de falha incerta (rede, servidor), o uuid fica mesmo que a pessoa mude algo: se o pedido chegou, o
+    servidor devolve ele e não cria um segundo (com duas reservas); a E12 avisa se o total veio diferente;
+  - depois de recusa de regra (a transação desfez tudo), mudou algo (itens, dados, entrega, pagamento,
+    observação): uuid novo; o mesmo pedido de novo mantém o uuid.
+  `assinatura` é o pedido montado sem o uuid_local (assinaturaPedido). A tentativa nasce "não recusada":
+  se a aba fechar no meio do envio, vale como incerta.
+*/
+export function prepararTentativa(r: RascunhoPedido, assinatura: string): RascunhoPedido {
+  const t = r.tentativa
+  const trocar = !!t && t.recusada === true && t.assinatura !== assinatura
+  return { ...r, uuidLocal: trocar ? novoUuid() : r.uuidLocal, tentativa: { assinatura, recusada: false } }
+}
+
+/** A última tentativa foi recusada por regra: a próxima, se mudar algo, leva uuid novo. */
+export function marcarRecusada(r: RascunhoPedido): RascunhoPedido {
+  return r.tentativa ? { ...r, tentativa: { ...r.tentativa, recusada: true } } : r
 }
 
 export function novoRascunho(sigla: Sigla): RascunhoPedido {
@@ -95,4 +148,21 @@ export function lerClienteSalvo(): Pick<ClienteRascunho, 'nome' | 'whatsapp' | '
     /* ignora */
   }
   return null
+}
+
+/** Guarda nome, WhatsApp e nascimento para a próxima compra (E12, só com o "sim" da pessoa). */
+export function gravarClienteSalvo(c: Pick<ClienteRascunho, 'nome' | 'whatsapp' | 'nascimento'>) {
+  try {
+    localStorage.setItem(CHAVE_CLIENTE_SALVO, JSON.stringify({ nome: c.nome, whatsapp: c.whatsapp, nascimento: c.nascimento }))
+  } catch {
+    /* sem storage */
+  }
+}
+
+export function esquecerClienteSalvo() {
+  try {
+    localStorage.removeItem(CHAVE_CLIENTE_SALVO)
+  } catch {
+    /* sem storage */
+  }
 }

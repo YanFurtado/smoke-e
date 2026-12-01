@@ -12,45 +12,13 @@ import { reais } from '@/ui/formato'
 import { BotaoLoja, CampoLoja, TituloPincel, classesBotaoLoja } from '@/ui/loja'
 import { caminhoLoja } from '@/apps/loja/_moldura/caminhos'
 import { useLojaAtual } from '@/apps/loja/_moldura/contexto'
-import { caminhoCheckout } from './caminhos'
-import { useItensDoResumo } from './itens'
-import { gravarRascunho, lerClienteSalvo, lerRascunho, novoRascunho, type RascunhoPedido } from './rascunho'
-import { ResumoLateral, ResumoRecolhido } from './Resumo'
-import { calcularTotais } from './totais'
+import { caminhoCheckout } from '../_comum/caminhos'
+import { EtapaFechada, Etapas, MigalhasCheckout } from '../_comum/Etapas'
+import { useItensDoResumo } from '../_comum/itens'
+import { gravarRascunho, lerClienteSalvo, lerRascunho, novoRascunho, type RascunhoPedido } from '../_comum/rascunho'
+import { ResumoLateral, ResumoRecolhido } from '../_comum/Resumo'
+import { calcularTotais } from '../_comum/totais'
 import { dataISO, limparNome, mascararData, mascararWhatsApp, validarCliente, type DadosCliente, type ErrosCliente } from './validacao'
-
-const ETAPAS = ['Seus dados', 'Entrega', 'Pagamento'] as const
-
-function Etapas({ atual }: { atual: number }) {
-  return (
-    <ol aria-label="Etapas do pedido" className="mt-3 flex items-center gap-1.5 whitespace-nowrap text-xs tablet:gap-3 tablet:text-sm">
-      {ETAPAS.map((e, i) => {
-        const n = i + 1
-        const on = n === atual
-        return (
-          <li key={e} className="flex items-center gap-1.5 tablet:gap-3" aria-current={on ? 'step' : undefined}>
-            {i > 0 && <span aria-hidden className="h-px w-3 bg-loja-linha-forte tablet:w-8" />}
-            <span
-              className={`grid size-6 place-items-center rounded-full text-xs font-semibold ${on ? 'bg-loja-verde-botao text-white' : 'bg-loja-campo text-loja-secundario'}`}
-            >
-              {n}
-            </span>
-            <span className={on ? 'font-semibold text-loja-texto' : 'text-loja-secundario'}>{e}</span>
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
-
-function EtapaFechada({ titulo }: { titulo: string }) {
-  return (
-    <section aria-label={titulo} aria-disabled="true" className="flex min-h-14 items-center justify-between rounded-cartao border border-loja-linha bg-loja-campo px-4 py-4 tablet:min-h-[70px] tablet:px-6">
-      <h2 className="text-base font-semibold text-loja-apagado tablet:text-lg">{titulo}</h2>
-      <Icone nome="cadeado" tamanho={18} rotulo="Preencha a etapa anterior" className="text-loja-apagado" />
-    </section>
-  )
-}
 
 function inicial(r: RascunhoPedido | null): DadosCliente {
   if (r?.cliente) return { nome: r.cliente.nome, whatsapp: r.cliente.whatsapp, nascimento: r.cliente.nascimento }
@@ -141,15 +109,7 @@ export default function CheckoutDados() {
 
   return (
     <div className="mx-auto max-w-[1264px] px-4 pt-4 pb-12 tablet:px-8 tablet:pt-8" data-tela="E09">
-      <nav aria-label="Você está em" className="text-[13px] text-loja-apagado">
-        <Link to={caminhoLoja.inicio(sigla)} className="text-loja-secundario underline underline-offset-2 hover:text-loja-texto">
-          Voltar para a loja
-        </Link>
-        <span aria-hidden className="mx-2">
-          /
-        </span>
-        <span aria-current="page">Finalizar pedido</span>
-      </nav>
+      <MigalhasCheckout inicio={caminhoLoja.inicio(sigla)} />
 
       <div className="mt-4 grid gap-6 tablet:grid-cols-[minmax(0,1fr)_316px] tablet:gap-6 computador:grid-cols-[minmax(0,1fr)_380px] computador:gap-8">
         <div className="min-w-0">
