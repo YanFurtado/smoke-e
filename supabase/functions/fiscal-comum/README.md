@@ -24,6 +24,7 @@ Todas `POST` com JSON. Erro: `{ erro, erros?: string[], codigo? }` com `401` sem
 | `fiscal-consultar` | `{ nfce_id }` | `{ nfce_id, situacao: autorizada \| cancelada \| denegada \| nao_encontrada \| outra, cstat, motivo, protocolo }` | `fiscal_preparar_evento(tipo 'consulta')`, `nfce_atualizar` |
 | `fiscal-cancelar` | `{ nfce_id, justificativa (15–255), token_autorizacao?, chave_substituta? }` | `{ nfce_id, evento_id, cancelada, tipo_evento: 110111 \| 110112, cstat, motivo, protocolo, xml_evento_path }` | `fiscal_preparar_evento` (confere prazo, senha, situação), `fiscal_registrar_evento` |
 | `fiscal-inutilizar` | `{ loja_id, serie, numero_inicial, numero_final, justificativa, token_autorizacao? }` | `{ inutilizacao_id, inutilizada, cstat, motivo, protocolo, xml_path }` | `fiscal_preparar_inutilizacao`, `fiscal_registrar_inutilizacao` |
+| `fiscal-arquivo` (N04) | `{ nfce_id, tipo: 'xml' \| 'danfe' }` | `{ url, expira_em_segundos: 120 }` (URL assinada do bucket privado; só se o usuário enxerga a nota pela RLS) | leitura de `nfce` como o usuário |
 | `fiscal-sincronizar-rtc` | pg_cron: corpo vazio e cabeçalho `x-fiscal-cron`; HOST: `{ loja_id, data? }` com JWT | `{ versao, versao_app, data_versao_db, cst, cclass_trib, ncm }` | `config_fiscal` (autoriza o HOST), `fiscal_gravar_tabelas_rtc` |
 
 Arquivos no bucket `fiscal`: `<LOJA>/<AAAA>/<MM>/<chave>-nfce.xml`, `-danfe.pdf`, `-canc-110111.xml`; inutilização em `<LOJA>/inutilizacao/serie-<s>-<ini>-<fim>.xml`. O mês é o do fuso America/Recife.
