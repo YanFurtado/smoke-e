@@ -4,12 +4,14 @@ import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '@/apps/loja/_moldura/armazenamento'
 import { CHAVE_ATRIBUICAO } from '@/apps/loja/vitrine/E15'
 import * as rpc from '@/lib/rpc'
+import { rpcLojaExemplo } from '@/apps/loja/_moldura/exemplos-rpc'
 import { chaveRascunho, CHAVE_CLIENTE_SALVO, lerRascunho } from '../_comum/rascunho'
 import rota from './rota'
 
 vi.mock('@/lib/rpc', async (original) => {
   const real = await original<typeof import('@/lib/rpc')>()
-  return { ...real, lojaCatalogo: vi.fn() }
+  // dados completos da moldura (lojas, categorias, catálogo); o teste só troca o que precisa
+  return { ...real, ...(await import('@/apps/loja/_moldura/exemplos-rpc')).rpcLojaExemplo, lojaCatalogo: vi.fn() }
 })
 
 const CARRINHO = [
@@ -46,7 +48,7 @@ function preencher(nome: string, whatsapp: string, nascimento: string) {
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
-  vi.mocked(rpc.lojaCatalogo).mockReset().mockResolvedValue(CATALOGO)
+  vi.mocked(rpc.lojaCatalogo).mockReset().mockImplementation(async (a) => (a.p_ids?.includes('zomo') ? CATALOGO : rpcLojaExemplo.lojaCatalogo(a)))
 })
 
 describe('E09 · Checkout · dados', () => {

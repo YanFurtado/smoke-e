@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderApp } from '@testes/unit/utilitarios/render'
 import { CHAVES } from '@/apps/loja/_moldura/armazenamento'
 import * as rpc from '@/lib/rpc'
+import { rpcLojaExemplo } from '@/apps/loja/_moldura/exemplos-rpc'
 import { lerValor, rotuloPagamento } from '../_comum/pagamento'
 import { lerPedidoEnviado } from '../_comum/pedido'
 import { gravarRascunho, lerRascunho, novoRascunho, type EntregaRascunho } from '../_comum/rascunho'
@@ -10,7 +11,8 @@ import rota from './rota'
 
 vi.mock('@/lib/rpc', async (original) => {
   const real = await original<typeof import('@/lib/rpc')>()
-  return { ...real, lojaCatalogo: vi.fn(), lojaCriarPedido: vi.fn() }
+  // dados completos da moldura (lojas, categorias, catálogo); o teste só troca o que precisa
+  return { ...real, ...(await import('@/apps/loja/_moldura/exemplos-rpc')).rpcLojaExemplo, lojaCatalogo: vi.fn(), lojaCriarPedido: vi.fn() }
 })
 
 const CARRINHO = [
@@ -59,7 +61,7 @@ const CRIADO = { pedido_id: 'p1', codigo: 'PNZ-1043', total: 98, mensagem_whatsa
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
-  vi.mocked(rpc.lojaCatalogo).mockReset().mockResolvedValue(CATALOGO)
+  vi.mocked(rpc.lojaCatalogo).mockReset().mockImplementation(async (a) => (a.p_ids?.includes('zomo') ? CATALOGO : rpcLojaExemplo.lojaCatalogo(a)))
   vi.mocked(rpc.lojaCriarPedido).mockReset().mockResolvedValue(CRIADO)
 })
 
