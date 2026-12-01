@@ -1,5 +1,6 @@
 // Divergência no Fechamento de caixa: forma, valor do sistema, valor contado, diferença, motivo e
 // observação. Quem lançou e quando ficam gravados pelo banco (lancar_divergencia) e saem no comprovante.
+// A permissão caixa.divergencia é conferida pelo banco: sem ela, a recusa aparece embaixo do formulário.
 import { Botao, Campo, CampoSelecao, cx, Marcacao } from '@/ui'
 import type { ResumoCaixa } from './banco'
 import { nomeDaForma } from './comprovante'
@@ -33,12 +34,10 @@ export interface DivergenciaProps {
   aoLancar: () => void
   erros: { contado?: string; motivo?: string; geral?: string }
   lancando: boolean
-  /** Sem a permissão caixa.divergencia a caixa fica desligada. */
-  permitido: boolean
   className?: string
 }
 
-export function Divergencia({ resumo, valor, aoMudar, aoLancar, erros, lancando, permitido, className }: DivergenciaProps) {
+export function Divergencia({ resumo, valor, aoMudar, aoLancar, erros, lancando, className }: DivergenciaProps) {
   const mudar = (parte: Partial<FormDivergencia>) => aoMudar({ ...valor, ...parte, salva: false })
   const formaId = valor.formaId || resumo.por_forma[0]?.forma_id || ''
   const sistema = valorDoSistema(resumo, formaId)
@@ -52,7 +51,6 @@ export function Divergencia({ resumo, valor, aoMudar, aoLancar, erros, lancando,
         <Marcacao
           rotulo="Divergência"
           checked={valor.marcada}
-          disabled={!permitido}
           onChange={(e) => aoMudar({ ...valor, marcada: e.target.checked, formaId, salva: valor.salva })}
         />
         {valor.marcada && lancada && (
@@ -60,7 +58,6 @@ export function Divergencia({ resumo, valor, aoMudar, aoLancar, erros, lancando,
             Lançada por {lancada.usuario} às {horaLocal(lancada.criado_em)}
           </span>
         )}
-        {!permitido && <span className="text-meta text-apagado">Sem permissão para lançar divergência</span>}
       </div>
 
       {valor.marcada && (

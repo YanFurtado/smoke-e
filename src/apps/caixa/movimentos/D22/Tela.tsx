@@ -47,6 +47,9 @@ export default function FechamentoDeCaixa() {
   const [fechando, setFechando] = useState(false)
   const [erroFechar, setErroFechar] = useState<string | null>(null)
   const [vendaEmAndamento, setVendaEmAndamento] = useState(false)
+  // O servidor recusou "Há venda em andamento" (venda aberta depois da última leitura): o aviso fica até
+  // a próxima tentativa; quem decide é sempre o fechar_caixa.
+  const [recusaVenda, setRecusaVenda] = useState(false)
   const [erroImpressao, setErroImpressao] = useState<string | null>(null)
   const botaoImprimir = useRef<HTMLButtonElement>(null)
 
@@ -128,6 +131,7 @@ export default function FechamentoDeCaixa() {
   async function fecharCaixa() {
     if (!resumo || !caixaId || fechando) return
     setErroFechar(null)
+    setRecusaVenda(false)
     let valores: Record<string, number> | undefined
     if (cego) {
       valores = {}
@@ -160,7 +164,7 @@ export default function FechamentoDeCaixa() {
       requestAnimationFrame(() => botaoImprimir.current?.focus())
     } catch (e) {
       if (e instanceof ErroRpc && e.codigo === 'venda_em_andamento') {
-        setVendaEmAndamento(true)
+        setRecusaVenda(true)
         void ler()
       } else if (e instanceof ErroRpc && e.codigo === 'caixa_fechado') {
         void ler()
@@ -235,6 +239,7 @@ export default function FechamentoDeCaixa() {
   const fechado = !!resumo.fechado_em
   const meiaNoite = !fechado && hora != null && minutosDoDia(hora) >= AVISO_MEIA_NOITE
   const bloqueado = !fechado && vendaEmAndamento
+  const avisoVenda = !fechado && (vendaEmAndamento || recusaVenda)
   const detalheAberta = abertas.length
     ? abertas.map((v) => `Venda ${v.posicao} do ${v.tipo === 'dav' ? 'DAV' : 'NFC-e'}`).join(', ') + (abertas.length > 1 ? ' estão abertas' : ' está aberta')
     : 'Finalize ou cancele a venda antes de fechar o caixa'
@@ -252,8 +257,8 @@ export default function FechamentoDeCaixa() {
 
   return (
     <Pagina celularComBarra>
-      <div className="flex flex-col gap-4">
-        {bloqueado && (
+      <div className="flex flex-col gap-4 empty:hidden [&:not(:empty)]:mb-4">
+        {avisoVenda && (
           <div className="flex flex-col gap-2 tablet:flex-row tablet:items-stretch">
             <Aviso tom="erro" titulo="Há venda em andamento" className="flex-1">
               {detalheAberta}
@@ -288,7 +293,7 @@ export default function FechamentoDeCaixa() {
         )}
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-6 tablet:grid-cols-[minmax(0,1fr)_336px] computador:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-1 gap-6 tablet:grid-cols-[minmax(0,1fr)_336px] computador:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-4">
           <header className="flex items-start justify-between gap-4">
             <div className="min-w-0">
@@ -316,14 +321,15 @@ export default function FechamentoDeCaixa() {
             </Cartao>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-3 computador:grid-cols-4 tablet:grid-cols-4">
+              {/* No tablet os quatro quadros dividem 780 px: o número desce para 24 para caber "R$ 6.727,05". */}
+              <div className="grid grid-cols-2 gap-3 tablet:grid-cols-4 tablet:max-computador:[&_.numeros]:text-[24px]">
                 <Quadro rotulo="Total recebido" valor={reais(resumo.total_recebido)} nota="Já sem as devoluções" />
                 <Quadro rotulo="Vendido no DAV" valor={reais(resumo.vendido_dav)} nota={contagem(resumo.qtd_vendas_dav, 'venda', 'vendas', resumo.davs_sem_nota)} />
                 <Quadro rotulo="Vendido no NFC-e" valor={reais(resumo.vendido_nfce)} nota={contagem(resumo.qtd_vendas_nfce, 'nota', 'notas')} />
                 <Quadro rotulo="Dinheiro na gaveta" valor={reais(resumo.dinheiro_gaveta)} nota="Com o fundo de troco" />
               </div>
 
-              <div className="grid gap-4 computador:grid-cols-2">
+              <div className="grid gap-4 tablet:grid-cols-2">
                 <Cartao titulo="Recebido por forma de pagamento">
                   <Linhas
                     linhas={[
@@ -358,7 +364,6 @@ export default function FechamentoDeCaixa() {
                 aoLancar={() => void lancarDivergencia()}
                 erros={errosDiv}
                 lancando={lancando}
-                permitido={temPermissao('caixa.divergencia')}
               />
             </>
           )}
