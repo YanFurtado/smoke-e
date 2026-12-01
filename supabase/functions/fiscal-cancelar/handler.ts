@@ -3,7 +3,7 @@
 // prazo da UF pela hora do servidor, nota autorizada e a senha do supervisor (token de autorizar()).
 import type { CancelarSaida, PreparoEvento } from '../fiscal-comum/contrato.ts'
 import { credenciaisDaLoja } from '../fiscal-comum/credenciais.ts'
-import { BUCKET_FISCAL, statusDoErroRpc, type Deps } from '../fiscal-comum/deps.ts'
+import { BUCKET_FISCAL, codigoDoErroRpc, statusDoErroRpc, type Deps } from '../fiscal-comum/deps.ts'
 import { caminhoArquivo, deBase64, erro } from '../fiscal-comum/http.ts'
 import { validarCancelar } from '../fiscal-comum/validar.ts'
 
@@ -21,7 +21,7 @@ export async function cancelar(deps: Deps, corpo: unknown): Promise<{ status: nu
   })
   if (prep.error || !prep.data) {
     const x = prep.error ?? { message: 'cancelamento não preparado' }
-    return erro(statusDoErroRpc(x), x.message)
+    return erro(statusDoErroRpc(x), x.message, codigoDoErroRpc(x))
   }
   const p = prep.data
   if (!p.evento_id || !p.protocolo) return erro(422, 'só NFC-e autorizada pode ser cancelada')
@@ -41,6 +41,8 @@ export async function cancelar(deps: Deps, corpo: unknown): Promise<{ status: nu
   if (r.status !== 200) return erro(502, 'falha no serviço fiscal')
 
   const c = r.corpo
+  // O serviço não conseguiu falar com a SEFAZ no cancelamento: o evento pode ter sido registrado. 504 e a tela manda consultar.
+  if (c.sem_resposta === true) return erro(504, String(c.motivo ?? 'sem resposta da SEFAZ'), { codigo: 'sem_resposta' })
   const saida: CancelarSaida = {
     nfce_id: p.nfce_id,
     evento_id: p.evento_id,

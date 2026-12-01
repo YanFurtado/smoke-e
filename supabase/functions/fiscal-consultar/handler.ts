@@ -3,7 +3,7 @@
 // que ficou sem XML: o procNFe é montado com o XML assinado guardado na tentativa (fiscal-comum/recuperar.ts) e o DANFE sai junto.
 import { credenciaisDaLoja } from '../fiscal-comum/credenciais.ts'
 import type { PreparoEvento } from '../fiscal-comum/contrato.ts'
-import { statusDoErroRpc, type Deps } from '../fiscal-comum/deps.ts'
+import { codigoDoErroRpc, statusDoErroRpc, type Deps } from '../fiscal-comum/deps.ts'
 import { erro } from '../fiscal-comum/http.ts'
 import { consultarEAtualizar } from '../fiscal-comum/recuperar.ts'
 import { validarConsultar } from '../fiscal-comum/validar.ts'
@@ -18,7 +18,7 @@ export async function consultar(deps: Deps, corpo: unknown): Promise<{ status: n
   })
   if (prep.error || !prep.data) {
     const e = prep.error ?? { message: 'NFC-e sem chave para consultar' }
-    return erro(statusDoErroRpc(e), e.message)
+    return erro(statusDoErroRpc(e), e.message, codigoDoErroRpc(e))
   }
   const p = prep.data
   const cred = await credenciaisDaLoja(deps, p.loja_id)

@@ -101,8 +101,21 @@ export function caminhoArquivo(loja: string, agora: Date, chave: string, tipo: s
   return `${loja}/${ano}/${mes}/${chave}-${tipo}.${ext}`
 }
 
-/** XML assinado de uma NFC-e que ficou sem resposta da SEFAZ: <loja>/pendentes/<chave>-assinado.xml. Sem data na pasta, para
- * a consulta achar pela chave. É o XML que vale se a SEFAZ já tiver autorizado a nota (o procNFe se monta com ele). */
-export function caminhoXmlPendente(loja: string, chave: string): string {
-  return `${loja}/pendentes/${chave}-assinado.xml`
+/** Carimbo de uma tentativa (UTC, até o milissegundo): AAAAMMDDhhmmssmmm. */
+export function carimbo(agora: Date): string {
+  return agora.toISOString().replace(/\D/g, '').slice(0, 17)
+}
+
+/** Pasta dos XMLs assinados de cada tentativa de emissão (um arquivo por tentativa, nunca sobrescreve). */
+export function pastaXmlsPendentes(loja: string): string {
+  return `${loja}/pendentes`
+}
+
+/**
+ * XML assinado de UMA tentativa: <loja>/pendentes/<chave>-<carimbo>-assinado.xml. Cada tentativa tem o seu (a data de emissão muda a
+ * cada tentativa e o digest com ela). Sem data na pasta, para a consulta achar pela chave. Se a SEFAZ autorizou alguma delas, o
+ * procNFe se monta com a que casar: a consulta manda todas.
+ */
+export function caminhoXmlPendente(loja: string, chave: string, carimboDaTentativa: string): string {
+  return `${pastaXmlsPendentes(loja)}/${chave}-${carimboDaTentativa}-assinado.xml`
 }

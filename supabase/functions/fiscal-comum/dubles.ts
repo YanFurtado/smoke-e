@@ -13,6 +13,10 @@ export interface OpcoesDuble {
   rpc?: Record<string, RetornoRpc<unknown>>
   servico?: Record<string, RespostaServico>
   arquivos?: Record<string, Uint8Array>
+  /** Linha devolvida por lerComoUsuario('nfce', ...): situação, chave e o retorno anterior da nota. Padrão: pendente, sem chave. */
+  nfce?: { situacao: string; chave: string | null; cstat?: string | null; xmotivo?: string | null } | null
+  /** Último evento de cancelamento da nota (eventoDeCancelamento). */
+  evento?: { id: string; situacao: string } | null
 }
 
 export function duble(op: OpcoesDuble = {}): Deps & { chamadas: Chamada[]; gravados: Record<string, Uint8Array> } {
@@ -28,7 +32,10 @@ export function duble(op: OpcoesDuble = {}): Deps & { chamadas: Chamada[]; grava
     usuario: async () => (op.usuario === undefined ? { id: 'u1' } : op.usuario),
     rpcUsuario: rpc('rpcUsuario'),
     rpcServico: rpc('rpcServico'),
-    lerComoUsuario: async () => null,
+    lerComoUsuario: async <T,>(tabela: string) => {
+      if (tabela === 'nfce') return (op.nfce === undefined ? { situacao: 'pendente', chave: null, cstat: null, xmotivo: null } : op.nfce) as T
+      return null
+    },
     baixar: async (bucket, caminho) => {
       chamadas.push({ tipo: 'baixar', nome: `${bucket}/${caminho}`, args: null })
       return op.arquivos?.[`${bucket}/${caminho}`] ?? null
@@ -38,6 +45,8 @@ export function duble(op: OpcoesDuble = {}): Deps & { chamadas: Chamada[]; grava
       gravados[`${bucket}/${caminho}`] = bytes
       return true
     },
+    listar: async (bucket, pasta) => Object.keys(op.arquivos ?? {}).filter((k) => k.startsWith(`${bucket}/${pasta}/`)).map((k) => k.slice(bucket.length + 1)),
+    eventoDeCancelamento: async () => op.evento ?? null,
     urlAssinada: async (bucket, caminho, segundos) => `https://storage.test/${bucket}/${caminho}?expira=${segundos}`,
     servico: async (rota, corpo) => {
       chamadas.push({ tipo: 'servico', nome: rota, args: corpo })
