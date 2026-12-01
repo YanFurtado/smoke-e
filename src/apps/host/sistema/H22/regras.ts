@@ -69,25 +69,42 @@ export function cpfValido(v: string): boolean {
 export const emailValido = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim())
 export const horarioValido = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s)
 
-export function chavePixValida(tipo: string, chave: string): boolean {
+/**
+ * Chave PIX como vai para o banco, por tipo; null se não vale.
+ * CPF e CNPJ só com dígitos; e-mail em minúsculas; telefone em E.164 (+55, DDD e celular de 9 dígitos);
+ * chave aleatória com 36 caracteres (8-4-4-4-12, minúsculas, com hífens).
+ */
+export function normalizarChavePix(tipo: string, chave: string): string | null {
   const c = chave.trim()
   switch (tipo) {
     case 'cnpj':
-      return cnpjValido(c)
+      return cnpjValido(c) ? soDigitos(c) : null
     case 'cpf':
-      return cpfValido(c)
-    case 'email':
-      return emailValido(c)
-    case 'telefone': {
-      const d = soDigitos(c)
-      return d.length >= 10 && d.length <= 13 // DDD + número, com ou sem +55
+      return cpfValido(c) ? soDigitos(c) : null
+    case 'email': {
+      const e = c.toLowerCase()
+      return emailValido(e) && e.length <= 77 ? e : null
     }
-    case 'aleatoria':
-      return /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(c)
+    case 'telefone': {
+      let d = soDigitos(c)
+      // Com +55 (ou 55 na frente de 12 ou 13 dígitos) o país já vem; senão são só DDD e número.
+      if ((c.startsWith('+') && d.startsWith('55')) || ((d.length === 12 || d.length === 13) && d.startsWith('55'))) d = d.slice(2)
+      // DDD de 11 a 99 e celular de 9 dígitos (o 9 na frente).
+      return /^[1-9][1-9]9\d{8}$/.test(d) ? `+55${d}` : null
+    }
+    case 'aleatoria': {
+      const h = c.toLowerCase().replace(/-/g, '')
+      return /^[0-9a-f]{32}$/.test(h) && (c.length === 32 || c.length === 36) ? `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}` : null
+    }
     default:
-      return false
+      return null
   }
 }
+
+export const chavePixValida = (tipo: string, chave: string) => normalizarChavePix(tipo, chave) !== null
+
+/** Contas que podem receber PIX: ativas e que não são o caixa da loja. */
+export const contasQueRecebemPix = (contas: ContaH22[]) => contas.filter((c) => c.ativa && c.tipo !== 'caixa')
 
 // ---------------------------------------------------------------- Situação do cartão
 
@@ -166,7 +183,7 @@ export function validar(tipo: TipoIntegracao, f: FormIntegracao, contas: ContaH2
       if (!f.chave.trim()) e.chave = 'Informe a chave PIX'
       else if (!chavePixValida(f.tipo_chave, f.chave)) e.chave = `Chave PIX inválida para o tipo ${TIPOS_CHAVE_PIX.find((t) => t.id === f.tipo_chave)?.rotulo ?? ''}`.trim()
       if (!f.conta_id) e.conta_id = 'Escolha a conta que recebe o PIX'
-      else if (!contas.some((c) => c.id === f.conta_id)) e.conta_id = 'Conta não encontrada'
+      else if (!contasQueRecebemPix(contas).some((c) => c.id === f.conta_id)) e.conta_id = 'Escolha uma conta ativa que receba PIX'
       break
     case 'contabilidade': {
       if (!f.email.trim()) e.email = 'Informe o e-mail do contador'
@@ -195,7 +212,7 @@ export function montarConfig(tipo: TipoIntegracao, f: FormIntegracao): Config {
     case 'central_cliente':
       return { mostra_compras: f.mostra_compras, mostra_credito: f.mostra_credito }
     case 'pix':
-      return { tipo_chave: f.tipo_chave, chave: f.chave.trim(), conta_id: f.conta_id }
+      return { tipo_chave: f.tipo_chave, chave: normalizarChavePix(f.tipo_chave, f.chave) ?? f.chave.trim(), conta_id: f.conta_id }
     case 'contabilidade':
       return { email: f.email.trim(), dia: Number(f.dia) }
     case 'backup_nuvem':
@@ -240,7 +257,11 @@ export function linhasDoCartao(i: Integracao, contas: ContaH22[], ultimaCopia: s
     case 'pix':
       return [
         linha('Tipo de chave', c.tipo_chave, (v) => TIPOS_CHAVE_PIX.find((t) => t.id === v)?.rotulo ?? v),
-        linha('Conta', c.conta_id, (v) => contas.find((x) => x.id === v)?.nome ?? A_INFORMAR),
+        linha('Conta', c.conta_id, (v) => {
+          const conta = contas.find((x) => x.id === v)
+          if (!conta) return A_INFORMAR
+          return contasQueRecebemPix(contas).some((x) => x.id === v) ? conta.nome : `${conta.nome} (conta inválida)`
+        }),
       ]
     case 'contabilidade':
       return [linha('E-mail do contador', c.email), linha('Dia do envio', c.dia, (v) => `${v} de cada mês`)]

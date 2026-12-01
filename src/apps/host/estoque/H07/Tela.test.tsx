@@ -97,6 +97,7 @@ describe('H07 · Transferir', () => {
       ],
       '',
       null,
+      expect.stringMatching(/^[0-9a-f-]{36}$/),
     )
     expect(m.transferir).toHaveBeenCalledTimes(1)
   })
@@ -113,7 +114,7 @@ describe('H07 · Transferir', () => {
     fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
     expect(await screen.findByText(/Transferido: 1 produto/)).toBeInTheDocument()
     expect(r.autorizar).toHaveBeenCalledWith(expect.objectContaining({ p_acao: 'estoque.transferir', p_autorizador_id: 'u-ger', p_senha: '1234' }))
-    expect(m.transferir).toHaveBeenLastCalledWith('loja-pnz', 'fundo', 'frente', [{ produto_id: 'prod-6265', quantidade: 3 }], '', 'token-1')
+    expect(m.transferir).toHaveBeenLastCalledWith('loja-pnz', 'fundo', 'frente', [{ produto_id: 'prod-6265', quantidade: 3 }], '', 'token-1', expect.any(String))
   })
 
   test('ES-04 · Esc com produtos na lista pergunta antes de descartar', async () => {
@@ -135,5 +136,70 @@ describe('H07 · Transferir', () => {
     await screen.findByText('Seda Zomo King Size Brown')
     act(() => void fireEvent.keyDown(window, { key: 'Escape' }))
     expect(await screen.findByText('Lista do estoque')).toBeInTheDocument()
+  })
+
+  const transferirLista = async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: /^Transferir/ })[0])
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Confirmar transferência' })).getByRole('button', { name: /Transferir/ }))
+  }
+
+  test('ES-04 · resposta perdida e novo toque: a mesma lista vai com o mesmo uuid', async () => {
+    m.transferir.mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    await screen.findByText('Seda Zomo King Size Brown')
+    acrescentar('Seda Zomo King Size Rosa')
+    await transferirLista()
+    expect(await screen.findByText('Sem conexão com o servidor')).toBeInTheDocument()
+    await transferirLista()
+    expect(await screen.findByText(/Transferido: 1 produto/)).toBeInTheDocument()
+    expect(m.transferir).toHaveBeenCalledTimes(2)
+    const [a, b] = m.transferir.mock.calls.map((c) => c[6])
+    expect(a).toMatch(/^[0-9a-f-]{36}$/)
+    expect(b).toBe(a)
+  })
+
+  test('ES-04 · com senha do supervisor o uuid é o mesmo na chamada sem token e na com token', async () => {
+    m.transferir.mockRejectedValueOnce(new rpc.ErroRpc('senha_supervisor', 'Senha do supervisor', 'estoque.transferir'))
+    abrir()
+    await screen.findByText('Seda Zomo King Size Brown')
+    acrescentar('Seda Zomo King Size Rosa')
+    await transferirLista()
+    const senha = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.change(within(senha).getByLabelText(/Senha/), { target: { value: '1234' } })
+    fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
+    await screen.findByText(/Transferido: 1 produto/)
+    expect(m.transferir.mock.calls[0][6]).toBe(m.transferir.mock.calls[1][6])
+  })
+
+  test('ES-04 · lista alterada ou nova depois de transferir usa uuid novo', async () => {
+    m.transferir.mockRejectedValueOnce(new rpc.ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+    abrir()
+    await screen.findByText('Seda Zomo King Size Brown')
+    acrescentar('Seda Zomo King Size Rosa')
+    await transferirLista()
+    await screen.findByText('Sem conexão com o servidor')
+    fireEvent.change(screen.getByLabelText('Quantidade de Seda Zomo King Size Rosa'), { target: { value: '5' } })
+    await transferirLista()
+    await screen.findByText(/Transferido: 1 produto/)
+    acrescentar('OCB King Size Slim Ultimate')
+    await transferirLista()
+    await waitFor(() => expect(m.transferir).toHaveBeenCalledTimes(3))
+    const [a, b, c] = m.transferir.mock.calls.map((x) => x[6])
+    expect(new Set([a, b, c]).size).toBe(3)
+  })
+
+  test('ES-04 · saindo da Frente, a quantidade máxima é o disponível (frente menos o reservado)', async () => {
+    const lista = structuredClone(TRANSF_EXEMPLO)
+    lista[1] = { ...lista[1], origem: 8, reservado: 3 } // Seda Rosa: 11 na Frente, 3 em venda aberta
+    m.listarParaTransferir.mockResolvedValue(lista)
+    abrir('?origem=frente')
+    await screen.findByText('Seda Zomo King Size Brown')
+    expect(screen.getByText(/frente 8 \(\+3 reservados\)/)).toBeInTheDocument()
+    acrescentar('Seda Zomo King Size Rosa')
+    fireEvent.change(screen.getByLabelText('Quantidade de Seda Zomo King Size Rosa'), { target: { value: '9' } })
+    expect(screen.getByText('Há 8 na Frente de loja (3 em venda aberta)')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Transferir/ })[0]).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Quantidade de Seda Zomo King Size Rosa'), { target: { value: '8' } })
+    expect(screen.getAllByRole('button', { name: /^Transferir/ })[0]).toBeEnabled()
   })
 })
