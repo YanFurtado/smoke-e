@@ -23,6 +23,8 @@ export interface Migalha {
 export interface ListagemProps {
   migalhas: Migalha[]
   titulo: ReactNode
+  /** Linha pequena embaixo do título (ex.: "Mostrando resultados para seda" na busca com erro de digitação). */
+  aviso?: ReactNode
   produtos: ProdutoVitrine[]
   carregando: boolean
   erro: string | null
@@ -72,7 +74,7 @@ function SeletorOrdem({ valor, mudar, className }: { valor: Ordem; mudar: (o: Or
   )
 }
 
-export function Listagem({ migalhas, titulo, produtos, carregando, erro, recarregar, vazio }: ListagemProps) {
+export function Listagem({ migalhas, titulo, aviso, produtos, carregando, erro, recarregar, vazio }: ListagemProps) {
   const { loja } = useLojaAtual()
   const computador = useTamanho() === 'computador'
   const [params, setParams] = useSearchParams()
@@ -101,6 +103,7 @@ export function Listagem({ migalhas, titulo, produtos, carregando, erro, recarre
           <p className="mt-1 text-[13px] text-loja-apagado" role="status" aria-live="polite">
             {carregando ? 'Carregando produtos…' : `${n} ${n === 1 ? 'produto' : 'produtos'} na loja ${loja.codigo}`}
           </p>
+          {aviso && !carregando && <p className="mt-0.5 text-[13px] text-loja-secundario">{aviso}</p>}
         </div>
         {computador && <SeletorOrdem valor={filtro.ordem} mudar={(o) => mudar({ ...filtro, ordem: o })} className="w-[220px]" />}
       </div>

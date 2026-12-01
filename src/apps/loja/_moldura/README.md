@@ -88,7 +88,7 @@ export default painel
 
 | `id` | Quem | Abre com | Onde a moldura monta |
 |---|---|---|---|
-| `busca` | E06 | foco ou digitação no campo do topo; "Buscar" no celular | no fim da página (posicione com `fixed` e `top: var(--loja-topo)`). No celular o topo vira só a busca (voltar, campo, limpar) |
+| `busca` | E06 | foco ou digitação no campo do topo; "Buscar" no celular | no fim da página (posicione com `fixed` e `top: var(--loja-topo)`). No celular o topo vira só a busca (voltar e campo com o "x" dentro; a faixa de avisos some). A E06 (`vitrine/E06/`) é o painel: sugestões no tablet e no computador (caixa embaixo do campo, com véu) e tela cheia no celular; a busca roda no navegador (`busca.ts`), a mesma da página de resultado |
 | `categorias` | E07 | "Todas categorias" e "Categorias" da barra de baixo | idem |
 | `carrinho` | E08 | "Carrinho" do topo e da barra de baixo | idem |
 
