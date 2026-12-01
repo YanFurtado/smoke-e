@@ -16,10 +16,29 @@ import {
 import { textoLoja, VERSAO_SISTEMA } from '../../_moldura/constantes'
 import { PERMISSAO_HOST } from '../../_moldura/menu'
 
-/** Só volta para dentro do HOST (evita redirecionar para fora). */
+/** Permissões que deixam o caixa abrir (DAV ou NFC-e). Quem vem do caixa não precisa de host.acessar. */
+export const PERMISSOES_CAIXA = ['caixa.vender', 'nfce.vender'] as const
+
+// Só caminho interno do caixa ou do HOST: nada de URL externa, //, barra invertida, "..", espaço ou tela de entrar.
+const DESTINO_INTERNO = /^\/(caixa|host)(?=$|[/?#])/
+
+/** Para onde ir depois de entrar: o `volta` se for caminho interno do caixa ou do HOST; senão /host. */
 export function destinoDepoisDeEntrar(volta: string | null): string {
-  if (!volta || !volta.startsWith('/host') || volta.startsWith('//') || volta.startsWith('/host/entrar')) return '/host'
+  if (!volta || !DESTINO_INTERNO.test(volta)) return '/host'
+  const caminho = volta.split(/[?#]/)[0]
+  if (/[\\\s]/.test(volta) || /%2f|%5c|%2e/i.test(caminho) || caminho.split('/').some((p) => p === '..' || p === '.')) return '/host'
+  if (/\/entrar(\/|$)/.test(caminho)) return '/host'
   return volta
+}
+
+/** O destino é o caixa? (decide qual permissão o login confere) */
+export function destinoNoCaixa(destino: string): boolean {
+  return /^\/caixa(?=$|[/?#])/.test(destino)
+}
+
+/** Pode seguir para o destino: caixa pede caixa.vender ou nfce.vender; HOST pede host.acessar. */
+export function podeEntrarEm(destino: string, tem: (chave: string) => boolean): boolean {
+  return destinoNoCaixa(destino) ? PERMISSOES_CAIXA.some((k) => tem(k)) : tem(PERMISSAO_HOST)
 }
 
 type SituacaoServidor = 'verificando' | 'conectado' | 'desconectado'
@@ -82,12 +101,15 @@ export default function TelaEntrar() {
     document.title = 'Entrar · Retaguarda · Smoke House'
   }, [])
 
-  const semAcesso = !!sessao && !temPermissao(PERMISSAO_HOST)
+  const destino = destinoDepoisDeEntrar(params.get('volta'))
+  const noCaixa = destinoNoCaixa(destino)
+  const lugar = noCaixa ? 'ao caixa' : 'à Retaguarda'
+  const semAcesso = !!sessao && !podeEntrarEm(destino, temPermissao)
   const veioSemAcesso = (local.state as { semAcesso?: boolean } | null)?.semAcesso === true
 
-  // Já está dentro e pode usar o HOST: segue para onde ia.
+  // Já está dentro e pode usar o destino: segue para onde ia.
   if (sessao && !semAcesso && !enviando) {
-    return <Navigate to={destinoDepoisDeEntrar(params.get('volta'))} replace />
+    return <Navigate to={destino} replace />
   }
 
   const enviar = async (e: FormEvent) => {
@@ -107,15 +129,16 @@ export default function TelaEntrar() {
     setEnviando(true)
     try {
       const s = await entrar({ usuario, senha })
-      if (!temPermissaoEm(s, PERMISSAO_HOST)) {
+      if (!podeEntrarEm(destino, (k) => temPermissaoEm(s, k))) {
         await sair()
         setSenha('')
-        setErros({ geral: `${s.usuario.nome} não tem acesso à Retaguarda. Entre com outro usuário.` })
+        setErros({ geral: `${s.usuario.nome} não tem acesso ${lugar}. Entre com outro usuário.` })
         setEnviando(false)
         return
       }
       usuariosLembrados.lembrar({ login: s.usuario.login, nome: s.usuario.nome })
-      await registrarAcesso('H01', 'entrar')
+      // O log de acessos é do HOST: quem entra para o caixa não grava aqui.
+      if (!noCaixa) await registrarAcesso('H01', 'entrar')
       setEnviando(false) // o próximo render leva para a tela pedida
     } catch (err) {
       const erro = err instanceof ErroSessao ? err : new ErroSessao('desconhecido', 'Não foi possível entrar. Tente de novo')
@@ -131,9 +154,9 @@ export default function TelaEntrar() {
   const aviso: { titulo: string; texto?: string; tom: TomAviso } | null = erros.geral
     ? { titulo: erros.geral, tom: 'erro' }
     : semAcesso && sessao
-      ? { titulo: 'Sem acesso à Retaguarda', texto: `${sessao.usuario.nome} não tem permissão para entrar aqui. Entre com outro usuário.`, tom: 'aviso' }
+      ? { titulo: `Sem acesso ${lugar}`, texto: `${sessao.usuario.nome} não tem permissão para entrar aqui. Entre com outro usuário.`, tom: 'aviso' }
       : veioSemAcesso && !sessao
-        ? { titulo: 'Sem acesso à Retaguarda', texto: 'Entre com um usuário que tenha acesso.', tom: 'aviso' }
+        ? { titulo: `Sem acesso ${lugar}`, texto: 'Entre com um usuário que tenha acesso.', tom: 'aviso' }
         : erroSessao
           ? { titulo: erroSessao.message, texto: 'Entre com outro usuário.', tom: 'erro' }
           : null

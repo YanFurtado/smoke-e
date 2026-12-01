@@ -38,6 +38,7 @@ export function duble(op: OpcoesDuble = {}): Deps & { chamadas: Chamada[]; grava
       gravados[`${bucket}/${caminho}`] = bytes
       return true
     },
+    urlAssinada: async (bucket, caminho, segundos) => `https://storage.test/${bucket}/${caminho}?expira=${segundos}`,
     servico: async (rota, corpo) => {
       chamadas.push({ tipo: 'servico', nome: rota, args: corpo })
       return op.servico?.[rota] ?? { status: 0, corpo: { erro: 'sem dublê' } }
