@@ -70,6 +70,9 @@ test.describe('D11 · Menu principal', () => {
 
   test('celular: os aplicativos ficam no menu ☰ e levam ao Cupom fiscal; sem rolagem lateral', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'celular', 'só celular')
+    // Cupom fiscal (/caixa/nfce) é a venda em modo NFC-e (N01): ela lê as vendas abertas e a próxima NFC-e do terminal
+    await simularRpc(page, 'vendas_abertas', [])
+    await simularRpc(page, 'proxima_nfce', [{ serie: 1, numero: 4823 }])
     await abrir(page, true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     const apps = page.getByRole('navigation', { name: 'Aplicativos' }).filter({ has: page.getByText('Cupom fiscal') })
