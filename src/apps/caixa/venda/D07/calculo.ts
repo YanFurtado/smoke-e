@@ -9,6 +9,8 @@ export interface PagamentoLancado {
   tipo: string
   aceitaTroco: boolean
   valor: number
+  /** Só no PRAZO (D08): parcelas e 1º vencimento ('AAAA-MM-DD') que vão em p_prazo. */
+  prazo?: { parcelas: number; primeiroVencimento: string }
 }
 
 export interface FormaCaixa {

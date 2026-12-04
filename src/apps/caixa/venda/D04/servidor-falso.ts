@@ -43,7 +43,7 @@ interface VendaFalsa {
   troco: number
   credito_troca: number
   observacao: string | null
-  pagamentos: { forma_id: string; forma: string; tipo: string; valor: number }[]
+  pagamentos: { forma_id: string; forma: string; tipo: string; valor: number; parcelas?: number }[]
   finalizada_em: string | null
   cliente: { id: string; nome: string; documento: string | null } | null
   itens: ItemFalso[]
@@ -87,6 +87,25 @@ export const PRODUTOS_TESTE: ProdutoFalso[] = [
   { id: 'p-9001', codigo: 9001, descricao: 'Narguilé Triton Mini', codigo_barras: '7898950239001', preco: 189, frente: 1, fundo: 3, minimo: 0 },
 ]
 
+/** Cliente a prazo do banco de mentira: limite e as parcelas em aberto (o disponível e o vencido saem daí, como em ficha_cliente). */
+export interface ClientePrazoFalso {
+  limite: number
+  bloqueadoPrazo?: boolean
+  /** "Bloquear vendas" do cadastro. */
+  bloqueado?: boolean
+  /** Parcelas em aberto: principal e vencimento ('AAAA-MM-DD'). */
+  emAberto?: { valor: number; vencimento: string }[]
+}
+
+export interface TituloFalso {
+  venda_id: string
+  cliente_id: string
+  parcela: number
+  total_parcelas: number
+  vencimento: string
+  valor: number
+}
+
 export type MudancaFalsa = { tabela: 'vendas' | 'reservas'; venda: { id: string; terminal_id: string; loja_id: string; tipo: string } }
 
 export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lojaId = 'loja-pnz') {
@@ -98,7 +117,14 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
   const saldoCliente = new Map<string, number>()
   const tokens = new Map<string, string>() // token -> ação autorizada (uso único)
   // Configurações da loja que o banco consulta (os testes ligam e desligam)
-  const config = { sobraViraCredito: true }
+  const config = { sobraViraCredito: true, prazoLigada: true, prazoMaxParcelas: 3, hoje: '2026-12-01' }
+  // D08: clientes a prazo, os títulos que as vendas a prazo geraram e as tokens que já passaram dos 2 minutos
+  const clientesPrazo = new Map<string, ClientePrazoFalso>()
+  const titulos: TituloFalso[] = []
+  const tokensVencidos = new Set<string>()
+  const tokensUsados = new Set<string>()
+  /** Quem fez a venda tem venda.prazo_cliente_vencido (o banco aceita sem a senha de outro). */
+  const usuario = { liberaVencido: false }
   // Falhas de rede de mentira: o banco gravou, mas a resposta não chegou
   const falhas = { perderRespostaDoFinalizar: false }
   const centavos = (n: number) => Math.round(n * 100)
@@ -328,7 +354,7 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
 
     formas(clienteId?: string | null) {
       const saldo = clienteId ? (saldoCliente.get(clienteId) ?? 0) : 0
-      return FORMAS_TESTE.filter((f) => f.tipo !== 'credito_cliente' || saldo > 0).map((f, i) => ({
+      return FORMAS_TESTE.filter((f) => (f.tipo !== 'credito_cliente' || saldo > 0) && (f.tipo !== 'prazo' || config.prazoLigada)).map((f, i) => ({
         ...f,
         ordem: i,
         permite_parcelar: f.tipo === 'credito',
@@ -341,6 +367,51 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       return [{ id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' }]
     },
 
+    /** D08: o cliente passa a ter limite e parcelas em aberto. */
+    definirPrazo(clienteId: string, prazo: ClientePrazoFalso) {
+      clientesPrazo.set(clienteId, prazo)
+    },
+
+    /** Como ficha_cliente.prazo: disponível = limite − em aberto (nunca negativo); vencido = há parcela vencida antes de hoje. */
+    prazoDoCliente(clienteId: string) {
+      const c = clientesPrazo.get(clienteId)
+      if (!c) return null
+      const aberto = (c.emAberto ?? []).reduce((s, t) => s + centavos(t.valor), 0)
+      return {
+        limite: c.limite,
+        em_aberto: aberto / 100,
+        disponivel: Math.max(centavos(c.limite) - aberto, 0) / 100,
+        bloqueado: !!c.bloqueadoPrazo,
+        vencido: (c.emAberto ?? []).some((t) => t.vencimento < config.hoje),
+        clienteBloqueado: !!c.bloqueado,
+      }
+    },
+
+    /**
+     * ficha_cliente com o limite e as parcelas que este banco de mentira conhece (definirPrazo): limite, em aberto, disponível,
+     * bloqueios e vencido. Cliente sem cadastro a prazo aqui: devolve a ficha de base (a da D13 dos testes) como veio.
+     */
+    comPrazo<F extends { bloqueado: boolean; prazo: object }>(base: F, clienteId: string): F {
+      const prazo = api.prazoDoCliente(clienteId)
+      if (!prazo) return base
+      const { clienteBloqueado, ...resto } = prazo
+      return { ...base, bloqueado: clienteBloqueado, prazo: resto }
+    },
+
+    titulos,
+
+    /** As autorizações dadas até agora passaram dos 2 minutos: o banco recusa com token_expirado. */
+    expirarTokens() {
+      for (const t of tokens.keys()) tokensVencidos.add(t)
+    },
+
+    /** O usuário que vende tem a permissão de liberar cliente com parcela vencida (supervisor ao caixa). */
+    liberarVencidoSemSenha(sim = true) {
+      usuario.liberaVencido = sim
+    },
+
+    hoje: () => config.hoje,
+
     autorizar(acao: string, autorizadorId: string, senha: string) {
       if (autorizadorId !== 'u-carla') throw new ErroFalso('autorizador_inexistente', 'Escolha quem autoriza')
       if (senha !== '1234') throw new ErroFalso('senha_incorreta', 'Senha incorreta')
@@ -350,7 +421,15 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
     },
 
     /** As mesmas regras de dinheiro, estoque e número de finalizar_venda (0320), numa "transação" só. */
-    finalizar(vendaId: string, pagamentos: { forma_id: string; valor: number }[], desconto = 0, acrescimo = 0, tokenDesconto?: string | null) {
+    finalizar(
+      vendaId: string,
+      pagamentos: { forma_id: string; valor: number }[],
+      desconto = 0,
+      acrescimo = 0,
+      tokenDesconto?: string | null,
+      tokenPrazo?: string | null,
+      prazo?: { parcelas?: number; primeiro_vencimento?: string } | null,
+    ) {
       const v = aberta(vendaId)
       if (!ativos(v).length) throw new ErroFalso('venda_vazia', 'A venda não tem itens')
       for (const pid of new Set(ativos(v).map((i) => i.produto_id))) {
@@ -381,6 +460,8 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
       let semTroco = 0
       let trocoMax = 0
       let credito = 0
+      let nPrazo = 0
+      let valorPrazo = 0
       const gravar: VendaFalsa['pagamentos'] = []
       for (const pg of pagamentos) {
         const f = FORMAS_TESTE.find((x) => x.id === pg.forma_id)
@@ -392,19 +473,66 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
           credito += valor
           if (credito > centavos(saldoCliente.get(v.cliente.id) ?? 0)) throw new ErroFalso('credito_insuficiente', 'O valor passa do saldo do cliente')
         }
-        if (f.tipo === 'prazo') throw new ErroFalso('prazo_desligado', 'Venda a prazo desligada')
+        if (f.tipo === 'prazo') {
+          nPrazo++
+          valorPrazo += valor
+        }
         if (f.aceita_troco) trocoMax += valor
         else semTroco += valor
         if (semTroco > restante) throw new ErroFalso('valor_acima_restante', `${f.nome} não aceita troco: o valor não pode passar do restante`)
         pago += valor
-        gravar.push({ forma_id: f.id, forma: f.nome, tipo: f.tipo, valor: valor / 100 })
+        gravar.push({ forma_id: f.id, forma: f.nome, tipo: f.tipo, valor: valor / 100, ...(f.tipo === 'prazo' ? { parcelas: parcelasDoPrazoFalso(prazo) } : {}) })
       }
       if (pago < restante) throw new ErroFalso('pagamento_incompleto', `Falta pagar R$ ${((restante - pago) / 100).toFixed(2).replace('.', ',')}`)
       const troco = pago - restante
       if (troco > trocoMax) throw new ErroFalso('troco_invalido', 'Troco só em forma que aceita troco')
+      // PRAZO (D08): as mesmas regras e a mesma ordem de finalizar_venda
+      const parcelasPrazo = prazo?.parcelas ?? 1
+      const primeiroPrazo = prazo?.primeiro_vencimento ?? somarDiasIso(config.hoje, 30)
+      if (nPrazo > 1) throw new ErroFalso('prazo_repetido', 'Só um pagamento PRAZO por venda')
+      if (nPrazo === 1) {
+        if (!config.prazoLigada) throw new ErroFalso('prazo_desligado', 'Venda a prazo desligada')
+        if (!v.cliente) throw new ErroFalso('cliente_obrigatorio', 'Venda a prazo exige o cliente identificado (F1)')
+        const c = clientesPrazo.get(v.cliente.id) ?? { limite: 0 }
+        const ficha = api.prazoDoCliente(v.cliente.id) ?? { limite: 0, em_aberto: 0, disponivel: 0, vencido: false }
+        if (c.bloqueado) throw new ErroFalso('cliente_bloqueado', 'Vendas bloqueadas, fale com o gerente')
+        if (c.bloqueadoPrazo) throw new ErroFalso('prazo_bloqueado', 'Cliente bloqueado para venda a prazo')
+        if (centavos(c.limite) <= 0) throw new ErroFalso('sem_limite', 'Cliente sem limite para venda a prazo')
+        if (valorPrazo > centavos(ficha.disponivel)) {
+          throw new ErroFalso('acima_do_limite', `Acima do disponível: pode comprar a prazo até R$ ${ficha.disponivel.toFixed(2).replace('.', ',')}`)
+        }
+        if (ficha.vencido && !usuario.liberaVencido) {
+          if (!tokenPrazo) throw new ErroFalso('senha_supervisor', 'Esta função pede a senha do supervisor', 'venda.prazo_cliente_vencido')
+          if (tokensUsados.has(tokenPrazo)) throw new ErroFalso('token_usado', 'Esta autorização já foi usada. Peça a senha de novo')
+          if (tokens.get(tokenPrazo) !== 'venda.prazo_cliente_vencido') throw new ErroFalso('token_invalido', 'Autorização inválida. Peça a senha de novo')
+          if (tokensVencidos.has(tokenPrazo)) throw new ErroFalso('token_expirado', 'A autorização expirou. Peça a senha de novo')
+        }
+        if (parcelasPrazo < 1 || parcelasPrazo > config.prazoMaxParcelas) throw new ErroFalso('parcelas_invalidas', `Parcelas: até ${config.prazoMaxParcelas}x`)
+        if (primeiroPrazo <= config.hoje || primeiroPrazo > somarDiasIso(config.hoje, 120)) {
+          throw new ErroFalso('vencimento_invalido', 'O primeiro vencimento precisa ser depois de hoje e até 120 dias')
+        }
+      }
       if (sobra > 0 && config.sobraViraCredito && !v.cliente) throw new ErroFalso('cliente_obrigatorio', 'A sobra da troca vira crédito: identifique o cliente (F1)')
       // passou tudo: número da loja, baixa da frente, pagamentos, crédito
       const numero = ++numeroDav
+      if (nPrazo === 1) {
+        if (tokenPrazo && clientesPrazo.get(v.cliente!.id) && api.prazoDoCliente(v.cliente!.id)!.vencido && !usuario.liberaVencido) {
+          tokens.delete(tokenPrazo) // uso único
+          tokensUsados.add(tokenPrazo)
+        }
+        // cada parcela vira um título do cliente; a última leva o resto dos centavos (como finalizar_venda)
+        const cada = Math.round(valorPrazo / parcelasPrazo)
+        for (let i = 1; i <= parcelasPrazo; i++) {
+          titulos.push({
+            venda_id: v.id,
+            cliente_id: v.cliente!.id,
+            parcela: i,
+            total_parcelas: parcelasPrazo,
+            vencimento: somarMesesIso(primeiroPrazo, i - 1),
+            valor: (i < parcelasPrazo ? cada : valorPrazo - cada * (parcelasPrazo - 1)) / 100,
+          })
+        }
+      }
       for (const it of ativos(v)) catalogo.find((x) => x.id === it.produto_id)!.frente -= it.quantidade
       // Desligada a configuração, a sobra da troca soma ao troco (finalizar_venda) em vez de virar crédito do cliente
       const sobraCredito = config.sobraViraCredito ? sobra : 0
@@ -453,6 +581,23 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
   }
 
   return api
+}
+
+/** Só para o banco de mentira (o app calcula as datas em D08/calculo.ts, e os testes comparam as duas contas). */
+function parcelasDoPrazoFalso(prazo?: { parcelas?: number } | null) {
+  return prazo?.parcelas ?? 1
+}
+function somarDiasIso(iso: string, dias: number) {
+  const [a, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(a, m - 1, d + dias)).toISOString().slice(0, 10)
+}
+function somarMesesIso(iso: string, meses: number) {
+  const [a, m, d] = iso.split('-').map(Number)
+  const alvo = a * 12 + (m - 1) + meses
+  const ano = Math.floor(alvo / 12)
+  const mes = (alvo % 12) + 1
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate()
+  return `${ano}-${String(mes).padStart(2, '0')}-${String(Math.min(d, ultimo)).padStart(2, '0')}`
 }
 
 export type ServidorFalso = ReturnType<typeof criarServidorFalso>

@@ -448,13 +448,14 @@ describe('D07 · Formas de pagamento', () => {
     expect(estado.finalizar[0].p_pagamentos).toEqual([])
   })
 
-  it('VE-05 · PRAZO aparece na lista e avisa que chega com a D08', async () => {
+  it('VE-05 · PRAZO aparece na lista e, sem cliente, a D08 pede o F1 em vez de lançar (o resto do fluxo é da D08, em D08/D08.test.tsx)', async () => {
     vendaDe100()
     montar()
     await esperar()
     await abrirPagamento()
     await lancar('PRAZO', '100')
-    expect(within(janela()).getByText('Venda a prazo chega na próxima etapa (D08)')).toBeInTheDocument()
+    expect(within(janela()).getByText('Venda a prazo exige o cliente identificado')).toBeInTheDocument()
+    expect(within(janela()).queryByRole('button', { name: /^Remover PRAZO/ })).not.toBeInTheDocument()
     expect(estado.finalizar).toHaveLength(0)
   })
 
