@@ -74,19 +74,19 @@ export async function colaboradorVendaBalcao(args: Args<'colaborador_venda_balca
   return await chamar('colaborador_venda_balcao', args)
 }
 
-/** Compromissos do período (tipos: captacao, reuniao, fornecedor, pagamento, campanha, folga).
+/** Compromissos do período (tipos: captacao, reuniao, fornecedor, pagamento, campanha, folga). Só das lojas que o usuário vê (e dos compromissos das duas).
  * Telas: O07,O02 · situação: pronta */
 export async function donosAgenda(args: Args<'donos_agenda'>): Promise<Retorno<'donos_agenda'>> {
   return await chamar('donos_agenda', args)
 }
 
-/** Colaboradores com loja, meta, comissão, vendido e pedidos no período, comissão a pagar e tarefas.
+/** Colaboradores com loja, meta, comissão (e se é própria), vendido, pedidos, pedidos concluídos e ticket médio no período, comissão a pagar, comissão paga no período e tarefas.
  * Telas: O06 · situação: pronta */
 export async function donosEquipe(args?: Args<'donos_equipe'>): Promise<Retorno<'donos_equipe'>> {
   return await chamar('donos_equipe', args)
 }
 
-/** Receita, descontos, custo real dos produtos, despesas (contas a pagar) por categoria, a pagar e comissões a pagar.
+/** Receita, descontos, custo real dos produtos, despesas (contas a pagar) por categoria, a pagar (até 500, com a_pagar_total = quantas contas abertas existem) e comissões a pagar. Só das lojas que o usuário vê.
  * Telas: O03 · situação: pronta */
 export async function donosFinanceiro(args?: Args<'donos_financeiro'>): Promise<DonosFinanceiro> {
   return (await chamar('donos_financeiro', args)) as unknown as DonosFinanceiro
@@ -104,7 +104,7 @@ export async function donosPedidos(args?: Args<'donos_pedidos'>): Promise<Retorn
   return await chamar('donos_pedidos', args)
 }
 
-/** Faturamento (PDV + site) por loja, origem e dia, ticket médio, top 5, pedidos abertos e próximos eventos. Período: hoje, semana, mes, ano. Loja: PNZ, LEM ou ALL.
+/** Faturamento (PDV + site) por loja, origem e dia, ticket médio, top 5, pedidos abertos e próximos eventos. Período: hoje, semana, mes, ano. Loja: PNZ, LEM ou ALL. Só das lojas que o usuário vê.
  * Telas: O02 · situação: pronta */
 export async function donosVisaoGeral(args?: Args<'donos_visao_geral'>): Promise<DonosVisaoGeral> {
   return (await chamar('donos_visao_geral', args)) as unknown as DonosVisaoGeral
@@ -116,7 +116,7 @@ export async function ecoColaboradorDoLink(args: Args<'eco_colaborador_do_link'>
   return await chamar('eco_colaborador_do_link', args)
 }
 
-/** Exclui o compromisso.
+/** Exclui o compromisso (precisa existir e ser de loja que o usuário vê; o das duas lojas exige ver as duas).
  * Telas: O07 · situação: pronta */
 export async function excluirEventoAgenda(args: Args<'excluir_evento_agenda'>): Promise<Retorno<'excluir_evento_agenda'>> {
   return await chamar('excluir_evento_agenda', args)
@@ -164,25 +164,25 @@ export async function lojaPedidoPorUuid(args: Args<'loja_pedido_por_uuid'>): Pro
   return ((await chamar('loja_pedido_por_uuid', args)) as unknown as PedidoCriado[])[0] ?? null
 }
 
-/** Marca como pagas as comissões a receber do colaborador e devolve o total.
+/** Marca como pagas as comissões a receber do colaborador e devolve o total. p_total_esperado (o total que o dono viu): se vier e for diferente do total a receber no momento, recusa total_mudou (detalhe = o total de agora) e não paga. Idempotente por p_uuid_local: repetir o mesmo uuid devolve o total já pago; o uuid com outros dados é recusado (uuid_local_em_uso). Não cria lançamento no Caixa geral.
  * Telas: O06,O03 · situação: pronta */
 export async function pagarComissoes(args: Args<'pagar_comissoes'>): Promise<Retorno<'pagar_comissoes'>> {
   return await chamar('pagar_comissoes', args)
 }
 
-/** Comissão %, margem estimada, desconto Pix, 3 por 2, horários e prazo de entrega da loja.
+/** Comissão %, margem estimada, desconto Pix, 3 por 2, horários e prazo de entrega da loja. Gravar tira a marca de provisório da loja.
  * Telas: O08 · situação: pronta */
 export async function salvarAjustesLoja(args: Args<'salvar_ajustes_loja'>): Promise<Retorno<'salvar_ajustes_loja'>> {
   return await chamar('salvar_ajustes_loja', args)
 }
 
-/** Bairro atendido e taxa de entrega.
+/** Bairro atendido e taxa de entrega. Edição de bairro que não existe na loja é recusada (bairro_inexistente); nome repetido na loja, bairro_repetido. Gravar tira a marca de provisório do bairro.
  * Telas: O08 · situação: pronta */
 export async function salvarBairroEntrega(args: Args<'salvar_bairro_entrega'>): Promise<Retorno<'salvar_bairro_entrega'>> {
   return await chamar('salvar_bairro_entrega', args)
 }
 
-/** Nome, loja (PNZ/LEM), link (slug), PIN 4-6 números (guardado com bcrypt), meta, comissão própria, cor, ativo, usuário do PDV.
+/** Nome, loja (PNZ/LEM), link (slug), PIN 4-6 números (guardado com bcrypt), meta, comissão própria, cor, ativo, usuário do PDV (existente e da loja). Na edição exige acesso à loja atual e à de destino.
  * Telas: O06,O08 · situação: pronta */
 export async function salvarColaborador(args: Args<'salvar_colaborador'>): Promise<Retorno<'salvar_colaborador'>> {
   return await chamar('salvar_colaborador', args)
@@ -194,13 +194,13 @@ export async function salvarDadosPublicosLoja(args: Args<'salvar_dados_publicos_
   return await chamar('salvar_dados_publicos_loja', args)
 }
 
-/** Novo compromisso ou edição: titulo, tipo, data, hora, loja (PNZ, LEM, ALL), responsável.
+/** Novo compromisso ou edição: titulo, tipo, data, hora, loja (PNZ, LEM, ALL), responsável. Compromisso de uma loja exige ver a loja; o das duas (ALL) exige ver as duas. Na edição, sem a chave loja mantém a loja.
  * Telas: O07 · situação: pronta */
 export async function salvarEventoAgenda(args: Args<'salvar_evento_agenda'>): Promise<Retorno<'salvar_evento_agenda'>> {
   return await chamar('salvar_evento_agenda', args)
 }
 
-/** Nova tarefa para o colaborador, edição ou exclusão.
+/** Nova tarefa para o colaborador, edição ou exclusão. O colaborador (ou o dono da tarefa) precisa ser de loja que o usuário vê; tarefa que não existe é recusada (tarefa_inexistente).
  * Telas: O06 · situação: pronta */
 export async function salvarTarefa(args: Args<'salvar_tarefa'>): Promise<Retorno<'salvar_tarefa'>> {
   return await chamar('salvar_tarefa', args)

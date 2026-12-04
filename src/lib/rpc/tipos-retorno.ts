@@ -544,7 +544,10 @@ export interface DonosFinanceiro {
   custo_produtos: number
   despesas: number
   despesas_por_categoria: { categoria: string; total: number }[]
+  /** Contas abertas, as de vencimento mais próximo primeiro, até 500. */
   a_pagar: { id: Uuid; descricao: string; categoria: string; loja: string; valor: number; vencimento: DataISO }[]
+  /** Quantas contas abertas existem de fato (sem o limite de 500 da lista): a tela avisa quando passa do que mostra. */
+  a_pagar_total: number
   comissoes_a_pagar: number
 }
 
