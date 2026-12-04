@@ -15,7 +15,8 @@
 */
 import type { Page } from '@playwright/test'
 import { simularRpc } from '@testes/e2e/utilitarios/teste'
-import { equipeExemplo, filtrarPedidos, financeiroExemplo, pedidoAbertoExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
+import type { CompromissoAgenda } from './dados'
+import { agendaExemplo, bairrosExemplo, configLojaExemplo, CONTAS_EXEMPLO, equipeExemplo, filtrarAgenda, filtrarPedidos, financeiroExemplo, pedidoAbertoExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
 
 export const AGORA_E2E = '2026-11-30T10:00:00-03:00'
 
@@ -92,9 +93,25 @@ export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
   await page.route(/\/auth\/v1\/logout/, (route) =>
     route.fulfill({ status: 204, headers: { 'access-control-allow-origin': route.request().headers()['origin'] ?? '*', 'access-control-allow-headers': '*' } }),
   )
-  await page.route(/\/rest\/v1\/(lojas|terminais)(\?|$)/, (route) => {
-    const lojas = route.request().url().includes('/lojas')
-    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: lojas ? LOJAS_E2E : [] })
+  // leituras diretas de tabela (lojas, terminais, contas): com a resposta de preflight do CORS
+  const lerTabela = (rota: RegExp, resposta: (url: URL) => unknown) =>
+    page.route(rota, (route) => {
+      const req = route.request()
+      const h = req.headers()
+      const cors = {
+        'access-control-allow-origin': h['origin'] ?? '*',
+        'access-control-allow-credentials': 'true',
+        'access-control-allow-methods': 'GET,OPTIONS',
+        'access-control-allow-headers': h['access-control-request-headers'] ?? '*',
+      }
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+      return route.fulfill({ status: 200, headers: cors, json: resposta(new URL(req.url())) })
+    })
+  await lerTabela(/\/rest\/v1\/lojas(\?|$)/, () => LOJAS_E2E)
+  await lerTabela(/\/rest\/v1\/terminais(\?|$)/, () => [])
+  await lerTabela(/\/rest\/v1\/contas(\?|$)/, (url) => {
+    const loja = url.searchParams.get('loja_id')?.replace('eq.', '')
+    return CONTAS_EXEMPLO.filter((c) => !loja || c.loja_id === loja).sort((a, b) => a.nome.localeCompare(b.nome)) // order=nome, como o banco
   })
   const sessao = await simularRpc(page, 'minha_sessao', minhaSessaoE2E(permissoes, nome))
   // sem tempo real nos testes: o canal do Realtime nunca abre
@@ -112,5 +129,69 @@ export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
     if (a.p_situacao) pedidosTrocados.set(a.p_pedido_id, a.p_situacao)
     return null
   })
-  return { sessao, geral, financeiro, pedidos, pedido, equipe, atualizar, pedidosTrocados }
+  const pagarConta = await simularRpc(page, 'pagar_conta', null)
+  const salvarConta = await simularRpc(page, 'salvar_conta_pagar', 'cp-novo')
+  // Equipe (O06): gravações simuladas, só guardam o que a tela mandou
+  const salvarColaborador = await simularRpc(page, 'salvar_colaborador', 'c-novo')
+  const salvarTarefa = await simularRpc(page, 'salvar_tarefa', 't-novo')
+  const pagarComissoes = await simularRpc(page, 'pagar_comissoes', 29.57)
+  // Agenda (O07): a lista acompanha o que o teste agenda e exclui (o banco da VPS nunca recebe escrita)
+  const eventosNovos: CompromissoAgenda[] = []
+  const eventosExcluidos = new Set<string>()
+  const agenda = await simularRpc(page, 'donos_agenda', (c) =>
+    filtrarAgenda([...agendaExemplo(), ...eventosNovos].filter((e) => !eventosExcluidos.has(e.id)), c as { p_de: string; p_ate: string; p_loja?: string }),
+  )
+  const salvarEvento = await simularRpc(page, 'salvar_evento_agenda', (c) => {
+    const d = (c as { p_dados: { titulo: string; tipo: string; data: string; hora: string | null; loja: string; responsavel: string | null } }).p_dados
+    const id = `ag-novo-${eventosNovos.length + 1}`
+    eventosNovos.push({ id, titulo: d.titulo, tipo: d.tipo, data: d.data, hora: d.hora ? `${d.hora}:00` : null, loja: d.loja, responsavel: d.responsavel })
+    return id
+  })
+  const excluirEvento = await simularRpc(page, 'excluir_evento_agenda', (c) => {
+    eventosExcluidos.add((c as { p_id: string }).p_id)
+    return null
+  })
+  // Ajustes (O08): loja_config e bairros_entrega são lidos das tabelas; a leitura acompanha o que o teste grava
+  const siglaDaLoja = (url: URL) => LOJAS_E2E.find((l) => l.id === url.searchParams.get('loja_id')?.replace('eq.', ''))?.codigo ?? ''
+  const configMudada = new Map<string, Record<string, unknown>>()
+  const bairrosMudados = new Map<string, { id: string; nome: string; taxa: number; ativo: boolean; provisorio: boolean }[]>()
+  const bairrosDa = (sigla: string) => bairrosMudados.get(sigla) ?? bairrosExemplo(sigla)
+  await lerTabela(/\/rest\/v1\/loja_config(\?|$)/, (url) => {
+    const sigla = siglaDaLoja(url)
+    return [{ ...configLojaExemplo(sigla), ...configMudada.get(sigla) }]
+  })
+  await lerTabela(/\/rest\/v1\/bairros_entrega(\?|$)/, (url) => [...bairrosDa(siglaDaLoja(url))].sort((a, b) => a.nome.localeCompare(b.nome))) // order=nome, como o banco
+  const salvarAjustes = await simularRpc(page, 'salvar_ajustes_loja', (c) => {
+    const a = c as { p_loja: string; p_dados: Record<string, unknown> }
+    configMudada.set(a.p_loja, { ...configMudada.get(a.p_loja), ...a.p_dados })
+    return null
+  })
+  const salvarBairro = await simularRpc(page, 'salvar_bairro_entrega', (c) => {
+    const a = c as { p_id: string | null; p_loja: string; p_nome: string; p_taxa: number; p_ativo: boolean }
+    const lista = bairrosDa(a.p_loja)
+    const id = a.p_id ?? `b-novo-${lista.length + 1}`
+    const linha = { id, nome: a.p_nome, taxa: a.p_taxa, ativo: a.p_ativo, provisorio: false }
+    bairrosMudados.set(a.p_loja, a.p_id ? lista.map((b) => (b.id === id ? { ...b, ...linha, provisorio: b.provisorio } : b)) : [...lista, linha])
+    return id
+  })
+  return {
+    sessao,
+    geral,
+    financeiro,
+    pedidos,
+    pedido,
+    equipe,
+    atualizar,
+    pedidosTrocados,
+    pagarConta,
+    salvarConta,
+    salvarColaborador,
+    salvarTarefa,
+    pagarComissoes,
+    agenda,
+    salvarEvento,
+    excluirEvento,
+    salvarAjustes,
+    salvarBairro,
+  }
 }

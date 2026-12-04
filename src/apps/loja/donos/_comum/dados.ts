@@ -27,6 +27,17 @@ export interface ColaboradorEquipe {
   tarefas: { id: string; texto: string; feita: boolean }[]
 }
 
+/** Um compromisso como o donos_agenda devolve: data 'AAAA-MM-DD', hora 'HH:MM:SS' (ou null: dia todo) e loja PNZ, LEM ou ALL (as duas). */
+export interface CompromissoAgenda {
+  id: string
+  loja: string
+  titulo: string
+  tipo: string
+  data: string
+  hora: string | null
+  responsavel: string | null
+}
+
 export const SITUACAO_ATIVA = 'ativos'
 
 export async function listarPedidos(args: { loja: string; situacao?: string; busca?: string }): Promise<PedidoSite[]> {
@@ -53,6 +64,19 @@ export async function comissaoDoPedido(pedidoId: string): Promise<ComissaoDoPedi
   const { data, error } = await supabase.from('comissoes').select('valor, pct, situacao').eq('pedido_id', pedidoId).maybeSingle()
   if (error || !data) return null
   return { valor: Number(data.valor), pct: Number(data.pct), situacao: data.situacao as ComissaoDoPedido['situacao'] }
+}
+
+export interface ContaFinanceira {
+  id: string
+  nome: string
+  tipo: string
+}
+
+/** Contas da loja de onde sai o dinheiro de uma conta paga (Caixa, Pix, Banco). Leitura direta de `contas` (RLS: lojas visíveis). */
+export async function contasDaLoja(lojaId: string): Promise<ContaFinanceira[]> {
+  const { data, error } = await supabase.from('contas').select('id, nome, tipo').eq('loja_id', lojaId).eq('ativa', true).order('nome')
+  if (error) throw new Error('Não foi possível ler as contas da loja')
+  return (data ?? []) as ContaFinanceira[]
 }
 
 /** Comissões a pagar das duas lojas (independe do período). */

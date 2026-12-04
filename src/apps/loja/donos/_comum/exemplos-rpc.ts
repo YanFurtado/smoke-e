@@ -4,7 +4,7 @@
   novembro de 2026, "hoje" = 30/11/2026 10:00 (fuso -03:00). A tela de verdade lê o banco.
 */
 import type { DonosFinanceiro, DonosVisaoGeral, PedidoSite } from '@/lib/rpc'
-import type { ColaboradorEquipe } from './dados'
+import type { ColaboradorEquipe, CompromissoAgenda } from './dados'
 
 export const HOJE_EXEMPLO = '2026-11-30'
 
@@ -58,6 +58,14 @@ export function visaoGeralExemplo(loja = 'ALL'): DonosVisaoGeral {
   }
 }
 
+/** Contas ativas de cada loja (tabela contas), de onde sai o dinheiro de uma conta paga. */
+export const CONTAS_EXEMPLO = [
+  { id: 'conta-pnz-caixa', loja_id: 'loja-pnz', nome: 'Caixa PNZ', tipo: 'caixa' },
+  { id: 'conta-pnz-banco', loja_id: 'loja-pnz', nome: 'Banco PNZ', tipo: 'banco' },
+  { id: 'conta-lem-caixa', loja_id: 'loja-lem', nome: 'Caixa LEM', tipo: 'caixa' },
+  { id: 'conta-lem-banco', loja_id: 'loja-lem', nome: 'Banco LEM', tipo: 'banco' },
+]
+
 export function financeiroExemplo(): DonosFinanceiro {
   return {
     de: '2026-11-01',
@@ -79,7 +87,11 @@ export function financeiroExemplo(): DonosFinanceiro {
       { id: 'cp-1', descricao: 'Aluguel da loja', categoria: 'Aluguel', loja: 'PNZ', valor: 3500, vencimento: '2026-11-10' },
       { id: 'cp-2', descricao: 'Aluguel da loja', categoria: 'Aluguel', loja: 'LEM', valor: 3200, vencimento: '2026-11-10' },
       { id: 'cp-3', descricao: 'Reposição de sedas (distribuidor)', categoria: 'Fornecedor', loja: 'PNZ', valor: 2150, vencimento: '2026-11-10' },
-      { id: 'cp-4', descricao: 'Tráfego pago (Meta Ads)', categoria: 'Marketing', loja: 'PNZ', valor: 1076, vencimento: '2026-11-30' },
+      { id: 'cp-4', descricao: 'Reposição Tattoo Supply', categoria: 'Fornecedor', loja: 'LEM', valor: 1780, vencimento: '2026-11-12' },
+      { id: 'cp-5', descricao: 'Energia', categoria: 'Energia', loja: 'PNZ', valor: 640, vencimento: '2026-11-15' },
+      { id: 'cp-6', descricao: 'Energia', categoria: 'Energia', loja: 'LEM', valor: 580, vencimento: '2026-11-15' },
+      { id: 'cp-7', descricao: 'Internet e sistema', categoria: 'Internet', loja: 'PNZ', valor: 189, vencimento: '2026-11-20' },
+      { id: 'cp-8', descricao: 'Tráfego pago (Meta Ads)', categoria: 'Marketing', loja: 'PNZ', valor: 1076, vencimento: '2026-11-30' },
     ],
     comissoes_a_pagar: 96.28,
   }
@@ -238,6 +250,65 @@ export function equipeExemplo(): ColaboradorEquipe[] {
   ]
 }
 
+/** Compromissos de novembro e começo de dezembro de 2026 (agenda_eventos), do jeito que o donos_agenda devolve. */
+export function agendaExemplo(): CompromissoAgenda[] {
+  const ev = (id: string, data: string, hora: string | null, titulo: string, tipo: string, loja: string, responsavel: string | null): CompromissoAgenda => ({ id, data, hora, titulo, tipo, loja, responsavel })
+  return [
+    ev('ag-01', '2026-11-02', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-02', '2026-11-09', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-03', '2026-11-10', '10:00:00', 'Captação de conteúdo da vitrine', 'captacao', 'PNZ', 'João'),
+    ev('ag-04', '2026-11-12', '14:00:00', 'Entrega do distribuidor', 'fornecedor', 'PNZ', null),
+    ev('ag-05', '2026-11-14', null, 'Folga · Carla', 'folga', 'PNZ', 'Carla'),
+    ev('ag-06', '2026-11-16', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-07', '2026-11-18', '15:00:00', 'Captação Tattoo Supply', 'captacao', 'LEM', 'Bia'),
+    ev('ag-08', '2026-11-20', '09:00:00', 'Dia da Consciência Negra', 'campanha', 'ALL', null),
+    ev('ag-09', '2026-11-23', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-10', '2026-11-27', '08:00:00', 'Black Friday (se aprovada)', 'campanha', 'ALL', 'Donos'),
+    ev('ag-11', '2026-11-30', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-12', '2026-11-30', '17:00:00', 'Pagamento de comissões', 'pagamento', 'ALL', 'Donos'),
+    ev('ag-13', '2026-12-07', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-14', '2026-12-07', '17:00:00', 'Pagamento de comissões', 'pagamento', 'ALL', 'Donos'),
+  ]
+}
+
+/** O mesmo recorte do banco (donos_agenda): do dia `p_de` ao `p_ate`, da loja pedida e das duas lojas; por data e hora (sem hora primeiro). */
+export function filtrarAgenda(lista: CompromissoAgenda[], a: { p_de: string; p_ate: string; p_loja?: string }): CompromissoAgenda[] {
+  const todas = !a.p_loja || a.p_loja === 'ALL'
+  return lista
+    .filter((e) => e.data >= a.p_de && e.data <= a.p_ate && (todas || e.loja === 'ALL' || e.loja === a.p_loja))
+    .sort((x, y) => x.data.localeCompare(y.data) || (x.hora ?? '').localeCompare(y.hora ?? ''))
+}
+
+/** loja_config de cada loja, como a tabela devolve (valores iniciais do banco: horários e prazo do site atual, ainda provisórios na PNZ). */
+export function configLojaExemplo(sigla: string) {
+  return {
+    comissao_pct: 5,
+    margem_estimada_pct: 45,
+    desconto_pix_pct: 5,
+    promo_3por2: true,
+    horarios: sigla === 'PNZ' ? { semana: [8, 23], domingo: [10, 22] } : { semana: [8, 24], domingo: [10, 22] },
+    eta: sigla === 'PNZ' ? '20 a 60 min' : 'no mesmo dia',
+    provisorio: sigla === 'PNZ',
+  }
+}
+
+/** bairros_entrega da loja (a PNZ tem os do protótipo, provisórios; a LEM ainda não tem nenhum). */
+export function bairrosExemplo(sigla: string) {
+  if (sigla !== 'PNZ') return []
+  const bairros: [string, number][] = [
+    ['Areia Branca', 7],
+    ['Centro', 5],
+    ['Cidade Universitária', 8],
+    ['Dom Avelar', 9],
+    ['Gercino Coelho', 9],
+    ['Jardim Maravilha', 8],
+    ['João de Deus', 9],
+    ['José e Maria', 8],
+    ['Vila Eduardo', 6],
+  ]
+  return bairros.map(([nome, taxa], i) => ({ id: `b-${i + 1}`, nome, taxa, ativo: true, provisorio: true }))
+}
+
 /** Para o `vi.mock('@/lib/rpc', ...)` dos testes das telas dos donos: devolve as respostas de exemplo e registra o que foi chamado. */
 export function rpcDonosExemplo() {
   const situacoes = new Map<string, string>()
@@ -246,6 +317,7 @@ export function rpcDonosExemplo() {
     donosFinanceiro: async () => financeiroExemplo(),
     donosPedidos: async (a?: { p_loja?: string; p_situacao?: string; p_busca?: string }) => filtrarPedidos(PEDIDOS_EXEMPLO, a, situacoes),
     donosEquipe: async () => equipeExemplo(),
+    donosAgenda: async (a: { p_de: string; p_ate: string; p_loja?: string }) => filtrarAgenda(agendaExemplo(), a),
     donosPedido: async (a: { p_pedido_id: string }) => pedidoAbertoExemplo(a.p_pedido_id, situacoes),
     situacoes,
   }

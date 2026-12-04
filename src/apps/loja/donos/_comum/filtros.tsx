@@ -36,6 +36,15 @@ export function periodoDaUrl(valor: string | null): PeriodoFiltro {
   return valor === 'hoje' || valor === 'semana' || valor === 'ano' ? valor : 'mes'
 }
 
+/**
+ * Telas de uma loja só (Ajustes): "Duas lojas" vira a primeira loja que a pessoa enxerga; uma loja da URL que ela não
+ * enxerga também. Sem nenhuma loja, null.
+ */
+export function lojaEscolhida(loja: LojaFiltro, visiveis: string[]): string | null {
+  if (loja !== 'ALL' && visiveis.includes(loja)) return loja
+  return visiveis[0] ?? null
+}
+
 export function nomeDaLoja(loja: LojaFiltro): string {
   return loja === 'ALL' ? 'Duas lojas' : `Loja ${loja}`
 }
@@ -129,15 +138,21 @@ function Segmentos<T extends string>({
   )
 }
 
-/** Barra de filtros: loja (só para quem vê as duas) e, se pedido, o período. */
-export function FiltrosDonos({ periodo = true, className }: { periodo?: boolean; className?: string }) {
+/**
+ * Barra de filtros: loja (só para quem vê as duas) e, se pedido, o período.
+ * `umaLoja`: sem "Duas lojas", para as telas que mexem numa loja por vez (Ajustes).
+ */
+export function FiltrosDonos({ periodo = true, umaLoja, className }: { periodo?: boolean; umaLoja?: boolean; className?: string }) {
   const { sessao } = useSessao()
   const f = useFiltros()
   const verLojas = (sessao?.lojas.length ?? 2) > 1
   if (!verLojas && !periodo) return null
+  const visiveis = (sessao?.lojas ?? []).map((l) => l.sigla)
+  const opcoes = umaLoja ? LOJAS_FILTRO.filter((o) => o.valor !== 'ALL' && visiveis.includes(o.valor)) : LOJAS_FILTRO
+  const lojaAtual = umaLoja ? ((lojaEscolhida(f.loja, visiveis) ?? f.loja) as LojaFiltro) : f.loja
   return (
     <div className={cx('flex flex-wrap gap-3', className)}>
-      {verLojas && <Segmentos rotulo="Loja" opcoes={LOJAS_FILTRO} valor={f.loja} aoEscolher={f.definirLoja} />}
+      {verLojas && <Segmentos rotulo="Loja" opcoes={opcoes} valor={lojaAtual} aoEscolher={f.definirLoja} />}
       {periodo && <Segmentos rotulo="Período" opcoes={PERIODOS} valor={f.periodo} aoEscolher={f.definirPeriodo} />}
     </div>
   )
