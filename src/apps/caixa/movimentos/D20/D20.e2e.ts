@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../../tests/e2e/utilitarios/teste'
 
 const AGORA = '2026-11-24T17:45:00-03:00'
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const vitrine = (url: string) => `/src/apps/caixa/_moldura/vitrine/index.html?url=${encodeURIComponent(url)}`
 const INFO = {
   terminal: { id: 'term-pnz-01', numero: 1, nome: 'Terminal 01', serie_nfce: 1, ativo: true },
@@ -43,7 +44,7 @@ test.describe('D20 · Sangria e suprimento', () => {
     if (testInfo.project.name === 'computador') await page.keyboard.press('Enter')
     else await janela.getByRole('button', { name: /Confirmar/ }).tap()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    expect(chamadas).toEqual([{ p_caixa_id: 'cx-1', p_valor: 800, p_justificativa: 'Depósito no banco', p_destino: 'conta_banco' }])
+    expect(chamadas).toEqual([{ p_caixa_id: 'cx-1', p_valor: 800, p_justificativa: 'Depósito no banco', p_destino: 'conta_banco', p_uuid_local: expect.stringMatching(UUID) }])
     if (testInfo.project.name === 'celular') expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 
@@ -79,7 +80,33 @@ test.describe('D20 · Sangria e suprimento', () => {
     else await senha.getByRole('button', { name: /Autorizar/ }).tap()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(autorizar[0]).toMatchObject({ p_acao: 'caixa.suprimento', p_autorizador_id: 'u-carla', p_senha: '4321' })
-    expect(chamadas.at(-1)).toMatchObject({ p_caixa_id: 'cx-1', p_valor: 100, p_token: 'tok-1' })
+    expect(chamadas.at(-1)).toMatchObject({ p_caixa_id: 'cx-1', p_valor: 100, p_token: 'tok-1', p_uuid_local: expect.stringMatching(UUID) })
+    // sem token e com token, a mesma operação: o mesmo uuid
+    expect(new Set(chamadas.map((c) => c.p_uuid_local)).size).toBe(1)
+  })
+
+  test('CX-02 · resposta perdida: avisa "Sem resposta do servidor" e confirmar de novo manda o mesmo uuid', { tag: '@captura' }, async ({ page }, testInfo) => {
+    const janela = await abrir(page, 'sangria')
+    const chamadas: Record<string, unknown>[] = []
+    await page.route('**/rest/v1/rpc/sangria', async (r, req) => {
+      if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': req.headers()['origin'] ?? '*', 'access-control-allow-headers': '*' } })
+      chamadas.push(req.postDataJSON() as Record<string, unknown>)
+      // a primeira chega ao banco mas a resposta se perde; a repetição recebe a sangria que já existe
+      if (chamadas.length === 1) return r.abort('connectionreset')
+      return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': req.headers()['origin'] ?? '*' }, json: 'mov-1' })
+    })
+    await janela.getByRole('textbox', { name: 'Valor' }).fill('800,00')
+    await janela.getByRole('textbox', { name: 'Justificativa' }).fill('Depósito no banco')
+    await janela.getByRole('button', { name: /Confirmar/ }).click()
+    await expect(janela.getByText('Sem resposta do servidor')).toBeVisible()
+    await expect(janela.getByText('A sangria pode já ter sido gravada. Confirme de novo: o banco não lança duas vezes')).toBeVisible()
+    await capturarTela(page, 'D20-sem-resposta', testInfo, { paginaInteira: false })
+    await janela.getByRole('button', { name: /Confirmar/ }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(chamadas).toHaveLength(2)
+    expect(chamadas[1].p_uuid_local).toMatch(UUID)
+    expect(chamadas[1].p_uuid_local).toBe(chamadas[0].p_uuid_local)
+    if (testInfo.project.name === 'celular') expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 
   test('CX-02 · Esc fecha a janela', async ({ page }, testInfo) => {

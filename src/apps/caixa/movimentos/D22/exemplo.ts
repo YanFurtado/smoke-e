@@ -12,6 +12,7 @@ export const FORMAS = {
   prazo: 'f-prazo',
 } as const
 
+// Como o resumo_caixa da 1020: por forma o esperado (dinheiro = gaveta) vem sempre; a diferença só existe quando a forma foi informada.
 export function resumoExemplo(mudar: Partial<ResumoCaixa> = {}): ResumoCaixa {
   return {
     caixa_id: 'cx-1',
@@ -23,12 +24,12 @@ export function resumoExemplo(mudar: Partial<ResumoCaixa> = {}): ResumoCaixa {
     fechado_automaticamente: false,
     fundo_troco: 200,
     por_forma: [
-      { forma_id: FORMAS.dinheiro, forma: 'Dinheiro', tipo: 'dinheiro', vendas: 1209.5, recebido_clientes: 50, total: 1259.5, soma_na_gaveta: true, informado: null },
-      { forma_id: FORMAS.pix, forma: 'Pix', tipo: 'pix', vendas: 2016, recebido_clientes: 0, total: 2016, soma_na_gaveta: false, informado: null },
-      { forma_id: FORMAS.debito, forma: 'Débito', tipo: 'debito', vendas: 1142.8, recebido_clientes: 0, total: 1142.8, soma_na_gaveta: false, informado: null },
-      { forma_id: FORMAS.credito, forma: 'Crédito', tipo: 'credito', vendas: 1968.4, recebido_clientes: 0, total: 1968.4, soma_na_gaveta: false, informado: null },
-      { forma_id: FORMAS.credito_cliente, forma: 'Crédito do cliente', tipo: 'credito_cliente', vendas: 60, recebido_clientes: 0, total: 60, soma_na_gaveta: false, informado: null },
-      { forma_id: FORMAS.prazo, forma: 'PRAZO', tipo: 'prazo', vendas: 280.35, recebido_clientes: 0, total: 280.35, soma_na_gaveta: false, informado: null },
+      { forma_id: FORMAS.dinheiro, forma: 'Dinheiro', tipo: 'dinheiro', vendas: 1209.5, recebido_clientes: 50, total: 1259.5, soma_na_gaveta: true, informado: null, esperado: 734.5, diferenca: null },
+      { forma_id: FORMAS.pix, forma: 'Pix', tipo: 'pix', vendas: 2016, recebido_clientes: 0, total: 2016, soma_na_gaveta: false, informado: null, esperado: 2016, diferenca: null },
+      { forma_id: FORMAS.debito, forma: 'Débito', tipo: 'debito', vendas: 1142.8, recebido_clientes: 0, total: 1142.8, soma_na_gaveta: false, informado: null, esperado: 1142.8, diferenca: null },
+      { forma_id: FORMAS.credito, forma: 'Crédito', tipo: 'credito', vendas: 1968.4, recebido_clientes: 0, total: 1968.4, soma_na_gaveta: false, informado: null, esperado: 1968.4, diferenca: null },
+      { forma_id: FORMAS.credito_cliente, forma: 'Crédito do cliente', tipo: 'credito_cliente', vendas: 60, recebido_clientes: 0, total: 60, soma_na_gaveta: false, informado: null, esperado: 60, diferenca: null },
+      { forma_id: FORMAS.prazo, forma: 'PRAZO', tipo: 'prazo', vendas: 280.35, recebido_clientes: 0, total: 280.35, soma_na_gaveta: false, informado: null, esperado: 280.35, diferenca: null },
     ],
     vendido_dav: 4806.7,
     vendido_nfce: 1939,

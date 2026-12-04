@@ -1,8 +1,10 @@
 // Regras de exibição da H03. Nenhuma conta de dinheiro de caixa mora aqui: vendido, sistema, informado,
 // diferença e totais vêm do banco (caixas_do_dia, resumo_caixa). Aqui só se escolhe o que mostrar.
-// Exceções declaradas (nenhuma é regra de dinheiro, são conferências em centavos inteiros):
-//   somaDoVendido  a soma da coluna Vendido (a especificação manda ela bater com Vendas por período);
-//   diferencaCega  informado − sistema no fechamento cego, que o banco ainda não manda pronto (pedido no relatório).
+// Fechamento cego (migração 1020): o banco manda por forma `esperado` e `diferenca` (informado − esperado) e, no resumo,
+// `informado_total`, `esperado_total` e `diferenca_total`. A tela mostra esses números; caixa fechado antes da 1020 (retrato
+// sem eles) mostra "—", nunca zero.
+// Exceção declarada (não é regra de dinheiro, é uma conferência em centavos inteiros):
+//   somaDoVendido  a soma da coluna Vendido (a especificação manda ela bater com Vendas por período, totais.total_caixa).
 import type { ResumoCaixa } from '@/lib/rpc'
 import type { CaixaDoDia } from './fonte'
 import { diaLocal } from './formato'
@@ -51,11 +53,11 @@ export function conferirComRelatorio(soma: number, totalRelatorio: number): Conf
 export interface LinhaConferencia {
   chave: string
   rotulo: string
-  /** O que o sistema calculou. */
-  sistema: number
+  /** O que o sistema esperava; null quando o banco não mandou (fechamento cego de antes da 1020). */
+  sistema: number | null
   /** O que o operador informou; null enquanto o caixa está aberto e ninguém informou. */
   informado: number | null
-  /** informado − sistema; null junto com informado. */
+  /** informado − sistema, como o banco calculou; null quando o banco não mandou. */
   diferenca: number | null
   origem: 'divergencia' | 'cego' | 'conferido' | 'aberto'
   /** Linha que não compõe o Total recebido (PRAZO, Crédito do cliente). */
@@ -67,9 +69,11 @@ function nomeDaForma(f: { forma: string; tipo: string }): string {
   return f.tipo === 'prazo' ? 'PRAZO' : f.forma
 }
 
-/** informado − sistema em centavos inteiros (só o fechamento cego precisa; a divergência já traz a diferença). */
-export function diferencaCega(informado: number, sistema: number): number {
-  return (emCentavos(informado) - emCentavos(sistema)) / 100
+/** Número do banco, ou null quando não veio (campo ausente, null ou texto que não é número): nunca 0 nem NaN. */
+function numeroOuNull(v: unknown): number | null {
+  if (v == null || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
 }
 
 const ativaDaForma = (divs: Divergencia[], formaId: string): Divergencia | undefined => [...divs].reverse().find((d) => d.forma_id === formaId)
@@ -77,7 +81,8 @@ const ativaDaForma = (divs: Divergencia[], formaId: string): Divergencia | undef
 /**
  * Linhas da conferência por forma (sistema × informado × diferença), todas lidas do resumo do banco.
  *  - divergência lançada: sistema, contado e diferença são os da própria divergência (dinheiro compara com a gaveta);
- *  - fechamento cego: o que o operador contou em cada forma;
+ *  - fechamento cego: o que o operador contou em cada forma, com o esperado e a diferença que o banco calculou (dinheiro compara
+ *    com a gaveta, como a divergência);
  *  - caixa fechado sem divergência: o informado é o do sistema, diferença zero;
  *  - caixa aberto: sem informado ainda.
  * Desfeita a divergência, a forma volta a mostrar o valor do sistema.
@@ -94,7 +99,9 @@ export function linhasConferencia(r: ResumoCaixa): LinhaConferencia[] {
       return { chave: f.forma_id, rotulo, sistema: d.valor_sistema, informado: d.valor_contado, diferenca: d.diferenca, origem: 'divergencia', foraDoTotal }
     }
     if (f.informado != null) {
-      return { chave: f.forma_id, rotulo: nomeDaForma(f), sistema: f.total, informado: f.informado, diferenca: diferencaCega(f.informado, f.total), origem: 'cego', foraDoTotal }
+      const esperado = numeroOuNull(f.esperado)
+      const rotulo = f.tipo === 'dinheiro' && esperado != null ? 'Dinheiro (gaveta)' : nomeDaForma(f)
+      return { chave: f.forma_id, rotulo, sistema: esperado, informado: f.informado, diferenca: numeroOuNull(f.diferenca), origem: 'cego', foraDoTotal }
     }
     if (fechado) return { chave: f.forma_id, rotulo: nomeDaForma(f), sistema: f.total, informado: f.total, diferenca: 0, origem: 'conferido', foraDoTotal }
     return { chave: f.forma_id, rotulo: nomeDaForma(f), sistema: f.total, informado: null, diferenca: null, origem: 'aberto', foraDoTotal }
@@ -105,6 +112,22 @@ export function linhasConferencia(r: ResumoCaixa): LinhaConferencia[] {
     linhas.push({ chave: d.forma_id, rotulo: d.forma, sistema: d.valor_sistema, informado: d.valor_contado, diferenca: d.diferenca, origem: 'divergencia' })
   }
   return linhas
+}
+
+export interface TotalConferido {
+  esperado: number | null
+  informado: number | null
+  diferenca: number | null
+}
+
+/**
+ * Total da conferência do fechamento cego, como o banco manda (esperado_total, informado_total, diferenca_total: só as formas
+ * informadas que contam no total recebido). null quando o caixa não é cego (ninguém informou valores). Campo que o banco não
+ * mandou (retrato de antes da 1020) fica null e a tela mostra "—".
+ */
+export function totalConferido(r: ResumoCaixa): TotalConferido | null {
+  if (!r.por_forma.some((f) => f.informado != null)) return null
+  return { esperado: numeroOuNull(r.esperado_total), informado: numeroOuNull(r.informado_total), diferenca: numeroOuNull(r.diferenca_total) }
 }
 
 /** Divergências em vigor, da mais antiga para a mais nova (o banco já tira as desfeitas). */

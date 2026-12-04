@@ -2,6 +2,9 @@
 // se a venda já tem cliente, vem preenchido), valor, forma em que recebeu, observação opcional e a senha do
 // administrador. O banco grava o valor como saldo do cliente, marca no caixa aberto (entra no fechamento
 // daquele caixa; em dinheiro soma na gaveta) e confere a autorização (caixa.credito_cliente).
+// Envio: trava síncrona contra duplo envio e p_uuid_local (migração 1010): um uuid por operação, o mesmo em toda nova
+// tentativa. Se a resposta se perde, a janela avisa e o operador confirma de novo; o banco devolve o lançamento já feito,
+// sem creditar o cliente outra vez (ver ../D20/operacao.ts). A senha do administrador gera um token novo a cada tentativa.
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Aviso, Botao, Campo, CampoSelecao, cx, Icone, Janela, reais, Tecla, useTeclas } from '@/ui'
 import { ErroRpc } from '@/lib/rpc'
@@ -9,6 +12,7 @@ import { useSessaoCaixa } from '@/apps/caixa/_moldura'
 import { useSituacaoCaixa } from '@/apps/caixa/movimentos/D01'
 import { filtrarValor, formatarValor, lerValor } from '@/apps/caixa/movimentos/D01/formato'
 import { CampoTexto } from '@/apps/caixa/movimentos/D20/CampoTexto'
+import { centavosDaChave, pedeSenhaDeNovo, useOperacaoUnica } from '@/apps/caixa/movimentos/D20/operacao'
 import { IdentificarCliente } from '@/apps/caixa/clientes/D13'
 import { CadastroRapido } from '@/apps/caixa/clientes/D14'
 import { useSessao } from '@/lib/sessao'
@@ -65,6 +69,11 @@ function JanelaAberta({ aoFechar, aoConcluir, clienteInicial = null }: Omit<Jane
   const [senha, setSenha] = useState('')
   const [erros, setErros] = useState<Erros>({})
   const [enviando, setEnviando] = useState(false)
+  // A última resposta se perdeu: o banco pode ter creditado. Confirmar de novo manda o mesmo uuid.
+  const [incerto, setIncerto] = useState(false)
+  // Trava síncrona: dois Enter no mesmo instante não passam (o estado do React só vale no próximo render).
+  const trava = useRef(false)
+  const operacao = useOperacaoUnica()
   const [f1, setF1] = useState(!clienteInicial)
   const [f2, setF2] = useState<string | null>(null)
 
@@ -107,7 +116,7 @@ function JanelaAberta({ aoFechar, aoConcluir, clienteInicial = null }: Omit<Jane
 
   async function enviar(e?: FormEvent) {
     e?.preventDefault()
-    if (enviando || fechado || !caixa) return
+    if (trava.current || enviando || fechado || !caixa) return
     const novos: Erros = {}
     if (!cliente) novos.cliente = 'Escolha o cliente'
     if (v == null || v <= 0) novos.valor = 'Informe um valor maior que zero'
@@ -119,8 +128,10 @@ function JanelaAberta({ aoFechar, aoConcluir, clienteInicial = null }: Omit<Jane
       else if (novos.senha) campoSenha.current?.focus()
       return
     }
+    trava.current = true
     setEnviando(true)
-    const motivo = `Crédito de ${reais(v as number).replace(/ /g, ' ')} para ${cliente!.nome}`
+    const motivo = `Crédito de ${reais(v as number).replace(/\u00a0/g, ' ')} para ${cliente!.nome}`
+    const dados = { caixaId: caixa.id, clienteId: cliente!.id, valor: v as number, formaId, observacao: observacao.trim() || undefined }
     try {
       let token: string | null = null
       if (pedeSenha) {
@@ -133,7 +144,22 @@ function JanelaAberta({ aoFechar, aoConcluir, clienteInicial = null }: Omit<Jane
           return
         }
       }
-      const id = await lancar({ caixaId: caixa.id, clienteId: cliente!.id, valor: v as number, formaId, observacao: observacao.trim() || undefined, token })
+      // A mesma operação (caixa, cliente, valor, forma e observação) tem sempre o mesmo uuid.
+      const uuidLocal = operacao.uuid(JSON.stringify([dados.caixaId, dados.clienteId, centavosDaChave(dados.valor), dados.formaId, dados.observacao ?? null]))
+      let id: string
+      try {
+        id = await lancar({ ...dados, token, uuidLocal })
+      } catch (falha) {
+        if (operacao.falhou(falha) === 'incerta') {
+          // Não adivinha: confirmar de novo manda o mesmo uuid e o banco responde se já creditou.
+          setIncerto(true)
+          return
+        }
+        setIncerto(false)
+        throw falha
+      }
+      operacao.encerrar()
+      setIncerto(false)
       aoConcluir?.(id, cliente!, v as number)
       aoFechar()
     } catch (falha) {
@@ -141,11 +167,18 @@ function JanelaAberta({ aoFechar, aoConcluir, clienteInicial = null }: Omit<Jane
       if (erro.codigo === 'senha_administrador' || erro.codigo === 'senha_supervisor') {
         setPedeSenha(true)
         setErros({ senha: 'Esta função pede a senha do administrador' })
+      } else if (pedeSenhaDeNovo(erro)) {
+        // O token não serve mais: pede a senha de novo (o uuid é o mesmo).
+        setSenha('')
+        setErros({ senha: erro.message })
+        campoSenha.current?.focus()
       } else if (erro.codigo === 'valor_invalido') setErros({ valor: erro.message })
       else if (erro.codigo === 'forma_invalida') setErros({ forma: erro.message })
       else if (erro.codigo === 'cliente_inexistente') setErros({ cliente: erro.message })
+      else if (erro.codigo === 'uuid_local_em_uso') setErros({ geral: `${erro.message}. Confira o saldo do cliente antes de lançar de novo` })
       else setErros({ geral: erro.message })
     } finally {
+      trava.current = false
       setEnviando(false)
     }
   }
@@ -168,6 +201,11 @@ function JanelaAberta({ aoFechar, aoConcluir, clienteInicial = null }: Omit<Jane
         <form id={idForm} onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-4">
           {fechado && <Aviso tom="erro" titulo="Caixa fechado">Abra o caixa para lançar o crédito do cliente.</Aviso>}
           {erros.geral && <Aviso tom="erro" titulo={erros.geral} />}
+          {incerto && (
+            <Aviso tom="aviso" titulo="Sem resposta do servidor">
+              O crédito pode já ter sido lançado. Confirme de novo: o banco não credita duas vezes
+            </Aviso>
+          )}
 
           <div className="flex flex-col gap-1">
             <span className="text-celula leading-4 text-secundario">Cliente</span>

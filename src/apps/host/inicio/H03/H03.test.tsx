@@ -8,7 +8,7 @@ import { comoTexto, criarSaidaMemoria, usarSaida, type SaidaMemoria } from '@/li
 import { definirSessaoTeste } from '@/lib/sessao/testes'
 import { renderComRoteador } from '@testes/unit/utilitarios/render'
 import { usarFonteH03 } from './fonte'
-import { criarFonteMemoriaH03, DIVERGENCIA_ANA, type FonteMemoriaH03, type OpcoesMemoriaH03 } from './memoria'
+import { criarFonteMemoriaH03, DIVERGENCIA_ANA, FORMA, resumoCego, resumosExemplo, type FonteMemoriaH03, type OpcoesMemoriaH03 } from './memoria'
 import rota from './rota'
 import Tela from './Tela'
 
@@ -153,7 +153,47 @@ describe('RT-01 · H03 Caixas', () => {
     expect(fonte.chamadas).toContain('resumo:cx-ana')
   })
 
+  describe('fechamento cego (migração 1020)', () => {
+    const semDivergencia = () => ({ ...resumosExemplo()['cx-ana'], divergencias: [] })
+    const informados = { [FORMA.dinheiro]: 402, [FORMA.pix]: 318.1, [FORMA.debito]: 146.9, [FORMA.credito]: 85, [FORMA.prazo]: 50, [FORMA.creditoCliente]: 0 }
+
+    it('RT-01 · mostra o esperado, o informado e a diferença que o banco mandou, e o total conferido', async () => {
+      await abrir({ resumos: { ...resumosExemplo(), 'cx-ana': resumoCego(semDivergencia(), informados) } })
+      fireEvent.click(linha(/Ana/))
+      const tabela = within(await conferencia()).getByRole('table', { name: 'Conferência por forma de pagamento' })
+      const dinheiro = within(tabela).getByRole('row', { name: /Dinheiro \(gaveta\)/ })
+      expect(dinheiro).toHaveTextContent('412,00402,00−10,00')
+      expect(within(tabela).getByRole('row', { name: /^Pix/ })).toHaveTextContent('318,40318,10−0,30')
+      // esperado_total, informado_total e diferenca_total: só as formas informadas que contam no total recebido
+      const total = within(tabela).getByRole('row', { name: /Total conferido/ })
+      expect(total).toHaveTextContent('962,30952,00−10,30')
+      expect(within(total).getByText('−10,30')).toHaveClass('text-erro')
+      // o Total recebido do banco continua como era
+      expect(within(tabela).getByRole('row', { name: /Total recebido/ })).toHaveTextContent('962,30')
+    })
+
+    it('RT-01 · caixa fechado antes da 1020 (retrato sem esperado, diferença e totais): "—" no lugar, sem zero nem NaN', async () => {
+      const antigo = resumoCego(semDivergencia(), informados, { retratoAntigo: true })
+      await abrir({ resumos: { ...resumosExemplo(), 'cx-ana': antigo } })
+      fireEvent.click(linha(/Ana/))
+      const c = await conferencia()
+      const tabela = within(c).getByRole('table', { name: 'Conferência por forma de pagamento' })
+      const dinheiro = within(tabela).getByRole('row', { name: /^Dinheiro/ })
+      expect(dinheiro).toHaveTextContent('—402,00—')
+      expect(within(tabela).getByRole('row', { name: /Total conferido/ })).toHaveTextContent('———')
+      expect(c.textContent).not.toMatch(/NaN|Infinity|undefined|null/)
+    })
+
+    it('RT-01 · caixa sem fechamento cego não ganha a linha de total conferido', async () => {
+      await abrir()
+      fireEvent.click(linha(/Ana/))
+      const tabela = within(await conferencia()).getByRole('table', { name: 'Conferência por forma de pagamento' })
+      expect(within(tabela).queryByRole('row', { name: /Total conferido/ })).toBeNull()
+    })
+  })
+
   it('RT-01 · divergência em vigor: forma, valor, motivo, quem lançou e até quando dá para desfazer', async () => {
+
     await abrir()
     fireEvent.click(linha(/Ana/))
     const c = await conferencia()

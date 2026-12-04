@@ -74,6 +74,41 @@ test.describe('D22 · Fechamento de caixa', () => {
     expect(chamadas).toEqual([{ p_caixa_id: 'cx-1' }])
   })
 
+  test('CX-06 · fechamento cego: só a contagem na tela, sem esperado, diferença nem totais', { tag: '@captura' }, async ({ page }, testInfo) => {
+    await preparar(page, { cego: true })
+    await abrir(page)
+    await expect(page.getByText('Fechamento cego · digite o que contou')).toBeVisible()
+    const corpo = await page.locator('body').innerText()
+    for (const v of ['6.361,70', '4.806,70', '1.939,00', '734,50', '1.259,50', '2.016,00', '1.142,80', '280,35']) expect(corpo).not.toContain(v)
+    expect(corpo).not.toMatch(/Sistema|Esperado|Diferença|Total recebido|Dinheiro na gaveta|Comprovante/)
+    await expect(page.getByRole('checkbox', { name: 'Divergência' })).toHaveCount(0)
+    if (testInfo.project.name === 'celular') {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    }
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await capturarTela(page, 'D22-cego', testInfo, { paginaInteira: testInfo.project.name === 'celular' })
+  })
+
+  test('CX-06 · fechamento cego: o contado de cada forma vai ao servidor e só depois de confirmar aparecem os valores', async ({ page }, testInfo) => {
+    await preparar(page, { cego: true })
+    const chamadas = await simularRpc(page, 'fechar_caixa', resumoExemplo({ fechado_em: '2026-11-24T18:12:00-03:00' }))
+    await abrir(page)
+    const contado: Record<string, string> = { Dinheiro: '734,5', Pix: '2016', Débito: '1142,8', Crédito: '1968,4', 'Crédito do cliente': '60', 'PRAZO (líquido)': '280,35' }
+    for (const [rotulo, v] of Object.entries(contado)) await page.getByLabel(rotulo, { exact: true }).fill(v)
+    const botao = page.getByRole('button', { name: 'Fechar caixa' }).filter({ visible: true })
+    if (testInfo.project.use.hasTouch) await botao.tap()
+    else await botao.click()
+    const sn = page.getByRole('dialog')
+    await expect(sn.getByText('Fechamento cego: o sistema confere o que você contou.')).toBeVisible()
+    expect(await page.locator('body').innerText()).not.toContain('6.361,70')
+    if (testInfo.project.name === 'computador') await page.keyboard.press('Enter')
+    else await sn.getByRole('button', { name: 'Fechar caixa' }).tap()
+    await expect(page.getByText('Fechado às 18:12 de 24/11/2026.', { exact: false })).toBeVisible()
+    expect(chamadas).toEqual([
+      { p_caixa_id: 'cx-1', p_valores_informados: { [FORMAS.dinheiro]: 734.5, [FORMAS.pix]: 2016, [FORMAS.debito]: 1142.8, [FORMAS.credito]: 1968.4, [FORMAS.credito_cliente]: 60, [FORMAS.prazo]: 280.35 } },
+    ])
+  })
+
   test('CX-06 · venda aberta bloqueia: "Há venda em andamento" vindo do servidor', async ({ page }) => {
     await preparar(page, { resumo: resumoExemplo({ vendas_abertas: 1 }) })
     await abrir(page)

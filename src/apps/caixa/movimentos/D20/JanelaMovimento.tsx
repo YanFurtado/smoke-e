@@ -5,8 +5,9 @@
 // a gravação é repetida com o token.
 // D20b (P9): a sangria escolhe o destino. "Pagamento a fornecedor" pede a conta a pagar em aberto e o banco dá
 // baixa nela na mesma transação da sangria.
-// Envio: as RPCs não aceitam p_uuid_local, então o duplo envio é travado na hora (useRef) e, se a resposta se perde,
-// a janela relê o caixa no banco antes de dizer qualquer coisa e só libera depois dessa leitura (ver envio.ts).
+// Envio: o duplo envio é travado na hora (useRef) e a gravação leva p_uuid_local (migração 1010): um uuid por operação, o
+// mesmo em toda nova tentativa. Se a resposta se perde, a janela avisa e o operador confirma de novo; o banco devolve a
+// sangria ou o suprimento já feito, sem lançar outra vez e sem pedir o token de novo (ver operacao.ts).
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Aviso, Botao, Campo, cx, Janela, reais, SenhaSupervisor } from '@/ui'
 import { ErroRpc } from '@/lib/rpc'
@@ -27,7 +28,7 @@ import {
 } from '@/apps/caixa/movimentos/D20b'
 import { lancarMovimento, lerCaixa, listarAutorizadores, pedirToken, type Autorizador, type TipoMovimento } from './banco'
 import { CampoTexto } from './CampoTexto'
-import { acharMovimentoGravado, respostaIncerta } from './envio'
+import { centavosDaChave, pedeSenhaDeNovo, useOperacaoUnica } from './operacao'
 
 export interface JanelaMovimentoProps {
   tipo: TipoMovimento
@@ -59,11 +60,6 @@ interface PedidoSenha {
   administrador: boolean
 }
 
-/** Resposta perdida: `lendo` enquanto o banco é relido; sem `lendo` a leitura falhou e o envio segue travado. */
-interface Incerto {
-  lendo: boolean
-}
-
 function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps, 'aberta'>) {
   const idForm = useId()
   const sessao = useSessaoCaixa()
@@ -82,24 +78,24 @@ function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps,
   const [senha, setSenha] = useState<PedidoSenha | null>(null)
   const [erroSenha, setErroSenha] = useState<string | undefined>()
   const [conferindo, setConferindo] = useState(false)
-  const [incerto, setIncerto] = useState<Incerto | null>(null)
+  // A última resposta se perdeu: o banco pode ter gravado. Confirmar de novo manda o mesmo uuid.
+  const [incerto, setIncerto] = useState(false)
   // Trava síncrona: dois Enter no mesmo instante não passam (o estado do React só vale no próximo render).
   const trava = useRef(false)
-  // Movimentos que o caixa já tinha ao abrir a janela: o que aparecer a mais, com os mesmos dados, é deste envio.
-  const antes = useRef<Set<string>>(new Set())
-  // A leitura que confere o envio perdido não respondeu: a trava fica até ela responder.
-  const conferenciaPendente = useRef(false)
   const carregandoContas = useRef(false)
+  const operacao = useOperacaoUnica()
+  // O token de uso único da última tentativa que ficou sem resposta (vale só para os mesmos dados). Se a primeira chegou ao banco,
+  // a repetição devolve o movimento antes de conferir o token; se não chegou, o token ainda serve (2 minutos).
+  const tokenGuardado = useRef<{ chave: string; token: string } | null>(null)
+  // A senha pedida foi a do administrador? (a recusa do token não diz, e a janela da senha precisa do título certo)
+  const senhaDoAdministrador = useRef(false)
 
   const caixaId = caixa?.id ?? null
   const lojaId = info?.loja?.id ?? null
   useEffect(() => {
     if (!caixaId) return
     lerCaixa(caixaId)
-      .then((c) => {
-        setGaveta(c.gaveta)
-        antes.current = new Set(c.movimentos.map((m) => m.id))
-      })
+      .then((c) => setGaveta(c.gaveta))
       .catch(() => setGaveta(null))
   }, [caixaId])
 
@@ -121,7 +117,7 @@ function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps,
 
   const conta = contas?.find((c) => c.id === contaId)
   const fechado = situacao !== 'aberto' && situacao !== 'carregando'
-  const bloqueado = fechado || !!incerto
+  const bloqueado = fechado
   const titulo = TITULO[tipo]
   const nomeMovimento = tipo === 'sangria' ? 'a sangria' : 'o suprimento'
   const gravado = tipo === 'sangria' ? 'gravada' : 'gravado'
@@ -134,50 +130,41 @@ function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps,
     aoFechar()
   }
 
-  /** Dados do envio como o banco vai gravar, para achar o movimento de volta se a resposta se perder. */
-  function esperado() {
-    return { tipo, valor: lerValor(valor) as number, justificativa: justificativa.trim(), destino: tipo === 'sangria' ? destino : null }
-  }
-
-  /** Relê o caixa no banco. Achou o movimento: gravou. Não achou: não gravou e pode confirmar de novo. Não leu: segue travado. */
-  async function conferir() {
-    trava.current = true
-    conferenciaPendente.current = false
-    setIncerto({ lendo: true })
-    const esp = esperado()
-    try {
-      const lido = await lerCaixa(caixaId as string)
-      const achado = acharMovimentoGravado(lido.movimentos, antes.current, esp)
-      if (achado) {
-        trava.current = false
-        concluir(achado.id, esp.valor)
-        return
-      }
-      setGaveta(lido.gaveta)
-      trava.current = false
-      setIncerto(null)
-      setErros({ geral: `O servidor não respondeu e ${nomeMovimento} não foi ${gravado}. Pode confirmar de novo` })
-    } catch {
-      conferenciaPendente.current = true
-      setIncerto({ lendo: false })
-    }
+  /** Os dados que o banco compara numa repetição: a mesma operação tem a mesma chave e, portanto, o mesmo uuid. */
+  function chaveDaOperacao(): string {
+    const v = lerValor(valor)
+    return JSON.stringify([tipo, caixaId, v == null ? null : centavosDaChave(v), justificativa.trim(), tipo === 'sangria' ? destino : null, fornecedor ? (conta?.id ?? null) : null])
   }
 
   async function gravar(token: string | null) {
     const v = lerValor(valor) as number
     const j = justificativa.trim()
+    const chave = chaveDaOperacao()
+    const uuid = operacao.uuid(chave)
+    let id: string
     try {
-      const id =
+      id =
         fornecedor && conta
-          ? await lancarSangriaFornecedor(caixaId as string, conta.id, v, j, token)
-          : await lancarMovimento(tipo, caixaId as string, v, j, token)
-      concluir(id, v)
+          ? await lancarSangriaFornecedor(caixaId as string, conta.id, v, j, token, uuid)
+          : await lancarMovimento(tipo, caixaId as string, v, j, token, uuid)
     } catch (e) {
-      if (!respostaIncerta(e)) throw e
-      // Não repete o envio: sem p_uuid_local, repetir pode gravar duas vezes. Confere no banco primeiro.
-      await conferir()
+      tokenGuardado.current = null
+      if (operacao.falhou(e) === 'incerta') {
+        // Não relê o caixa para adivinhar: confirmar de novo manda o mesmo uuid e o banco responde se já gravou.
+        if (token) tokenGuardado.current = { chave, token }
+        setIncerto(true)
+        return
+      }
+      setIncerto(false)
+      throw e
     }
+    operacao.encerrar()
+    tokenGuardado.current = null
+    setIncerto(false)
+    concluir(id, v)
   }
+
+  const tokenDaOperacao = () => (tokenGuardado.current?.chave === chaveDaOperacao() ? tokenGuardado.current.token : null)
 
   function tratarErro(e: unknown) {
     const erro = e instanceof ErroRpc ? e : new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo')
@@ -186,6 +173,9 @@ function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps,
       campoValor.current?.focus()
     } else if (erro.codigo === 'justificativa_obrigatoria') {
       setErros({ justificativa: erro.message })
+    } else if (erro.codigo === 'uuid_local_em_uso') {
+      // O banco já gravou esta operação com outros dados (resposta perdida e o operador mudou um valor).
+      setErros({ geral: `${erro.message}. Confira os movimentos do caixa antes de lançar de novo` })
     } else if (erro.codigo === 'conta_invalida') {
       // paga ou cancelada por outro lado: tira a escolha e relê as contas
       setErros({ conta: erro.message })
@@ -193,6 +183,21 @@ function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps,
       setContas(null)
     } else {
       setErros({ geral: erro.message })
+    }
+  }
+
+  /** Pede a senha de quem autoriza (o banco recusou por falta de permissão, ou o token não serve mais); o resto é erro da tela. */
+  async function tratarFalha(falha: unknown) {
+    const codigo = falha instanceof ErroRpc ? falha.codigo : ''
+    const tokenRecusado = pedeSenhaDeNovo(falha)
+    if (codigo === 'senha_supervisor' || codigo === 'senha_administrador' || tokenRecusado) {
+      senhaDoAdministrador.current = codigo === 'senha_administrador' || (tokenRecusado && senhaDoAdministrador.current)
+      const lista = await listarAutorizadores(PERMISSAO[tipo]).catch(() => [] as Autorizador[])
+      // O uuid continua o mesmo: se o banco já gravou, a repetição devolve o movimento antes de pedir o token.
+      setErroSenha(tokenRecusado && falha instanceof Error ? falha.message : undefined)
+      setSenha({ autorizadores: lista, administrador: senhaDoAdministrador.current })
+    } else {
+      tratarErro(falha)
     }
   }
 
@@ -213,18 +218,11 @@ function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps,
     trava.current = true
     setEnviando(true)
     try {
-      await gravar(null)
+      await gravar(tokenDaOperacao())
     } catch (falha) {
-      if (falha instanceof ErroRpc && (falha.codigo === 'senha_supervisor' || falha.codigo === 'senha_administrador')) {
-        const lista = await listarAutorizadores(PERMISSAO[tipo]).catch(() => [] as Autorizador[])
-        setErroSenha(undefined)
-        setSenha({ autorizadores: lista, administrador: falha.codigo === 'senha_administrador' })
-      } else {
-        tratarErro(falha)
-      }
+      await tratarFalha(falha)
     } finally {
-      // com a resposta perdida e a leitura sem resposta, a trava fica até conferir
-      if (!conferenciaPendente.current) trava.current = false
+      trava.current = false
       setEnviando(false)
     }
   }
@@ -246,9 +244,9 @@ function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps,
     try {
       await gravar(token)
     } catch (e) {
-      tratarErro(e)
+      await tratarFalha(e)
     } finally {
-      if (!conferenciaPendente.current) trava.current = false
+      trava.current = false
       setConferindo(false)
     }
   }
@@ -281,18 +279,8 @@ function JanelaAberta({ tipo, aoFechar, aoConcluir }: Omit<JanelaMovimentoProps,
           {fechado && <Aviso tom="erro" titulo="Caixa fechado">Abra o caixa para lançar {nomeMovimento}.</Aviso>}
           {erros.geral && <Aviso tom="erro" titulo={erros.geral} />}
           {incerto && (
-            <Aviso
-              tom="aviso"
-              titulo={incerto.lendo ? `Sem resposta do servidor. Conferindo se ${nomeMovimento} foi ${gravado}` : `Não deu para conferir se ${nomeMovimento} foi ${gravado}`}
-              acao={
-                incerto.lendo ? undefined : (
-                  <Botao tamanho="compacto" onClick={() => void conferir()}>
-                    Conferir de novo
-                  </Botao>
-                )
-              }
-            >
-              {incerto.lendo ? 'Aguarde: não envie de novo' : 'Enquanto isso, não envie de novo'}
+            <Aviso tom="aviso" titulo="Sem resposta do servidor">
+              {`${nomeMovimento.charAt(0).toUpperCase()}${nomeMovimento.slice(1)} pode já ter sido ${gravado}. Confirme de novo: o banco não lança duas vezes`}
             </Aviso>
           )}
 
