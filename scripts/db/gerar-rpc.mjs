@@ -2,6 +2,7 @@
 // Gera os wrappers tipados de src/lib/rpc/<área>.ts e o src/lib/rpc/README.md a partir do banco da VPS.
 // Fonte da verdade: o comentário de cada função (comment on function … is 'area=…; telas=…; situacao=…; retorno=…; descrição').
 // Rode depois de scripts/db/tipos.sh. Uso: node scripts/db/gerar-rpc.mjs
+// DB_NAME=pdv_teste node scripts/db/gerar-rpc.mjs   lê do banco de testes (migração ainda não aplicada no banco principal)
 
 import { execFileSync } from 'node:child_process'
 import { writeFileSync, readdirSync, unlinkSync } from 'node:fs'
@@ -11,10 +12,12 @@ import { fileURLToPath } from 'node:url'
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SSH_HOST = process.env.SSH_HOST || 'smokehousevps'
 const DB_CONTAINER = process.env.DB_CONTAINER || 'apps_supabase-db-1'
+const DB_NAME = process.env.DB_NAME || 'postgres'
+if (!/^[A-Za-z0-9_]+$/.test(DB_NAME)) throw new Error(`DB_NAME inválido: ${DB_NAME}`)
 const pasta = join(raiz, 'src', 'lib', 'rpc')
 
 function sql(q) {
-  return execFileSync('ssh', [SSH_HOST, `docker exec -i ${DB_CONTAINER} psql -U postgres -d postgres -At -X`], { input: q }).toString().trim()
+  return execFileSync('ssh', [SSH_HOST, `docker exec -i ${DB_CONTAINER} psql -U postgres -d ${DB_NAME} -At -X`], { input: q }).toString().trim()
 }
 
 const funcoes = JSON.parse(sql(`
@@ -71,6 +74,10 @@ for (const nome of readdirSync(pasta)) {
   if (/^[a-z]+\.ts$/.test(nome) && !['index.ts'].includes(nome) && !nome.startsWith('_')) unlinkSync(join(pasta, nome))
 }
 
+// Ações cuja senha é a do administrador (permissoes.tipo_senha): o texto de "senha incorreta" do autorizar muda.
+const acoesAdministrador = permissoes.filter((p) => p.tipo_senha === 'administrador').map((p) => p.chave).sort()
+const preambuloAcesso = `/** Ações que pedem a senha do administrador (texto de "senha incorreta" diferente). Vem de permissoes.tipo_senha. */\nconst ACOES_SENHA_ADMINISTRADOR = new Set<string>([\n${acoesAdministrador.map((a) => `  '${a}',`).join('\n')}\n])`
+
 const retornos = new Set()
 const indice = []
 for (const [arq, lista] of Object.entries(porArea).sort()) {
@@ -103,6 +110,13 @@ for (const [arq, lista] of Object.entries(porArea).sort()) {
     if (f.nome === 'colaborador_entrar') {
       extra = `\n  const linha = ${expr}\n  if (linha.erro) throw new ErroRpc(linha.erro === 'PIN incorreto' ? 'pin_incorreto' : 'muitas_tentativas', linha.erro)\n  return linha`
     }
+    if (f.nome === 'autorizar') {
+      // Senha errada: o banco devolve null (grava a tentativa em vez de lançar: exceção desfaria o registro). Aqui vira o ErroRpc de sempre.
+      extra = `\n  const token = await chamar('autorizar', args)\n  if (token == null) throw new ErroRpc('senha_incorreta', ACOES_SENHA_ADMINISTRADOR.has(args.p_acao) ? 'Senha do administrador incorreta' : 'Senha incorreta')\n  return token`
+    }
+    if (f.nome === 'abrir_caixa') {
+      extra = `\n  const caixaId = await chamar('abrir_caixa', args)\n  if (caixaId == null) throw new ErroRpc('senha_incorreta', 'Senha incorreta')\n  return caixaId`
+    }
     const doc = `/** ${f.descricao}\n * Telas: ${f.telas || '—'} · ${f.situacao === 'nao_implementada' ? 'NÃO IMPLEMENTADA (o banco responde nao_implementado)' : 'situação: ' + (f.situacao || '?')}${f.publico ? ' · público (anon)' : f.servico ? ' · só service_role' : ''} */`
     return extra
       ? `${doc}\nexport async function ${nomeTs}(${assinaturaArgs}): Promise<${tipo}> {${extra}\n}`
@@ -110,7 +124,7 @@ for (const [arq, lista] of Object.entries(porArea).sort()) {
   })
   const imports = [`import { chamar, primeira, ErroRpc, type Args, type Retorno } from './_base'`]
   if (usados.size) imports.push(`import type { ${[...usados].sort().join(', ')} } from './tipos-retorno'`)
-  writeFileSync(join(pasta, `${arq}.ts`), `// Gerado por scripts/db/gerar-rpc.mjs a partir dos comentários das funções no banco. Não editar à mão.\n/* eslint-disable */\n${imports.join('\n')}\n\nvoid ErroRpc\nvoid primeira\n\n${corpo.join('\n\n')}\n`)
+  writeFileSync(join(pasta, `${arq}.ts`), `// Gerado por scripts/db/gerar-rpc.mjs a partir dos comentários das funções no banco. Não editar à mão.\n/* eslint-disable */\n${imports.join('\n')}\n\nvoid ErroRpc\nvoid primeira\n\n${arq === 'acesso' ? preambuloAcesso + '\n\n' : ''}${corpo.join('\n\n')}\n`)
   indice.push(`export * from './${arq}'`)
 }
 writeFileSync(join(pasta, 'index.ts'), `// Gerado por scripts/db/gerar-rpc.mjs. Não editar à mão.\nexport * from './_base'\nexport type * from './tipos-retorno'\n${indice.join('\n')}\n`)
@@ -143,8 +157,10 @@ try {
 \`\`\`
 
 - Os argumentos têm os nomes do banco (\`p_...\`) e são tipados por \`src/lib/supabase/tipos.ts\` (gerado por \`scripts/db/tipos.sh\`).
-- **Erros**: toda recusa de regra vem como \`ErroRpc\` com \`message\` = texto para a tela (da especificação) e \`codigo\` = código estável (\`senha_incorreta\`, \`venda_em_andamento\`, \`sem_estoque_frente\`, \`caixa_fechado\`, \`senha_supervisor\`, \`senha_administrador\`, \`nao_implementado\`…). Erros de rede, sessão e banco também viram \`ErroRpc\` (\`sem_conexao\`, \`sessao_expirada\`, \`sem_permissao\`, \`repetido\`, \`valor_invalido\`).
+- **Erros**: toda recusa de regra vem como \`ErroRpc\` com \`message\` = texto para a tela (da especificação) e \`codigo\` = código estável (\`senha_incorreta\`, \`muitas_tentativas\`, \`venda_em_andamento\`, \`sem_estoque_frente\`, \`caixa_fechado\`, \`senha_supervisor\`, \`senha_administrador\`, \`nao_implementado\`…). Erros de rede, sessão e banco também viram \`ErroRpc\` (\`sem_conexao\`, \`sessao_expirada\`, \`sem_permissao\`, \`repetido\`, \`valor_invalido\`).
 - **Senha de outro usuário** (D09): a RPC sensível recusa com \`senha_supervisor\` ou \`senha_administrador\` (\`detail\` = a chave da permissão). A tela pede quem autoriza (\`autorizadores({ p_acao })\`) e a senha, chama \`autorizar(...)\` e repete a RPC com o token (uso único, 2 minutos). Quem já tem a permissão passa direto. Tudo fica em \`autorizacoes\` (quem fez, quem autorizou, ação, registro, hora do servidor).
+- **Tentativas de senha** (\`autorizar\` e \`abrir_caixa\`): senha errada vem como \`ErroRpc('senha_incorreta')\` ("Senha incorreta", ou "Senha do administrador incorreta" nas ações de senha do administrador). O banco devolve \`null\` em vez de lançar, para a tentativa ficar gravada (exceção desfaz a transação), e o wrapper converte: a tela não muda. 5 erros em 15 minutos no mesmo par (quem pede, de quem é a senha), ou 10 do mesmo solicitante em qualquer alvo, bloqueiam com \`muitas_tentativas\` ("Muitas tentativas. Aguarde 15 minutos"), e a resposta bloqueada nem confere a senha. Vale para quem chamar a RPC direto: um \`null\` passado como token é recusado ("pede a senha do supervisor").
+- **Idempotência**: \`sangria\`, \`suprimento\`, \`lancar_credito_cliente\` (e as de estoque e baixa) aceitam \`p_uuid_local\`. Gere o uuid uma vez por operação e reenvie o mesmo depois de resposta perdida: volta o movimento já feito, sem lançar de novo e sem pedir o token outra vez. O mesmo uuid com outros dados é recusado (\`uuid_local_em_uso\`).
 - **Senha** = a senha do login (Auth). Quem ainda não tem conta no Auth (usuário de teste, usuário novo do H19) usa a senha local só para Abrir caixa e autorizar.
 - **Hora**: nunca mande data/hora de "agora" ou "hoje". O banco usa \`agora()\` (fuso America/Recife). Datas que são escolha do operador (vencimento do prazo, período de relatório) vão como \`'AAAA-MM-DD'\` e são validadas contra a data do servidor.
 - **Leitura direta**: telas podem ler tabelas com \`supabase.from('...').select()\`; a RLS só devolve as lojas que o usuário pode ver. Escrita direta em tabela não existe: tudo por RPC.
