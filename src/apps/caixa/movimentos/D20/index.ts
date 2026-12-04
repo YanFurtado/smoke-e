@@ -7,7 +7,7 @@
 //
 // A janela acha sozinha o caixa aberto do terminal (useSituacaoCaixa do D01) e o dinheiro na gaveta.
 // Com o caixa fechado ela mostra "Caixa fechado" e não deixa confirmar (o banco também recusa).
-// Sem a permissão, pede a senha do supervisor (D09) e repete com o token. Sangria para pagar fornecedor
-// (D20b) fica para a Onda 2: aqui o destino é sempre Conta do banco.
+// Sem a permissão, pede a senha do supervisor (D09) e repete com o token. A sangria escolhe o destino: Conta do
+// banco ou Pagamento a fornecedor (D20b, em ../D20b), que dá baixa na conta a pagar na mesma transação.
 export { JanelaMovimento, JanelaSangria, JanelaSuprimento, type JanelaMovimentoProps } from './JanelaMovimento'
 export type { TipoMovimento } from './banco'
