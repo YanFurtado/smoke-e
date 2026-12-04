@@ -57,6 +57,20 @@ describe('fiscal-emitir (FS-01, FS-07)', () => {
     expect(d.chamadas).toHaveLength(0)
   })
 
+  it('a SEFAZ autorizou e o banco não registrou: 504 sem_resposta com a chave, nunca "autorizada"', async () => {
+    const d = duble({ ...base, rpc: { ...base.rpc, nfce_atualizar: { data: null, error: { message: 'fora do ar' } } }, servico: duasEtapas(AUTORIZADA) })
+    const r = await emitir(d, { nfce_id: NFCE_ID })
+    expect(r).toMatchObject({ status: 504, corpo: { situacao: 'sem_resposta', chave: CHAVE, protocolo: null } })
+  })
+
+  it('a consulta achou a nota autorizada e o banco não registrou: 504, não transmite de novo', async () => {
+    const consultada: RespostaServico = { status: 200, corpo: { situacao: 'autorizada', cstat: '100', motivo: 'Autorizado', protocolo: '1', xml_base64: btoa('<nfeProc/>') } }
+    const d = duble({ ...base, nfce: { situacao: 'pendente', chave: CHAVE }, rpc: { ...base.rpc, nfce_atualizar: { data: null, error: { message: 'fora do ar' } } }, servico: { ...duasEtapas(AUTORIZADA), '/v1/nfce/consultar': consultada } })
+    const r = await emitir(d, { nfce_id: NFCE_ID })
+    expect(r.status).toBe(504)
+    expect(rota(d, '/v1/nfce/transmitir')).toBeUndefined()
+  })
+
   it('autorizada: monta e assina, GUARDA o XML assinado, só então transmite; XML, DANFE, horas do XML e tributos vão para a nota', async () => {
     const d = duble({ ...base, servico: duasEtapas(AUTORIZADA) })
     const r = await emitir(d, { nfce_id: NFCE_ID })

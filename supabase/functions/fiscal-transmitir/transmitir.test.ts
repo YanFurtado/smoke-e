@@ -87,6 +87,19 @@ describe('fiscal-transmitir (FS-06, N05): Transmitir agora a nota em contingênc
     expect(Object.keys(d.gravados).some((k) => k.endsWith('.pdf'))).toBe(true)
   })
 
+  it('autorizada, mas o armazenamento não guardou o XML: avisa, e o xml_path da nota não é trocado', async () => {
+    const d = duble({ ...base, gravarFalha: true, servico: { '/v1/nfce/consultar': NAO_ENCONTRADA, '/v1/nfce/transmitir': AUTORIZADA } })
+    const r = await transmitirContingencia(d, { nfce_id: NFCE_ID })
+    expect(r).toMatchObject({ status: 200, corpo: { situacao: 'autorizada', xml_path: null, avisos: [expect.stringContaining('não foi guardado')] } })
+    expect(atualizacoes(d)[0]).not.toHaveProperty('p_xml_path')
+  })
+
+  it('a SEFAZ autorizou e o banco não registrou: 504, nunca "autorizada" (a próxima tentativa acha na consulta)', async () => {
+    const d = duble({ ...base, rpc: { ...base.rpc, nfce_atualizar: { data: null, error: { message: 'fora do ar' } } }, servico: { '/v1/nfce/consultar': NAO_ENCONTRADA, '/v1/nfce/transmitir': AUTORIZADA } })
+    const r = await transmitirContingencia(d, { nfce_id: NFCE_ID })
+    expect(r).toMatchObject({ status: 504, corpo: { codigo: 'sem_resposta' } })
+  })
+
   it('a SEFAZ já autorizou antes (resposta perdida): a consulta recupera e NÃO transmite de novo (evita o 539)', async () => {
     const d = duble({ ...base, servico: { '/v1/nfce/consultar': { status: 200, corpo: { situacao: 'autorizada', cstat: '100', motivo: 'Autorizado o uso da NF-e', protocolo: '1262', dh_emi: '2026-11-30T10:00:00-03:00', data_autorizacao: '2026-11-30T10:00:09-03:00', xml_base64: btoa('<nfeProc/>'), danfe_pdf_base64: btoa('%PDF') } } } })
     const r = await transmitirContingencia(d, { nfce_id: NFCE_ID })

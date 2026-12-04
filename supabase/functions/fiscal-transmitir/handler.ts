@@ -11,7 +11,7 @@
 import { credenciaisDaLoja } from '../fiscal-comum/credenciais.ts'
 import type { PreparoEvento, TransmitirSaida } from '../fiscal-comum/contrato.ts'
 import { BUCKET_FISCAL, codigoDoErroRpc, statusDoErroRpc, type Deps } from '../fiscal-comum/deps.ts'
-import { caminhoArquivo, deBase64, erro, paraBase64 } from '../fiscal-comum/http.ts'
+import { AVISO_NAO_GRAVOU_NO_BANCO, AVISO_XML_NAO_GUARDADO, caminhoArquivo, deBase64, erro, paraBase64 } from '../fiscal-comum/http.ts'
 import { consultarEAtualizar } from '../fiscal-comum/recuperar.ts'
 import { validarConsultar } from '../fiscal-comum/validar.ts'
 
@@ -92,13 +92,16 @@ export async function transmitirContingencia(deps: Deps, corpo: unknown): Promis
       const caminho = caminhoArquivo(p.loja_codigo, deps.agora(), p.chave, 'danfe', 'pdf')
       if (await deps.gravar(BUCKET_FISCAL, caminho, deBase64(c.danfe_pdf_base64), 'application/pdf')) danfePath = caminho
     }
-    await deps.rpcServico('nfce_atualizar', {
+    if (!xmlPath) avisos.push(AVISO_XML_NAO_GUARDADO)
+    const gravada = await deps.rpcServico('nfce_atualizar', {
       p_nfce_id: p.nfce_id, p_situacao: 'autorizada', p_chave: p.chave, p_protocolo: protocolo, p_cstat: cstat, p_xmotivo: motivo,
       ...(xmlPath ? { p_xml_path: xmlPath } : {}),
       ...(danfePath ? { p_danfe_path: danfePath } : {}),
       ...(dhEmi ? { p_dh_emi: dhEmi } : {}),
       ...(dhRecbto ? { p_dh_recbto: dhRecbto } : {}),
     })
+    // O banco não registrou: a nota segue na fila e a próxima tentativa acha a autorização na consulta (passo 1).
+    if (gravada.error) return erro(504, AVISO_NAO_GRAVOU_NO_BANCO, { codigo: 'sem_resposta' })
     const saida: TransmitirSaida = { nfce_id: p.nfce_id, situacao: 'autorizada', cstat, motivo, protocolo, xml_path: xmlPath, danfe_path: danfePath, ...(dhEmi ? { dh_emi: dhEmi } : {}) }
     if (avisos.length) saida.avisos = avisos
     return { status: 200, corpo: saida }

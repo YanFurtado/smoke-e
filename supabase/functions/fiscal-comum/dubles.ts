@@ -13,6 +13,8 @@ export interface OpcoesDuble {
   rpc?: Record<string, RetornoRpc<unknown>>
   servico?: Record<string, RespostaServico>
   arquivos?: Record<string, Uint8Array>
+  /** true = o armazenamento recusa toda gravação. */
+  gravarFalha?: boolean
   /** Linha devolvida por lerComoUsuario('nfce', ...): situação, chave e o retorno anterior da nota. Padrão: pendente, sem chave. */
   nfce?: { situacao: string; chave: string | null; cstat?: string | null; xmotivo?: string | null; xml_path?: string | null } | null
   /** Último evento de cancelamento da nota (eventoDeCancelamento). */
@@ -42,6 +44,7 @@ export function duble(op: OpcoesDuble = {}): Deps & { chamadas: Chamada[]; grava
     },
     gravar: async (bucket, caminho, bytes) => {
       chamadas.push({ tipo: 'gravar', nome: `${bucket}/${caminho}`, args: bytes.length })
+      if (op.gravarFalha) return false
       gravados[`${bucket}/${caminho}`] = bytes
       return true
     },

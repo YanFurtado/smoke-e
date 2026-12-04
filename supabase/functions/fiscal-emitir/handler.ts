@@ -17,7 +17,7 @@
 import type { EmitirSaida, PreparoEmissao, SituacaoNfce } from '../fiscal-comum/contrato.ts'
 import { credenciaisDaLoja } from '../fiscal-comum/credenciais.ts'
 import { BUCKET_FISCAL, codigoDoErroRpc, statusDoErroRpc, type Deps } from '../fiscal-comum/deps.ts'
-import { caminhoArquivo, deBase64, erro } from '../fiscal-comum/http.ts'
+import { AVISO_NAO_GRAVOU_NO_BANCO, AVISO_XML_NAO_GUARDADO, caminhoArquivo, deBase64, erro } from '../fiscal-comum/http.ts'
 import { consultarEAtualizar, guardarXmlTentativa } from '../fiscal-comum/recuperar.ts'
 import { validarEmitir } from '../fiscal-comum/validar.ts'
 
@@ -220,6 +220,7 @@ async function transmitir(
   if (chave && xmlB64 && ['autorizada', 'contingencia', 'denegada'].includes(situacao)) {
     const caminho = caminhoArquivo(p.loja_codigo, deps.agora(), chave, 'nfce', 'xml')
     if (await deps.gravar(BUCKET_FISCAL, caminho, deBase64(xmlB64), 'application/xml')) saida.xml_path = caminho
+    else if (situacao === 'autorizada') saida.avisos.push(AVISO_XML_NAO_GUARDADO)
   }
   const danfeB64 = (c.danfe_pdf_base64 as string) || null
   if (chave && danfeB64) {
@@ -233,7 +234,7 @@ async function transmitir(
   // As horas da nota autorizada vêm do XML (dhEmi do XML assinado, dhRecbto do protocolo): o banco grava dh_emi e dh_recbto.
   const dhEmi = typeof c.dh_emi === 'string' && c.dh_emi ? c.dh_emi : null
   const dhRecbto = typeof c.data_autorizacao === 'string' && c.data_autorizacao ? c.data_autorizacao : null
-  await deps.rpcServico('nfce_atualizar', {
+  const gravada = await deps.rpcServico('nfce_atualizar', {
     p_nfce_id: p.nfce_id,
     p_situacao: situacaoBanco,
     p_chave: chaveGravar,
@@ -250,6 +251,9 @@ async function transmitir(
   if (Array.isArray(c.itens)) {
     await deps.rpcServico('fiscal_registrar_tributos', { p_nfce_id: p.nfce_id, p_itens: c.itens, p_totais: c.ibscbs ?? null })
   }
+
+  // Autorizada na SEFAZ e não registrada no banco: a resposta é "sem resposta" (nota pendente com a chave), e a consulta recupera.
+  if (gravada.error && situacao === 'autorizada') return { status: 504, corpo: { ...base, chave: chaveGravar, motivo: AVISO_NAO_GRAVOU_NO_BANCO } }
 
   const status = situacao === 'sem_resposta' ? 504 : 200
   return { status, corpo: saida }

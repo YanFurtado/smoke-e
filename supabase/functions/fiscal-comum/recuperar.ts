@@ -8,7 +8,7 @@
 //   (fiscal_registrar_evento), que marca a nota cancelada e ESTORNA a venda na mesma transação.
 import type { ConsultarSaida } from './contrato.ts'
 import { BUCKET_FISCAL, type Deps } from './deps.ts'
-import { carimbo, caminhoArquivo, caminhoXmlPendente, deBase64, erro, paraBase64, pastaXmlsPendentes } from './http.ts'
+import { AVISO_NAO_GRAVOU_NO_BANCO, AVISO_XML_NAO_GUARDADO, carimbo, caminhoArquivo, caminhoXmlPendente, deBase64, erro, paraBase64, pastaXmlsPendentes } from './http.ts'
 
 export interface AlvoConsulta {
   nfce_id: string
@@ -81,6 +81,7 @@ export async function consultarEAtualizar(deps: Deps, a: AlvoConsulta): Promise<
     if (typeof c.xml_base64 === 'string') {
       const caminho = caminhoArquivo(a.loja_codigo, deps.agora(), a.chave, 'nfce', 'xml')
       if (await deps.gravar(BUCKET_FISCAL, caminho, deBase64(c.xml_base64), 'application/xml')) xmlPath = caminho
+      else avisos.push(AVISO_XML_NAO_GUARDADO)
     } else if (!guardados.base64.length && !guardados.avisos.length) {
       avisos.push('O XML assinado desta nota não está guardado: o XML autorizado precisa ser recuperado pelo contador (portal da SEFAZ)')
     }
@@ -91,13 +92,15 @@ export async function consultarEAtualizar(deps: Deps, a: AlvoConsulta): Promise<
     saida.xml_path = xmlPath
     saida.danfe_path = danfePath
     if (dhEmi) saida.dh_emi = dhEmi
-    await deps.rpcServico('nfce_atualizar', {
+    const gravada = await deps.rpcServico('nfce_atualizar', {
       p_nfce_id: a.nfce_id, p_situacao: 'autorizada', p_chave: a.chave, p_protocolo: saida.protocolo, p_cstat: saida.cstat, p_xmotivo: saida.motivo,
       ...(xmlPath ? { p_xml_path: xmlPath } : {}),
       ...(danfePath ? { p_danfe_path: danfePath } : {}),
       ...(dhEmi ? { p_dh_emi: dhEmi } : {}),
       ...(dhRecbto ? { p_dh_recbto: dhRecbto } : {}),
     })
+    // Sem o registro no banco a nota não está autorizada para o sistema: quem chamou consulta de novo.
+    if (gravada.error) return { ok: false, falha: erro(504, AVISO_NAO_GRAVOU_NO_BANCO, { codigo: 'sem_resposta' }) }
   } else if (saida.situacao === 'denegada') {
     await deps.rpcServico('nfce_atualizar', {
       p_nfce_id: a.nfce_id, p_situacao: 'denegada', p_chave: a.chave, p_protocolo: saida.protocolo, p_cstat: saida.cstat, p_xmotivo: saida.motivo,

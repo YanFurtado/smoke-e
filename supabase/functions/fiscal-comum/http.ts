@@ -119,3 +119,7 @@ export function pastaXmlsPendentes(loja: string): string {
 export function caminhoXmlPendente(loja: string, chave: string, carimboDaTentativa: string): string {
   return `${pastaXmlsPendentes(loja)}/${chave}-${carimboDaTentativa}-assinado.xml`
 }
+
+/** A nota vale na SEFAZ, mas o arquivo autorizado não entrou no armazenamento (a guarda do XML é obrigação da loja). */
+export const AVISO_XML_NAO_GUARDADO = 'A nota está autorizada, mas o XML autorizado não foi guardado: consulte a nota de novo para recuperar o arquivo'
+export const AVISO_NAO_GRAVOU_NO_BANCO = 'A SEFAZ autorizou a nota, mas o sistema não conseguiu registrar: tente de novo em instantes'
