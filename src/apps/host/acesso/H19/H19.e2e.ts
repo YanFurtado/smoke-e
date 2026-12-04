@@ -48,7 +48,7 @@ test('RT-04 · Novo usuário: senha curta e nome repetido são recusados no camp
   if (toque) await janela.getByRole('button', { name: /Salvar/ }).tap()
   else await page.keyboard.press('Enter')
   await expect(janela.getByText('Já existe um usuário com esse nome')).toBeVisible()
-  await expect(janela.getByText('A senha precisa ter no mínimo 4 dígitos')).toBeVisible()
+  await expect(janela.getByText('A senha precisa ter no mínimo 6 dígitos')).toBeVisible()
 })
 
 test('RT-04 · Esc fecha a janela e volta à lista (computador)', async ({ page }, testInfo) => {

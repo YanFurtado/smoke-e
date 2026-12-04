@@ -236,7 +236,7 @@ export function criarFonteMemoria(o: OpcoesMemoria = {}): FonteMemoria {
       registrar('definirSenha', id, senha, token)
       if (!o.senhaPronta) throw new ErroRpc('nao_implementado', 'nao_implementado: definir_senha_usuario (precisa da função de borda usuarios-admin com a service role para criar a conta no Auth)')
       exigirToken(token)
-      if (senha.length < 4) throw new ErroRpc('senha_curta', 'A senha precisa ter no mínimo 4 dígitos')
+      if (senha.length < 6) throw new ErroRpc('senha_curta', 'A senha precisa ter no mínimo 6 dígitos')
       estado.senhas[id] = senha
     },
     async criarConta(p) {

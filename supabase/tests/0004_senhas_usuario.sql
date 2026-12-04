@@ -8,20 +8,20 @@ declare
 begin
   perform set_config('request.jwt.claims', json_build_object('sub', (select auth_id from public.usuarios where login = 'arthur'))::text, true);
   begin
-    perform public.definir_senha_usuario(alvo, '4321');
+    perform public.definir_senha_usuario(alvo, '432165');
     raise exception 'operador não devia poder';
   exception when others then
     assert sqlerrm = 'Esta função pede a senha do administrador', sqlerrm;
   end;
   perform set_config('request.jwt.claims', json_build_object('sub', (select auth_id from public.usuarios where login = 'admin.teste'))::text, true);
   begin
-    perform public.definir_senha_usuario(alvo, '12');
+    perform public.definir_senha_usuario(alvo, '12345');
     raise exception 'devia recusar curta';
   exception when others then
-    assert sqlerrm = 'A senha precisa ter no mínimo 4 dígitos', sqlerrm;
+    assert sqlerrm = 'A senha precisa ter no mínimo 6 dígitos', sqlerrm;
   end;
-  perform public.definir_senha_usuario(alvo, '4321');
-  assert interno.senha_confere(alvo, '4321'), 'senha local nova';
+  perform public.definir_senha_usuario(alvo, '432165');
+  assert interno.senha_confere(alvo, '432165'), 'senha local nova';
   assert (select tem_senha from public.usuarios_senhas() where usuario_id = alvo), 'tem_senha';
   r := public.usuarios_admin_preparar('criar_conta', alvo, 'Ana.Nova@Loja.com', '123456');
   assert r ->> 'email' = 'ana.nova@loja.com', r::text;
@@ -37,6 +37,6 @@ begin
   exception when others then
     assert sqlerrm like 'Este usuário ainda não tem conta%', sqlerrm;
   end;
-  raise notice 'ok definir_senha_usuario (permissão, mínimo 4, senha confere) e usuarios_admin_preparar (e-mail, sem conta)';
+  raise notice 'ok definir_senha_usuario (permissão, mínimo 6, senha confere) e usuarios_admin_preparar (e-mail, sem conta)';
 end $$;
 rollback;
