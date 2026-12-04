@@ -220,7 +220,20 @@ export interface ResumoCaixa {
   fechado_em: DataHoraISO | null
   fechado_automaticamente: boolean
   fundo_troco: number
-  por_forma: { forma_id: Uuid; forma: string; tipo: string; vendas: number; recebido_clientes: number; total: number; soma_na_gaveta: boolean; informado: number | null }[]
+  por_forma: {
+    forma_id: Uuid
+    forma: string
+    tipo: string
+    vendas: number
+    recebido_clientes: number
+    total: number
+    soma_na_gaveta: boolean
+    informado: number | null
+    /** O que o sistema espera nessa forma: o total dela; no dinheiro, a gaveta (dinheiro_gaveta), como a divergência (1020) */
+    esperado?: number
+    /** Fechamento cego: informado − esperado (negativo = faltou). null quando a forma não foi informada ou o caixa não é cego (1020) */
+    diferenca?: number | null
+  }[]
   vendido_dav: number
   vendido_nfce: number
   qtd_vendas_dav: number
@@ -234,6 +247,11 @@ export interface ResumoCaixa {
   suprimentos: number
   total_recebido: number
   dinheiro_gaveta: number
+  /** Fechamento cego (1020): soma do que o operador informou, do que o sistema esperava (dinheiro = gaveta) e a diferença, só nas formas informadas
+   * que contam no total recebido (sem PRAZO e crédito do cliente). null fora do fechamento cego. */
+  informado_total?: number | null
+  esperado_total?: number | null
+  diferenca_total?: number | null
   divergencias: { id: Uuid; forma_id: Uuid; forma: string; valor_sistema: number; valor_contado: number; diferenca: number; motivo: string; observacao: string | null; usuario: string; criado_em: DataHoraISO }[]
   movimentos: { id: Uuid; tipo: 'sangria' | 'suprimento' | 'credito_cliente'; valor: number; justificativa: string | null; destino: string | null; usuario: string; criado_em: DataHoraISO }[]
   vendas_abertas: number

@@ -30,7 +30,7 @@ export async function colaboradorComissoes(args: Args<'colaborador_comissoes'>):
   return (await chamar('colaborador_comissoes', args)) as unknown as ColaboradorComissoes
 }
 
-/** Público (anon): PIN do colaborador → sessão de 12 h. Erro vem no campo erro (não em exceção) para a tentativa ficar gravada; 5 erros em 15 min bloqueiam.
+/** Público (anon): PIN do colaborador → sessão de 12 h. Erro vem no campo erro (não em exceção) para a tentativa ficar gravada; 5 erros em 15 min bloqueiam, contados com trava por colaborador (tentativas simultâneas não furam o limite).
  * Telas: C01 · situação: pronta · público (anon) */
 export async function colaboradorEntrar(args: Args<'colaborador_entrar'>): Promise<Retorno<'colaborador_entrar'>[number]> {
   const linha = primeira(await chamar('colaborador_entrar', args))

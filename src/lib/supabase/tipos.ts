@@ -2715,6 +2715,7 @@ export type Database = {
           loja_id: string
           tipo: string
           usuario_id: string
+          uuid_local: string | null
           valor: number
         }
         Insert: {
@@ -2730,6 +2731,7 @@ export type Database = {
           loja_id: string
           tipo: string
           usuario_id: string
+          uuid_local?: string | null
           valor: number
         }
         Update: {
@@ -2745,6 +2747,7 @@ export type Database = {
           loja_id?: string
           tipo?: string
           usuario_id?: string
+          uuid_local?: string | null
           valor?: number
         }
         Relationships: [
@@ -3823,6 +3826,46 @@ export type Database = {
           {
             foreignKeyName: "tarefas_criado_por_fkey"
             columns: ["criado_por"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tentativas_senha: {
+        Row: {
+          alvo_id: string
+          criado_em: string
+          id: number
+          ok: boolean
+          origem: string
+          solicitante_id: string
+        }
+        Insert: {
+          alvo_id: string
+          criado_em?: string
+          id?: never
+          ok: boolean
+          origem: string
+          solicitante_id: string
+        }
+        Update: {
+          alvo_id?: string
+          criado_em?: string
+          id?: never
+          ok?: boolean
+          origem?: string
+          solicitante_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tentativas_senha_alvo_id_fkey"
+            columns: ["alvo_id"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tentativas_senha_solicitante_id_fkey"
+            columns: ["solicitante_id"]
             referencedRelation: "usuarios"
             referencedColumns: ["id"]
           },
@@ -5335,6 +5378,7 @@ export type Database = {
           p_forma_id: string
           p_observacao?: string
           p_token?: string
+          p_uuid_local?: string
           p_valor: number
         }
         Returns: string
@@ -5639,12 +5683,15 @@ export type Database = {
           baixa_id: string
           criado_em: string
           desfeito: boolean
+          desfeito_em: string
           formas: string
+          loja_id: string
           numero: number
           parcelas: string
           pode_desfazer: boolean
           recibo_id: string
           substitui_numero: number
+          substitui_recibo_id: string
           substituido_por_numero: number
           usuario: string
           valor_pago: number
@@ -5852,6 +5899,7 @@ export type Database = {
           p_destino?: string
           p_justificativa: string
           p_token?: string
+          p_uuid_local?: string
           p_valor: number
         }
         Returns: string
@@ -5870,6 +5918,7 @@ export type Database = {
           p_caixa_id: string
           p_justificativa: string
           p_token?: string
+          p_uuid_local?: string
           p_valor: number
         }
         Returns: string

@@ -69,12 +69,8 @@ declare
   cx uuid; v1 uuid; v2 uuid; r record; tok uuid; dinheiro uuid; li record;
   msg text;
 begin
-  begin
-    perform public.abrir_caixa(t1, '000000', 100);
-    raise exception 'devia recusar senha';
-  exception when others then
-    assert sqlerrm = 'Senha incorreta', sqlerrm;
-  end;
+  -- senha errada não lança exceção (1000): devolve null e grava a tentativa (o wrapper vira ErroRpc senha_incorreta)
+  assert public.abrir_caixa(t1, '000000', 100) is null, 'senha errada devolve null';
   cx := public.abrir_caixa(t1, '222222', 100);
   raise notice 'ok abrir_caixa (Senha incorreta recusada)';
   perform set_config('request.jwt.claims', json_build_object('sub', (select v from ctx where k = 'op2_auth'), 'role', 'authenticated')::text, true);
@@ -114,12 +110,7 @@ begin
   assert r.total = 13.50 and r.troco = 6.50 and r.numero is not null, format('total %s troco %s', r.total, r.troco);
   assert interno.saldo(pnz, prod, 'frente') = 3, 'baixa da frente';
   assert exists (select 1 from public.autorizacoes a where a.registro_id = v1 and a.autorizador_id = sup and not a.direto), 'autorizacoes';
-  begin
-    perform public.autorizar('venda.desconto_acima_limite', sup, '999999');
-    raise exception 'devia recusar';
-  exception when others then
-    assert sqlerrm = 'Senha incorreta', sqlerrm;
-  end;
+  assert public.autorizar('venda.desconto_acima_limite', sup, '999999') is null, 'senha errada devolve null';
   raise notice 'ok finalizar_venda DAV % com token (total 13,50, troco 6,50), autorizacoes gravada', r.numero;
 
   msg := (public.resumo_caixa(cx) ->> 'dinheiro_gaveta');
