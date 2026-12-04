@@ -1,5 +1,7 @@
 // N04 · regras puras de Notas emitidas (testadas em regras.test.ts).
 
+import { inicioDaContingencia, prazoDaContingencia, textoDoPrazo, type NivelPrazo } from '../N05/regras'
+
 export type SituacaoNfce = 'pendente' | 'autorizada' | 'contingencia' | 'rejeitada' | 'cancelada' | 'denegada' | 'inutilizada'
 
 export interface NotaLista {
@@ -9,6 +11,8 @@ export interface NotaLista {
   situacao: SituacaoNfce
   chave: string | null
   dhEmi: string | null
+  /** Hora em que a nota entrou em contingência (começa o prazo de 24 h da N05). */
+  dhCont: string | null
   total: number
   cliente: string | null
   cpf: string | null
@@ -59,6 +63,17 @@ const ROTULO: Record<SituacaoNfce, string> = {
   inutilizada: 'Inutilizada',
 }
 export const rotuloSituacao = (s: SituacaoNfce) => ROTULO[s]
+
+/**
+ * Nota em contingência mostra quanto falta do prazo de 24 h (N05, na hora do servidor, a confirmar com o contador): "Em contingência · 23 h 59 min".
+ * Sem a hora do servidor ainda (ou sem a hora de entrada), só "Em contingência". Perto do fim do prazo ou vencida, o ponto fica vermelho.
+ */
+export function situacaoDaNota(n: Pick<NotaLista, 'situacao' | 'dhCont' | 'dhEmi'>, agora: number | null): { tom: ReturnType<typeof tomSituacao>; texto: string; nivel: NivelPrazo | null } {
+  if (n.situacao !== 'contingencia') return { tom: tomSituacao(n.situacao), texto: rotuloSituacao(n.situacao), nivel: null }
+  const prazo = prazoDaContingencia(inicioDaContingencia(n), agora)
+  if (!prazo) return { tom: 'aviso', texto: rotuloSituacao('contingencia'), nivel: null }
+  return { tom: prazo.nivel === 'urgente' || prazo.nivel === 'vencido' ? 'erro' : 'aviso', texto: `${rotuloSituacao('contingencia')} · ${textoDoPrazo(prazo)}`, nivel: prazo.nivel }
+}
 
 export function tomSituacao(s: SituacaoNfce): 'positivo' | 'erro' | 'aviso' | 'apagado' {
   if (s === 'autorizada') return 'positivo'
@@ -122,5 +137,7 @@ export function acoes(n: NotaLista) {
     xml: n.temXml,
     consultar: !!n.chave,
     cancelar: n.situacao === 'autorizada' && !!n.chave,
+    /** N05: a nota em contingência pode ser transmitida à SEFAZ agora (a função fiscal-transmitir consulta a chave antes). */
+    transmitir: n.situacao === 'contingencia' && !!n.chave,
   }
 }

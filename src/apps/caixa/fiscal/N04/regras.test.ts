@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { NOTAS } from './exemplo'
-import { acoes, chaveCurta, chaveEmBlocos, contagens, cpfMascarado, filtrar, horaLocal } from './regras'
+import { acoes, chaveCurta, chaveEmBlocos, contagens, cpfMascarado, filtrar, horaLocal, situacaoDaNota } from './regras'
 
 describe('N04 · regras', () => {
   test('FS-08 · contagens por situação (rejeitadas juntam pendente e denegada)', () => {
@@ -28,11 +28,30 @@ describe('N04 · regras', () => {
   })
 
   test('FS-08 · ações: DANFE e XML só quando guardados; cancelar só em NFC-e autorizada', () => {
-    expect(acoes(NOTAS[0])).toEqual({ danfe: true, xml: true, consultar: true, cancelar: true })
+    expect(acoes(NOTAS[0])).toEqual({ danfe: true, xml: true, consultar: true, cancelar: true, transmitir: false })
     expect(acoes(NOTAS[6])).toMatchObject({ danfe: false, xml: false, cancelar: false }) // rejeitada
     // a N03 monta o DANFE a partir do XML: com XML guardado já dá para reimprimir, mesmo sem o PDF do serviço
     expect(acoes({ ...NOTAS[0], temDanfe: false }).danfe).toBe(true)
     expect(acoes(NOTAS[5]).cancelar).toBe(false) // já cancelada
     expect(acoes(NOTAS[3]).cancelar).toBe(false) // em contingência: ainda sem protocolo
+  })
+
+  test('N05 · só a nota em contingência (com chave) pode ser transmitida agora', () => {
+    expect(acoes(NOTAS[3]).transmitir).toBe(true)
+    expect(acoes({ ...NOTAS[3], chave: null }).transmitir).toBe(false)
+    expect(NOTAS.filter((n) => acoes(n).transmitir).map((n) => n.situacao)).toEqual(['contingencia'])
+  })
+
+  test('N05 · situação em contingência traz o prazo de 24 h na hora do servidor; perto do fim ou vencida fica vermelha', () => {
+    const c = NOTAS[3]
+    const inicio = Date.parse(c.dhCont!)
+    const h = 60 * 60 * 1000
+    expect(situacaoDaNota(c, inicio + 60_000)).toMatchObject({ tom: 'aviso', texto: 'Em contingência · 23 h 59 min', nivel: 'folga' })
+    expect(situacaoDaNota(c, inicio + 20 * h)).toMatchObject({ tom: 'aviso', nivel: 'atencao' })
+    expect(situacaoDaNota(c, inicio + 23.5 * h)).toMatchObject({ tom: 'erro', texto: 'Em contingência · 30 min', nivel: 'urgente' })
+    expect(situacaoDaNota(c, inicio + 25 * h)).toMatchObject({ tom: 'erro', texto: 'Em contingência · Vencido há 1 h 00 min', nivel: 'vencido' })
+    // sem a hora do servidor não inventa prazo (nunca usa o relógio do computador)
+    expect(situacaoDaNota(c, null)).toEqual({ tom: 'aviso', texto: 'Em contingência', nivel: null })
+    expect(situacaoDaNota(NOTAS[0], inicio)).toEqual({ tom: 'positivo', texto: 'Autorizada', nivel: null })
   })
 })

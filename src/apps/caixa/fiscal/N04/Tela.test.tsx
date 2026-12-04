@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderComRoteador } from '../../../../../tests/unit/utilitarios/render'
 import { definirSessaoTeste } from '@/lib/sessao/testes'
+import * as n05dados from '../N05/dados'
 import * as n06dados from '../N06/dados'
 import * as dados from './dados'
 import { DETALHE, NOTAS } from './exemplo'
@@ -23,6 +24,8 @@ vi.mock('../N06/dados', async (orig) => ({
   cancelar: vi.fn(),
   prazoDaNota: vi.fn(),
 }))
+// A N05 (fila de contingência): aqui só o "Transmitir agora" da nota, que chama a função fiscal-transmitir.
+vi.mock('../N05/dados', async (orig) => ({ ...(await orig<typeof import('../N05/dados')>()), transmitirAgora: vi.fn() }))
 // A N08 (Importar DAV) tem testes próprios; aqui ela só diz que abriu e como fechou.
 vi.mock('../N08', async () => {
   const { createElement } = await import('react')
@@ -53,6 +56,7 @@ vi.mock('../N03', async () => {
 })
 const m = vi.mocked(dados)
 const n06 = vi.mocked(n06dados)
+const n05 = vi.mocked(n05dados)
 
 function abrir() {
   return renderComRoteador(<Tela />, { url: '/caixa/nfce/notas', caminho: '/caixa/nfce/notas' })
@@ -173,6 +177,31 @@ describe('N04 · Notas emitidas', () => {
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Consultar na SEFAZ/ }))
     expect(await screen.findByText('SEFAZ: Autorizado o uso da NF-e')).toBeInTheDocument()
     await waitFor(() => expect(m.listarNotas).toHaveBeenCalledTimes(2))
+  })
+
+  test('N05 · Transmitir agora: só no menu da nota em contingência; autorizada pela SEFAZ recarrega a lista', async () => {
+    n05.transmitirAgora.mockResolvedValue({ tipo: 'autorizada', resposta: { situacao: 'autorizada', cstat: '100', motivo: 'Autorizado o uso da NF-e', protocolo: '1' } })
+    abrir()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações da NFC-e 4.823' }))
+    expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: /Transmitir agora/ })).toBeNull()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações da NFC-e 1.206' }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Transmitir agora/ }))
+    expect(await screen.findByText('NFC-e 1.206 autorizada pela SEFAZ')).toBeInTheDocument()
+    expect(n05.transmitirAgora).toHaveBeenCalledWith(NOTAS[3].id)
+    await waitFor(() => expect(m.listarNotas).toHaveBeenCalledTimes(2))
+  })
+
+  test('N05 · Transmitir agora: a SEFAZ recusa (a nota continua em contingência, fale com o contador) ou não responde (continua na fila)', async () => {
+    n05.transmitirAgora.mockResolvedValueOnce({ tipo: 'recusada', resposta: { situacao: 'contingencia', cstat: '301', motivo: 'Rejeição: dados do emitente', protocolo: null, recusada: true } })
+    abrir()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações da NFC-e 1.206' }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Transmitir agora/ }))
+    expect(await screen.findByText(/A SEFAZ recusou a NFC-e 1.206: 301 · Rejeição: dados do emitente\. Ela continua em contingência: fale com o contador/)).toBeInTheDocument()
+    n05.transmitirAgora.mockResolvedValueOnce({ tipo: 'sem_resposta', motivo: 'tempo esgotado' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações da NFC-e 1.206' }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Transmitir agora/ }))
+    expect(await screen.findByText(/A SEFAZ ainda não respondeu: a NFC-e 1.206 continua na fila, dentro do prazo/)).toBeInTheDocument()
   })
 
   test('P12 · Importar DAV: só aparece com venda.importar_nfce; abre a N08 e, ao concluir, a lista recarrega e a tela avisa', async () => {

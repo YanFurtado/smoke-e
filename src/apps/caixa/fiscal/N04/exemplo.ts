@@ -4,14 +4,14 @@ import type { DetalheNota, NotaLista } from './regras'
 const chave = (fim: string) => `26261100000000000000650010000${fim}`.slice(0, 44)
 
 export const NOTAS: NotaLista[] = [
-  { id: '00000000-0000-4000-8000-000000004823', serie: 1, numero: 4823, situacao: 'autorizada', chave: chave('048231381933372'), dhEmi: '2026-11-24T17:42:51-03:00', total: 95, cliente: 'Mariana Albuquerque', cpf: '12345678909', temXml: true, temDanfe: true },
-  { id: '00000000-0000-4000-8000-000000001207', serie: 2, numero: 1207, situacao: 'autorizada', chave: chave('012071495582330'), dhEmi: '2026-11-24T17:38:00-03:00', total: 23, cliente: null, cpf: null, temXml: true, temDanfe: true },
-  { id: '00000000-0000-4000-8000-000000004822', serie: 1, numero: 4822, situacao: 'autorizada', chave: chave('048221381854181'), dhEmi: '2026-11-24T17:31:00-03:00', total: 289, cliente: 'Rafael Coelho Nunes', cpf: null, temXml: true, temDanfe: true },
-  { id: '00000000-0000-4000-8000-000000001206', serie: 2, numero: 1206, situacao: 'contingencia', chave: chave('012069495503140'), dhEmi: '2026-11-24T17:20:00-03:00', total: 44, cliente: null, cpf: null, temXml: true, temDanfe: true },
-  { id: '00000000-0000-4000-8000-000000004821', serie: 1, numero: 4821, situacao: 'autorizada', chave: chave('048211381774997'), dhEmi: '2026-11-24T17:05:00-03:00', total: 480, cliente: 'Tabacaria do Porto Ltda', cpf: '11222333000181', temXml: true, temDanfe: true },
-  { id: '00000000-0000-4000-8000-000000004820', serie: 1, numero: 4820, situacao: 'cancelada', chave: chave('048201381695801'), dhEmi: '2026-11-24T16:52:00-03:00', total: 32, cliente: 'João Victor Sampaio', cpf: null, temXml: true, temDanfe: true },
-  { id: '00000000-0000-4000-8000-000000001205', serie: 2, numero: 1205, situacao: 'rejeitada', chave: chave('012051495423955'), dhEmi: '2026-11-24T16:40:00-03:00', total: 39.9, cliente: 'Larissa Menezes', cpf: null, temXml: false, temDanfe: false },
-  { id: '00000000-0000-4000-8000-000000004819', serie: 1, numero: 4819, situacao: 'autorizada', chave: chave('048191381616617'), dhEmi: '2026-11-24T16:31:00-03:00', total: 18, cliente: null, cpf: null, temXml: true, temDanfe: true },
+  { id: '00000000-0000-4000-8000-000000004823', serie: 1, numero: 4823, situacao: 'autorizada', chave: chave('048231381933372'), dhEmi: '2026-11-24T17:42:51-03:00', dhCont: null, total: 95, cliente: 'Mariana Albuquerque', cpf: '12345678909', temXml: true, temDanfe: true },
+  { id: '00000000-0000-4000-8000-000000001207', serie: 2, numero: 1207, situacao: 'autorizada', chave: chave('012071495582330'), dhEmi: '2026-11-24T17:38:00-03:00', dhCont: null, total: 23, cliente: null, cpf: null, temXml: true, temDanfe: true },
+  { id: '00000000-0000-4000-8000-000000004822', serie: 1, numero: 4822, situacao: 'autorizada', chave: chave('048221381854181'), dhEmi: '2026-11-24T17:31:00-03:00', dhCont: null, total: 289, cliente: 'Rafael Coelho Nunes', cpf: null, temXml: true, temDanfe: true },
+  { id: '00000000-0000-4000-8000-000000001206', serie: 2, numero: 1206, situacao: 'contingencia', chave: chave('012069495503140'), dhEmi: '2026-11-24T17:20:00-03:00', dhCont: '2026-11-24T17:20:00-03:00', total: 44, cliente: null, cpf: null, temXml: true, temDanfe: true },
+  { id: '00000000-0000-4000-8000-000000004821', serie: 1, numero: 4821, situacao: 'autorizada', chave: chave('048211381774997'), dhEmi: '2026-11-24T17:05:00-03:00', dhCont: null, total: 480, cliente: 'Tabacaria do Porto Ltda', cpf: '11222333000181', temXml: true, temDanfe: true },
+  { id: '00000000-0000-4000-8000-000000004820', serie: 1, numero: 4820, situacao: 'cancelada', chave: chave('048201381695801'), dhEmi: '2026-11-24T16:52:00-03:00', dhCont: null, total: 32, cliente: 'João Victor Sampaio', cpf: null, temXml: true, temDanfe: true },
+  { id: '00000000-0000-4000-8000-000000001205', serie: 2, numero: 1205, situacao: 'rejeitada', chave: chave('012051495423955'), dhEmi: '2026-11-24T16:40:00-03:00', dhCont: null, total: 39.9, cliente: 'Larissa Menezes', cpf: null, temXml: false, temDanfe: false },
+  { id: '00000000-0000-4000-8000-000000004819', serie: 1, numero: 4819, situacao: 'autorizada', chave: chave('048191381616617'), dhEmi: '2026-11-24T16:31:00-03:00', dhCont: null, total: 18, cliente: null, cpf: null, temXml: true, temDanfe: true },
 ]
 
 export const DETALHE: DetalheNota = {
@@ -37,7 +37,7 @@ export const DETALHE: DetalheNota = {
 /** As mesmas notas como o PostgREST devolve a leitura de nfce (para o e2e). */
 export function notasRest() {
   return NOTAS.map((n) => ({
-    id: n.id, serie: n.serie, numero: n.numero, situacao: n.situacao, chave: n.chave, dh_emi: n.dhEmi, valor_total: n.total,
+    id: n.id, serie: n.serie, numero: n.numero, situacao: n.situacao, chave: n.chave, dh_emi: n.dhEmi, dh_cont: n.dhCont, valor_total: n.total,
     xml_path: n.temXml ? `PNZ/2026/11/${n.chave}-nfce.xml` : null, danfe_path: n.temDanfe ? `PNZ/2026/11/${n.chave}-danfe.pdf` : null,
     venda: { cpf_na_nota: n.cpf, cliente: n.cliente ? { nome: n.cliente, documento: null } : null },
   }))
