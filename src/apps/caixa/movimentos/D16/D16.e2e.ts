@@ -149,17 +149,20 @@ test.describe('D16 · DAVs emitidos', () => {
     expect(abertas[0]).toContain('https://wa.me/5587996431180?text=')
   })
 
-  test('CX-04 · Importar no NFC-e: confirma e chama o banco com o terminal do aparelho', async ({ page }, testInfo) => {
+  test('CX-04 · Importar no NFC-e: abre a N08 com o DAV escolhido; nada é importado antes de "Emitir NFC-e"', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
     await abrir(page)
+    await simularRpc(page, 'proxima_nfce', [{ serie: 1, numero: 4824 }])
     const chamadas = await simularRpc(page, 'importar_dav_nfce', 'nfce-1')
     await page.getByText('Pedro Brandão').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Importar no NFC-e' }).click()
-    const sn = page.getByRole('dialog')
-    await expect(sn.getByText('Importar o DAV 001485 no NFC-e?')).toBeVisible()
-    await page.keyboard.press('Enter')
-    await expect(page.getByText('DAV 001485 importado no NFC-e')).toBeVisible()
-    expect(chamadas).toEqual([{ p_venda_id: 'v-1485', p_terminal_id: 'term-pnz-01' }])
+    const n08 = page.getByRole('dialog', { name: 'Importar DAV no NFC-e' })
+    await expect(n08).toBeVisible()
+    await expect(n08.getByRole('button', { name: /Emitir NFC-e/ })).toBeVisible()
+    await expect(page.getByText('Importar o DAV 001485 no NFC-e?')).toHaveCount(0) // o Sim/Não do D16 só vale sem a N08
+    expect(chamadas).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(n08).toHaveCount(0)
   })
 
   test('CX-04 · Alterar forma de pagamento: soma igual ao total, senha do supervisor e token na RPC', { tag: '@captura' }, async ({ page }, testInfo) => {

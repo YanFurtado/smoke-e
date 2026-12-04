@@ -71,7 +71,7 @@ export function JanelaAguardando({ aberta, vendas, erro, aoRetomar, aoAtualizar,
                     </span>
                     <span className="font-mono">{reais(v.total)}</span>
                   </p>
-                  <p className="truncate text-celula text-secundario">
+                  <p className="text-celula text-secundario">
                     {[v.cliente ?? 'Consumidor não identificado', v.atualizadoEm ? `última tentativa ${horaLocal(v.atualizadoEm)}` : null].filter(Boolean).join(' · ')}
                   </p>
                   <Situacao tom={s.tom} className="mt-1">
@@ -79,7 +79,7 @@ export function JanelaAguardando({ aberta, vendas, erro, aoRetomar, aoAtualizar,
                   </Situacao>
                   {s.detalhe && <p className="text-celula text-secundario">{s.detalhe}</p>}
                 </div>
-                <Botao variante={s.tom === 'erro' ? 'secundario' : 'principal'} tamanho="compacto" data-autofoco={i === 0 ? true : undefined} onClick={() => aoRetomar(v)}>
+                <Botao tamanho="compacto" data-autofoco={i === 0 ? true : undefined} onClick={() => aoRetomar(v)}>
                   Retomar
                 </Botao>
               </li>

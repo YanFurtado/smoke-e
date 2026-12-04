@@ -578,8 +578,17 @@ export default function VendaEmAndamento() {
             {aviso.texto}
           </Aviso>
         )}
+      </div>
+
+      <div className="order-2 flex min-w-0 items-center justify-between gap-4 tablet:col-start-1 tablet:row-start-1 tablet:self-start">
+        <BarraVendas vendas={vendas ?? []} atualId={atual?.id ?? null} aoEscolher={(id) => (selecionar(id), setAviso(null))} className="flex-1" />
+        <span className="hidden shrink-0 font-mono text-meta text-secundario computador:inline">F7 nova · F8 trocar</span>
+      </div>
+
+      <div className="order-3 flex min-h-0 flex-col gap-4 tablet:col-start-2 tablet:row-start-2">
         {nfce && terminal && (
           <nfce.FaixaNfce
+            className="shrink-0"
             terminalId={terminal.id}
             versao={versaoNfce}
             documento={documentoNota?.texto ?? null}
@@ -591,14 +600,6 @@ export default function VendaEmAndamento() {
             }}
           />
         )}
-      </div>
-
-      <div className="order-2 flex min-w-0 items-center justify-between gap-4 tablet:col-start-1 tablet:row-start-1 tablet:self-start">
-        <BarraVendas vendas={vendas ?? []} atualId={atual?.id ?? null} aoEscolher={(id) => (selecionar(id), setAviso(null))} className="flex-1" />
-        <span className="hidden shrink-0 font-mono text-meta text-secundario computador:inline">F7 nova · F8 trocar</span>
-      </div>
-
-      <div className="order-3 flex min-h-0 flex-col gap-4 tablet:col-start-2 tablet:row-start-2">
         <UltimoItem item={ultimoItem} className="shrink-0" />
         {/* no celular o total fica na barra de baixo: sem faixa, este bloco não ocupa lugar */}
         <div className={cx('mt-auto flex-col gap-4', alertaEstoque ? 'flex' : 'hidden tablet:flex')}>

@@ -38,6 +38,9 @@ vi.mock('./banco', async (original) => ({
 }))
 vi.mock('@/lib/rpc', async (original) => ({ ...(await original<typeof import('@/lib/rpc')>()), autorizadores: m.autorizadores, autorizar: m.autorizar }))
 vi.mock('@/lib/dispositivos', async (original) => ({ ...(await original<typeof import('@/lib/dispositivos')>()), imprimir: m.imprimir }))
+// Sem a N08 o D16 cai no Sim/Não e importa sem emitir (é o que estes testes cobrem). Com a N08, "Importar no NFC-e" abre a janela dela:
+// ver fiscal/N08/encaixe-d16.test.tsx.
+vi.mock('../../fiscal/N08', () => ({ JanelaImportarDav: undefined }))
 
 const davs: DavEmitido[] = LISTA.map((l) => ({
   id: l.id,

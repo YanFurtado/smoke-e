@@ -1,12 +1,14 @@
 // N04 · Notas emitidas (/caixa/nfce/notas): NFC-e da loja no período, com filtros por situação, busca
 // por número, chave ou cliente, e o detalhe com chave, protocolo, itens (CBS e IBS informativos) e
 // pagamentos. Abre o DANFE e o XML (URL assinada curta do bucket privado) e consulta na SEFAZ.
-// Cancelar NFC-e abre a N06 (só nota autorizada; prazo e senha do supervisor o banco confere).
+// Cancelar NFC-e abre a N06 (só nota autorizada; prazo e senha do supervisor o banco confere). "Importar DAV" abre a N08 (P1, P12): o DAV
+// de hoje deste terminal vira NFC-e e é emitido; só com a permissão venda.importar_nfce.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSessao } from '@/lib/sessao'
 import { AVISO_VENDA_NAO_ESTORNADA, JanelaCancelarNfce } from '@/apps/caixa/fiscal/N06'
-import { Aviso, Campo, Filtros, FolhaDeBaixo, Icone, Situacao, cx, reais, useTamanho, useTeclas } from '@/ui'
+import { JanelaImportarDav } from '@/apps/caixa/fiscal/N08'
+import { Aviso, Botao, Campo, Filtros, FolhaDeBaixo, Icone, Situacao, cx, reais, useTamanho, useTeclas } from '@/ui'
 import * as dados from './dados'
 import {
   FILTROS,
@@ -30,7 +32,7 @@ const dataBr = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4
 const valor = (n: number) => reais(n).replace('R$ ', '').replace('R$', '').trim()
 
 export default function Tela() {
-  const { sessao } = useSessao()
+  const { sessao, temPermissao } = useSessao()
   const tamanho = useTamanho()
   const celular = tamanho === 'celular'
   const computador = tamanho === 'computador'
@@ -49,6 +51,7 @@ export default function Tela() {
   const [mensagem, setMensagem] = useState<{ tom: 'positivo' | 'erro' | 'info'; texto: string } | null>(null)
   const [tentativa, setTentativa] = useState(0)
   const [cancelando, setCancelando] = useState<NotaLista | null>(null)
+  const [importando, setImportando] = useState(false)
 
   useEffect(() => {
     dados
@@ -168,6 +171,11 @@ export default function Tela() {
             <span className="text-celula text-secundario">a</span>
             <Campo type="date" aria-label="Até" value={ate} max={hoje ?? undefined} onChange={(e) => setAte(e.target.value)} mono />
           </div>
+          {temPermissao('venda.importar_nfce') && (
+            <Botao icone="nota" onClick={() => setImportando(true)} className="tablet:shrink-0">
+              Importar DAV
+            </Botao>
+          )}
         </div>
       </div>
 
@@ -264,6 +272,15 @@ export default function Tela() {
 
         {!celular && atual && <PainelDetalhe nota={atual} detalhe={detalhe} />}
       </div>
+
+      <JanelaImportarDav
+        aberta={importando}
+        aoFechar={() => setImportando(false)}
+        aoImportada={({ serie, numero, situacao }) => {
+          setMensagem({ tom: 'positivo', texto: `NFC-e ${serie} · ${numeroNota(numero)} ${situacao === 'contingencia' ? 'emitida em contingência' : 'autorizada'}` })
+        }}
+        aoConcluir={() => setTentativa((t) => t + 1)}
+      />
 
       <JanelaCancelarNfce
         aberta={!!cancelando}

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { renderComRoteador } from '../../../../../tests/unit/utilitarios/render'
 import { definirSessaoTeste } from '@/lib/sessao/testes'
@@ -23,6 +23,26 @@ vi.mock('../N06/dados', async (orig) => ({
   cancelar: vi.fn(),
   prazoDaNota: vi.fn(),
 }))
+// A N08 (Importar DAV) tem testes próprios; aqui ela só diz que abriu e como fechou.
+vi.mock('../N08', async () => {
+  const { createElement } = await import('react')
+  type Props = {
+    aberta: boolean
+    aoFechar: () => void
+    aoImportada?: (r: { serie: number; numero: number; situacao: string }) => void
+    aoConcluir?: () => void
+  }
+  return {
+    JanelaImportarDav: ({ aberta, aoFechar, aoImportada, aoConcluir }: Props) =>
+      aberta
+        ? createElement(
+            'div',
+            { role: 'dialog', 'aria-label': 'Importar DAV no NFC-e' },
+            createElement('button', { type: 'button', onClick: () => (aoConcluir?.(), aoImportada?.({ serie: 1, numero: 4824, situacao: 'autorizada' }), aoFechar()) }, 'Emitir NFC-e'),
+          )
+        : null,
+  }
+})
 const m = vi.mocked(dados)
 const n06 = vi.mocked(n06dados)
 
@@ -134,5 +154,21 @@ describe('N04 · Notas emitidas', () => {
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Consultar na SEFAZ/ }))
     expect(await screen.findByText('SEFAZ: Autorizado o uso da NF-e')).toBeInTheDocument()
     await waitFor(() => expect(m.listarNotas).toHaveBeenCalledTimes(2))
+  })
+
+  test('P12 · Importar DAV: só aparece com venda.importar_nfce; abre a N08 e, ao concluir, a lista recarrega e a tela avisa', async () => {
+    abrir()
+    await screen.findByRole('region', { name: 'Lista de notas' })
+    expect(screen.queryByRole('button', { name: 'Importar DAV' })).toBeNull()
+    cleanup()
+    definirSessaoTeste({ perfil: 'operador_caixa', permissoes: ['nfce.vender', 'venda.importar_nfce'] })
+    abrir()
+    await screen.findByRole('region', { name: 'Lista de notas' })
+    fireEvent.click(screen.getByRole('button', { name: 'Importar DAV' }))
+    const janela = await screen.findByRole('dialog', { name: 'Importar DAV no NFC-e' })
+    fireEvent.click(within(janela).getByRole('button', { name: 'Emitir NFC-e' }))
+    expect(await screen.findByText('NFC-e 1 · 4.824 autorizada')).toBeInTheDocument()
+    await waitFor(() => expect(m.listarNotas).toHaveBeenCalledTimes(3)) // a 1ª tela, a 2ª e a releitura depois da importação
+    expect(screen.queryByRole('dialog', { name: 'Importar DAV no NFC-e' })).toBeNull()
   })
 })
