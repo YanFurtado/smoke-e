@@ -93,6 +93,7 @@ export function financeiroExemplo(): DonosFinanceiro {
       { id: 'cp-7', descricao: 'Internet e sistema', categoria: 'Internet', loja: 'PNZ', valor: 189, vencimento: '2026-11-20' },
       { id: 'cp-8', descricao: 'Tráfego pago (Meta Ads)', categoria: 'Marketing', loja: 'PNZ', valor: 1076, vencimento: '2026-11-30' },
     ],
+    a_pagar_total: 8,
     comissoes_a_pagar: 96.28,
   }
 }

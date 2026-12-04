@@ -10,7 +10,7 @@ declare
   t text;
   n bigint;
   ordem text[] := array[
-    'comissoes', 'pedido_eventos', 'tarefas', 'colaborador_tentativas', 'colaborador_sessoes', 'pedidos_site', 'agenda_eventos', 'colaboradores',
+    'comissoes', 'comissao_pagamentos', 'pedido_eventos', 'tarefas', 'colaborador_tentativas', 'colaborador_sessoes', 'pedidos_site', 'agenda_eventos', 'colaboradores',
     'baixa_pagamentos', 'baixa_parcelas', 'baixas', 'recibos', 'abatimentos', 'titulos',
     'credito_movimentos', 'devolucao_itens', 'devolucoes', 'troca_itens', 'trocas', 'cancelamentos',
     'lancamentos', 'divergencias', 'movimentos_caixa', 'contas_pagar',

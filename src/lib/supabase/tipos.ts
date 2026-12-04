@@ -1103,12 +1103,65 @@ export type Database = {
           },
         ]
       }
+      comissao_pagamentos: {
+        Row: {
+          colaborador_id: string
+          id: string
+          loja_id: string
+          pago_em: string
+          pago_por: string | null
+          qtd: number
+          total: number
+          uuid_local: string | null
+        }
+        Insert: {
+          colaborador_id: string
+          id?: string
+          loja_id: string
+          pago_em?: string
+          pago_por?: string | null
+          qtd: number
+          total: number
+          uuid_local?: string | null
+        }
+        Update: {
+          colaborador_id?: string
+          id?: string
+          loja_id?: string
+          pago_em?: string
+          pago_por?: string | null
+          qtd?: number
+          total?: number
+          uuid_local?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comissao_pagamentos_colaborador_id_fkey"
+            columns: ["colaborador_id"]
+            referencedRelation: "colaboradores"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comissao_pagamentos_loja_id_fkey"
+            columns: ["loja_id"]
+            referencedRelation: "lojas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comissao_pagamentos_pago_por_fkey"
+            columns: ["pago_por"]
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       comissoes: {
         Row: {
           base: number
           colaborador_id: string
           criado_em: string
           id: string
+          pagamento_id: string | null
           pago_em: string | null
           pago_por: string | null
           pct: number
@@ -1121,6 +1174,7 @@ export type Database = {
           colaborador_id: string
           criado_em?: string
           id?: string
+          pagamento_id?: string | null
           pago_em?: string | null
           pago_por?: string | null
           pct: number
@@ -1133,6 +1187,7 @@ export type Database = {
           colaborador_id?: string
           criado_em?: string
           id?: string
+          pagamento_id?: string | null
           pago_em?: string | null
           pago_por?: string | null
           pct?: number
@@ -1145,6 +1200,12 @@ export type Database = {
             foreignKeyName: "comissoes_colaborador_id_fkey"
             columns: ["colaborador_id"]
             referencedRelation: "colaboradores"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comissoes_pagamento_id_fkey"
+            columns: ["pagamento_id"]
+            referencedRelation: "comissao_pagamentos"
             referencedColumns: ["id"]
           },
           {
@@ -1342,6 +1403,7 @@ export type Database = {
           pago_em: string | null
           pago_valor: number
           situacao: string
+          uuid_local: string | null
           valor: number
           vencimento: string
         }
@@ -1361,6 +1423,7 @@ export type Database = {
           pago_em?: string | null
           pago_valor?: number
           situacao?: string
+          uuid_local?: string | null
           valor: number
           vencimento: string
         }
@@ -1380,6 +1443,7 @@ export type Database = {
           pago_em?: string | null
           pago_valor?: number
           situacao?: string
+          uuid_local?: string | null
           valor?: number
           vencimento?: string
         }
@@ -2486,6 +2550,7 @@ export type Database = {
           origem_tabela: string | null
           tipo: string
           usuario_id: string | null
+          uuid_local: string | null
           valor: number
         }
         Insert: {
@@ -2502,6 +2567,7 @@ export type Database = {
           origem_tabela?: string | null
           tipo: string
           usuario_id?: string | null
+          uuid_local?: string | null
           valor: number
         }
         Update: {
@@ -2518,6 +2584,7 @@ export type Database = {
           origem_tabela?: string | null
           tipo?: string
           usuario_id?: string | null
+          uuid_local?: string | null
           valor?: number
         }
         Relationships: [
@@ -5598,9 +5665,12 @@ export type Database = {
           isSetofReturn: true
         }
       }
-      pagar_comissoes: { Args: { p_colaborador_id: string }; Returns: number }
+      pagar_comissoes: {
+        Args: { p_colaborador_id: string; p_total_esperado?: number; p_uuid_local?: string }
+        Returns: number
+      }
       pagar_conta: {
-        Args: { p_conta_id: string; p_conta_pagar_id: string; p_valor?: number }
+        Args: { p_conta_id: string; p_conta_pagar_id: string; p_uuid_local?: string; p_valor?: number }
         Returns: undefined
       }
       parcelas_cliente: {
@@ -5805,7 +5875,7 @@ export type Database = {
         Returns: undefined
       }
       salvar_conta_pagar: {
-        Args: { p_dados: Json; p_id: string; p_loja_id: string }
+        Args: { p_dados: Json; p_id: string; p_loja_id: string; p_uuid_local?: string }
         Returns: string
       }
       salvar_dados_publicos_loja: {

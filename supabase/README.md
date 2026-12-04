@@ -40,6 +40,14 @@ Limites na janela de 15 minutos (`muitas_tentativas`, "Muitas tentativas. Aguard
 
 Bloqueio puro por alvo (5 erros de qualquer um) foi descartado: qualquer operador logado bloquearia o administrador para a loja toda. Trava: advisory lock por solicitante e depois por alvo (nessa ordem, sem espera circular), até o fim da transação; a ordem dos acertos usa o `id` da tentativa. O acerto só zera o par se a RPC termina bem (recusa depois da senha, como `sem_direito`, desfaz o registro: lado seguro). Senha em branco não é tentativa. `colaborador_entrar` (PIN) tem tabela e janela próprias e trava por colaborador. Testes: `tests/rpc/banco/BD-09-limite-senha.sql` e, com várias conexões ao mesmo tempo, `npm run test:rpc:senha` (só no `pdv_teste`).
 
+## Painel dos donos e financeiro (1070-1090)
+
+- **Uma loja não mexe nem lê a outra.** Toda RPC de escrita confere a loja do registro que vai mudar (não só a de destino) com `interno.exigir_loja`; compromisso da agenda sem loja (as duas) exige `interno.pode_ver_todas_lojas`. Id que não existe é recusa (`colaborador_inexistente`, `tarefa_inexistente`, `evento_inexistente`, `bairro_inexistente`, `config_inexistente`), nunca `null` ou "ok" em silêncio. As leituras do painel (`donos_*`) e as políticas de `comissoes`, `tarefas` e `agenda_eventos` filtram pelas lojas que o usuário vê. Teste: `tests/rpc/banco/BD-12-donos-entre-lojas.sql`.
+- **Dinheiro**: `pagar_conta` (a conta de saída é da mesma loja, ativa), `salvar_conta_pagar` (só na criação) e `pagar_comissoes` aceitam `p_uuid_local`, no padrão da 1010 (repetição antes das regras, trava, `uuid_local_em_uso`). O uuid fica em `lancamentos.uuid_local`, `contas_pagar.uuid_local` e `comissao_pagamentos.uuid_local`.
+- **`pagar_comissoes`**: `p_total_esperado` é o total que o dono viu; se o total a receber agora for outro, recusa `total_mudou` (o total de agora vai no `detail`) e não paga. Trava as linhas a receber e quita só elas; cada pagamento fica em `comissao_pagamentos` e as comissões apontam para ele (`comissoes.pagamento_id`). **Não cria lançamento no Caixa geral**: se a comissão paga sai do caixa é decisão do dono (pendente).
+- **Provisório**: `salvar_ajustes_loja` e `salvar_bairro_entrega` limpam `provisorio` ao gravar. `donos_financeiro.a_pagar` vai até 500 e `a_pagar_total` conta todas as abertas. `donos_equipe` ganhou `comissao_propria`, `pedidos_concluidos`, `ticket_medio` e `comissao_paga_periodo`. Teste: `BD-14`.
+- Concorrência de verdade (várias conexões, só no `pdv_teste`): `npm run test:rpc:donos` (`tests/rpc/banco/BD-13-donos-concorrente.ts`); as repetições em SQL estão em `BD-13-donos-dinheiro-idempotente.sql`.
+
 ## Funções de borda
 
 ### `usuarios-admin` (H19: criar conta no Auth e trocar a senha de entrar)
