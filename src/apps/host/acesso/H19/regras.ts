@@ -2,7 +2,7 @@
 // evita ida ao servidor à toa e o que a tela precisa para desenhar.
 import type { AjustesUsuario, DadosH19, DadosUsuario, PermissaoH19, UsuarioH19 } from './tipos'
 
-export const SENHA_MINIMA = 4
+export const SENHA_MINIMA = 6
 export const LOGIN_VALIDO = /^[a-z0-9._-]{2,40}$/
 
 const AREAS: [string, string][] = [

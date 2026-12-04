@@ -2,13 +2,13 @@ import { criarFonteMemoria } from './memoria'
 import { alternarAjuste, diferencaAjustes, efetiva, sugerirLogin, textoLimite, validarUsuario, type FormUsuario } from './regras'
 import { COLUNAS_USUARIO } from './fonte'
 
-const base: FormUsuario = { id: null, nome: 'Bruno', login: 'bruno', email: '', perfilId: 'perfil-op', lojaId: 'loja-pnz', terminalId: null, ativo: true, senha: '1234', confirmar: '1234' }
+const base: FormUsuario = { id: null, nome: 'Bruno', login: 'bruno', email: '', perfilId: 'perfil-op', lojaId: 'loja-pnz', terminalId: null, ativo: true, senha: '123456', confirmar: '123456' }
 
 describe('RT-04 · H19 · regras da tela', () => {
-  it('RT-04 · senha mínimo 4 dígitos; em branco mantém só na edição', async () => {
+  it('RT-04 · senha mínimo 6 dígitos; em branco mantém só na edição', async () => {
     const { usuarios } = await criarFonteMemoria().carregar()
     expect(validarUsuario(base, usuarios)).toEqual({})
-    expect(validarUsuario({ ...base, senha: '123', confirmar: '123' }, usuarios).senha).toBe('A senha precisa ter no mínimo 4 dígitos')
+    expect(validarUsuario({ ...base, senha: '12345', confirmar: '12345' }, usuarios).senha).toBe('A senha precisa ter no mínimo 6 dígitos')
     expect(validarUsuario({ ...base, senha: '', confirmar: '' }, usuarios).senha).toBe('Informe a senha')
     expect(validarUsuario({ ...base, id: 'u-carla', nome: 'Carla', login: 'carla', senha: '', confirmar: '' }, usuarios)).toEqual({})
   })

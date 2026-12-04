@@ -165,7 +165,7 @@ Não implementadas (assinatura final, o banco responde `nao_implementado`): `can
 | `definir_cliente_venda` | `definirClienteVenda` | vendas | D13, D07, N01 | pronta | logado | F1: põe ou tira (null) o cliente da venda aberta. Cliente bloqueado: "Vendas bloqueadas, fale com o gerente". |
 | `definir_cpf_nota` | `definirCpfNota` | vendas | N01 | pronta | logado | CPF/CNPJ na nota (NFC-e). Vazio tira. |
 | `definir_observacao_venda` | `definirObservacaoVenda` | vendas | D11, D04 | pronta | logado | F9: observação que sai impressa no cupom (até 300 caracteres). |
-| `definir_senha_usuario` | `definirSenhaUsuario` | acesso | H19 | pronta | logado | Senha local (bcrypt, mínimo 4 dígitos) para Abrir caixa e Senha do supervisor. A conta para entrar (Auth) é criada pela função de borda usuarios-admin (criar_conta, mínimo 6 do GoTrue). |
+| `definir_senha_usuario` | `definirSenhaUsuario` | acesso | H19 | pronta | logado | Senha local (bcrypt, mínimo 6 dígitos) para Abrir caixa e Senha do supervisor. A conta para entrar (Auth) é criada pela função de borda usuarios-admin (criar_conta, mínimo 6 do GoTrue). |
 | `desfazer_baixa` | `desfazerBaixa` | prazo | H14, H16 | pronta | logado | Só no mesmo dia (hora do servidor), com motivo e senha do administrador. Todas as parcelas do recibo voltam com saldo, multa e juros de antes; o dinheiro sai da conta; recibo fica "Baixa desfeita". |
 | `desfazer_divergencia` | `desfazerDivergencia` | caixa | H03 | pronta | logado | Só no mesmo dia em que foi lançada (hora do servidor). O caixa volta a mostrar os valores do sistema. |
 | `desfazer_troca` | `desfazerTroca` | vendas | D18, D04 | pronta | logado | Desfaz a troca ainda não usada: produtos saem da frente de novo e o crédito some da venda. |

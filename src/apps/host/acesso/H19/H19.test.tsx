@@ -56,14 +56,14 @@ describe('RT-04 · H19 · rota e lista', () => {
 })
 
 describe('RT-04 · H19 · Novo usuário e Editar', () => {
-  it('RT-04 · nome repetido, senha com menos de 4 dígitos e confirmação diferente são recusados sem ir ao banco', async () => {
+  it('RT-04 · nome repetido, senha com menos de 6 dígitos e confirmação diferente são recusados sem ir ao banco', async () => {
     await abrir()
     fireEvent.click(screen.getByRole('button', { name: 'Novo usuário' }))
     const j = janela('Novo usuário')
     preencher(j, { Nome: 'carla', Senha: '12', 'Confirmar senha': '13' })
     fireEvent.click(within(j).getByRole('button', { name: /Salvar/ }))
     expect(within(j).getByText('Já existe um usuário com esse nome')).toBeInTheDocument()
-    expect(within(j).getByText('A senha precisa ter no mínimo 4 dígitos')).toBeInTheDocument()
+    expect(within(j).getByText('A senha precisa ter no mínimo 6 dígitos')).toBeInTheDocument()
     expect(within(j).getByText('As senhas não conferem')).toBeInTheDocument()
     expect(chamadas('salvarUsuario')).toHaveLength(0)
   })
@@ -81,7 +81,7 @@ describe('RT-04 · H19 · Novo usuário e Editar', () => {
     await abrir({ senhaPronta: true })
     fireEvent.click(screen.getByRole('button', { name: 'Novo usuário' }))
     const j = janela('Novo usuário')
-    preencher(j, { Nome: 'Bruno Lima', Senha: '4455', 'Confirmar senha': '4455' })
+    preencher(j, { Nome: 'Bruno Lima', Senha: '445566', 'Confirmar senha': '445566' })
     expect(within(j).getByLabelText('Usuário para entrar')).toHaveValue('bruno')
     preencher(j, { Perfil: 'perfil-sup', 'Terminal fixo': 'term-pnz-02' })
     expect(within(j).getByText('Hoje é de Ana; passa para este usuário')).toBeInTheDocument()
@@ -91,7 +91,7 @@ describe('RT-04 · H19 · Novo usuário e Editar', () => {
     const [d] = chamadas('salvarUsuario')[0].args as [Record<string, unknown>]
     expect(d).toMatchObject({ id: null, nome: 'Bruno Lima', login: 'bruno', perfilId: 'perfil-sup', lojaId: 'loja-pnz', terminalId: 'term-pnz-02', ativo: true })
     const novo = fonte.estado.usuarios.find((u) => u.nome === 'Bruno Lima')!
-    expect(fonte.estado.senhas[novo.id]).toBe('4455')
+    expect(fonte.estado.senhas[novo.id]).toBe('445566')
     expect(within(linha('Bruno Lima')).getByText('Terminal 02')).toBeInTheDocument()
     expect(within(linha('Ana')).getByText('Nenhum')).toBeInTheDocument()
   })
@@ -99,7 +99,7 @@ describe('RT-04 · H19 · Novo usuário e Editar', () => {
   it('RT-04 · definir_senha_usuario ainda não implementado: o usuário fica salvo, a janela avisa e repetir não cria outro', async () => {
     await abrir()
     fireEvent.click(screen.getByRole('button', { name: 'Novo usuário' }))
-    preencher(janela('Novo usuário'), { Nome: 'Bruno', Senha: '4455', 'Confirmar senha': '4455' })
+    preencher(janela('Novo usuário'), { Nome: 'Bruno', Senha: '445566', 'Confirmar senha': '445566' })
     fireEvent.click(within(janela('Novo usuário')).getByRole('button', { name: /Salvar/ }))
     const j = await screen.findByRole('dialog', { name: 'Editar usuário · Bruno' })
     expect(within(j).getByText('Usuário salvo, mas a senha não foi gravada')).toBeInTheDocument()

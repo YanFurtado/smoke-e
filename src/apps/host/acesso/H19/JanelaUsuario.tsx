@@ -1,5 +1,5 @@
 // Novo usuário e Editar: nome (sem repetir), usuário, e-mail, perfil, loja, terminal fixo, senha + confirmar
-// (mínimo 4 dígitos; em branco mantém a atual) e ativo. As recusas do banco aparecem no campo certo.
+// (mínimo 6 dígitos; em branco mantém a atual) e ativo. As recusas do banco aparecem no campo certo.
 import { useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Aviso, Botao, Campo, CampoSelecao, Chave, Janela } from '@/ui'
 import { donoDoTerminal, sugerirLogin, validarUsuario, type ErrosForm, type FormUsuario } from './regras'
@@ -177,7 +177,7 @@ export function JanelaUsuario({ dados, usuario, aoSalvar, aoFechar, aviso }: Jan
             value={f.senha}
             onChange={(e) => mudar('senha', e.target.value)}
             erro={erros.senha}
-            ajuda={usuario ? 'Mínimo 4 dígitos. Em branco mantém a atual' : 'Mínimo 4 dígitos'}
+            ajuda={usuario ? 'Mínimo 6 dígitos. Em branco mantém a atual' : 'Mínimo 6 dígitos'}
             autoComplete="new-password"
           />
           <Campo

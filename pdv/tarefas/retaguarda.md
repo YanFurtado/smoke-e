@@ -22,7 +22,7 @@ Aceite:
 ## RT-04 · Usuários e permissões
 Telas: H19
 Aceite:
-- [ ] Nome sem repetir, perfil, terminal fixo, senha mínimo 4 dígitos (em branco mantém), ativo; renomear atualiza caixas, vendas e relatórios
+- [ ] Nome sem repetir, perfil, terminal fixo, senha mínimo 6 dígitos (decisão de 03/12/2026) (em branco mantém), ativo; renomear atualiza caixas, vendas e relatórios
 - [ ] Permissões por perfil e por usuário; função sem permissão pede senha de quem tem; quem tem passa direto
 
 ## RT-05 · Chamados, fornecedores, integrações
