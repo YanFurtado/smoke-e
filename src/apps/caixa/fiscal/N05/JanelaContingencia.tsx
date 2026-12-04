@@ -73,7 +73,7 @@ function JanelaAberta({ nfceId, aoFechar, impressao, agora }: JanelaContingencia
       titulo="NFC-e emitida em contingência"
       aoFechar={fechar}
       fecharComEsc={!fila.transmitindo}
-      largura={celular ? 480 : 920}
+      largura={celular ? 480 : 960}
       rodape={
         <>
           <Botao onClick={() => void fila.transmitirAgora()} disabled={!podeTransmitir} data-testid="n05-transmitir">
@@ -86,7 +86,7 @@ function JanelaAberta({ nfceId, aoFechar, impressao, agora }: JanelaContingencia
       }
     >
       <Atalho aoEnter={fechar} ativo={!fila.transmitindo} />
-      <div className="grid gap-6 text-corpo tablet:grid-cols-[minmax(0,1fr)_300px]" data-testid="n05" data-transmitindo={fila.transmitindo ? 'sim' : 'nao'}>
+      <div className="grid gap-6 text-corpo tablet:grid-cols-[minmax(0,1fr)_288px]" data-testid="n05" data-transmitindo={fila.transmitindo ? 'sim' : 'nao'}>
         <div className="flex min-w-0 flex-col gap-5">
           <Aviso tom="aviso" titulo={`A ${sefaz} não respondeu`}>
             A venda não parou: a nota saiu em contingência offline (tpEmis 9).
@@ -105,7 +105,7 @@ function JanelaAberta({ nfceId, aoFechar, impressao, agora }: JanelaContingencia
           </div>
 
           <section aria-label="Fila de transmissão" className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between gap-3">
+            <div className="flex flex-col gap-0.5 tablet:flex-row tablet:items-baseline tablet:justify-between tablet:gap-3">
               <h2 className="text-celula text-secundario">Fila de transmissão</h2>
               <span className="text-meta text-secundario" data-testid="n05-prazo-regra">
                 prazo de até {PRAZO_HORAS} h por nota · a confirmar
@@ -185,7 +185,7 @@ function PreviaDoDanfe({ nfceId }: { nfceId: string }) {
   const corpo: ReactNode = useMemo(
     () =>
       linhas ? (
-        <Bobina linhas={linhas} rotulo="DANFE NFC-e em contingência" largura={300} className="[&>div:first-child]:px-3 [&>div:first-child]:text-[10px] [&>div:first-child]:leading-4" />
+        <Bobina linhas={linhas} rotulo="DANFE NFC-e em contingência" largura={288} className="[&>div:first-child]:px-3 [&>div:first-child]:text-[10px] [&>div:first-child]:leading-4" />
       ) : (
         <p role="status" className="py-10 text-center text-celula text-apagado">
           {indisponivel ? 'Prévia do DANFE indisponível' : 'Carregando o DANFE'}

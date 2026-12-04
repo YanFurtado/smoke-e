@@ -9,6 +9,7 @@ import type { NotaEmitida } from '../_comum/emissao'
 import { notaRest as notaRestN07 } from '../N07/exemplo'
 import { CHAVE, NOTA_AUTORIZADA, NOTA_CONTINGENCIA, NOTA_PENDENTE, notaRest } from '../N02/exemplo'
 import { simularDanfe } from '../N03/apoio-e2e'
+import { FILA_REST } from '../N05/apoio-e2e'
 import { xmlNfce } from '../N03/exemplo'
 
 const cupom = (page: Page) => page.getByRole('region', { name: /Cupom fiscal/ })
@@ -96,6 +97,8 @@ async function ligar(page: Page, c: Cenario) {
   await page.route(/\/rest\/v1\/nfce\?/, (route) => {
     if (route.request().method() === 'OPTIONS') return responder(route, 'ok')
     const select = new URL(route.request().url()).searchParams.get('select') ?? ''
+    // a fila de contingência da N05 (a nota que sai em contingência abre a janela dela): lista, não objeto
+    if (/situacao=eq\.contingencia/.test(route.request().url())) return responder(route, FILA_REST)
     if (select.includes('!inner')) {
       // listarAguardando: as vendas aguardando que o servidor em memória fechou como NFC-e + as antigas
       const novas: LinhaLista[] = c.srv.vendas
@@ -285,7 +288,8 @@ test.describe('N01 · Venda no cupom fiscal', () => {
     await expect(cupom(page).getByRole('listitem')).toHaveCount(2)
     await pagarEmDinheiro(page, '35', !!testInfo.project.use.hasTouch)
     await expect(page.getByRole('dialog', { name: 'NFC-e emitida em contingência' })).toBeVisible({ timeout: 15_000 })
-    await tocarOuClicar(page, testInfo, /Concluir/)
+    await expect(page.getByTestId('n05-fila')).toBeVisible() // a N05 assume a janela: fila, prazo de 24 h e Transmitir agora
+    await tocarOuClicar(page, testInfo, /Continuar/)
     await expect(page.getByText('NFC-e 1/1 emitida em contingência')).toBeVisible()
     await expect(page.getByText('A SEFAZ ainda não autorizou esta nota')).toBeVisible()
   })

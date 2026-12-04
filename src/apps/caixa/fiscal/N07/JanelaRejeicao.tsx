@@ -6,6 +6,8 @@
 // na SEFAZ" e só deixa "Emitir de novo" depois que a SEFAZ disser que não conhece a nota (cada reemissão com chave
 // nova daria 539 e a nota pode estar autorizada). cStat 204 e 539 (duplicidade) também não abandonam: o número pode
 // estar autorizado. 'denegada' não se corrige no cadastro: mensagem de suporte, sem emitir nem abandonar.
+// "Emitir em contingência" (FS-06, só para a nota sem resposta) fica DESLIGADO por padrão, com o motivo escrito (flag da N05); ligado, só vale
+// com a mesma condição de "Emitir de novo" (pendente com chave: depois de consultar).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ErroRpc } from '@/lib/rpc'

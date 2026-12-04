@@ -4,6 +4,8 @@
 // recusa de cadastro, sem certificado, transmissão desligada, 403, 502, resposta perdida) abre a N07 por cima, com o motivo, e a venda
 // continua aguardando com o mesmo número: o caixa nunca fica preso. Nunca afirma "autorizada" ou "rejeitada" sem o banco dizer.
 //
+// Nota que sai em contingência (tpEmis 9): a N05 assume a janela (fila de transmissão, prazo de 24 h, Transmitir agora); a impressão do DANFE continua aqui.
+//
 // Esta janela não decide nada de dinheiro, numeração ou senha: tudo isso é do banco (finalizar_venda, nfce_atualizar, abandonar_nfce_rejeitada).
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'

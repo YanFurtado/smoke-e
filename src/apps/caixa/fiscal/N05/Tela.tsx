@@ -40,7 +40,7 @@ export default function TelaContingencia() {
   const urgentes = fila.notas ? contarUrgentes(fila.notas.map((n) => prazoDaContingencia(inicioDaContingencia(n), hora))) : 0
 
   return (
-    <div data-testid="n05-tela" className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto px-4 pt-4 pb-24 tablet:mx-auto tablet:w-full tablet:max-w-[860px] tablet:px-5 tablet:py-6">
+    <div data-testid="n05-tela" className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto px-4 pt-4 pb-24 [&>*]:shrink-0 tablet:mx-auto tablet:w-full tablet:max-w-[860px] tablet:px-5 tablet:py-6">
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-pagina-celular font-medium tablet:text-pagina">Fila de contingência</h1>

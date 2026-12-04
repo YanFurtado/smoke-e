@@ -7,6 +7,7 @@ import { CHAVE, NFCE_ID, NOTA_AUTORIZADA, NOTA_CONTINGENCIA, NOTA_PENDENTE, VEND
 import type { NotaEmitida } from '../_comum/emissao'
 import { simularDanfe } from '../N03/apoio-e2e'
 import { xmlNfce } from '../N03/exemplo'
+import { FILA_REST } from '../N05/apoio-e2e'
 
 const SERVIDOR = '2026-11-24T17:42:40-03:00'
 const VITRINE = `/src/apps/caixa/_moldura/vitrine/index.html?url=${encodeURIComponent(`/caixa/nfce/emitindo?nfce=${NFCE_ID}&venda=${VENDA_ID}`)}`
@@ -50,7 +51,8 @@ async function abrir(page: Page, c: Cenario) {
   // Autorizada ou em contingência, a N02 imprime o DANFE sozinha (encaixe da N03): o XML do bucket e a impressão do navegador são simulados
   const danfe = await simularDanfe(page, { xml: xmlNfce({ ambiente: 2, contingencia: c.depois.situacao === 'contingencia' }) })
   let nota: NotaEmitida = NOTA_PENDENTE
-  await page.route(/\/rest\/v1\/nfce\?/, (r) => responder(r, restDaNota(nota)))
+  // a mesma tabela: a leitura da nota por id (objeto) e a fila de contingência da N05 (lista)
+  await page.route(/\/rest\/v1\/nfce\?/, (r) => responder(r, /situacao=eq\.contingencia/.test(r.request().url()) ? FILA_REST : restDaNota(nota)))
   const emissoes: unknown[] = []
   let liberar: () => void = () => undefined
   const parada = new Promise<void>((resolver) => (liberar = resolver))
@@ -111,7 +113,10 @@ test.describe('N02 · Emitindo e autorizada', () => {
   test('FS-06 · captura: contingência', { tag: '@captura' }, async ({ page }, testInfo) => {
     await abrir(page, { funcao: { status: 200, corpo: { ...AUTORIZADA, situacao: 'contingencia' } }, depois: NOTA_CONTINGENCIA })
     await expect(page.getByRole('dialog', { name: 'NFC-e emitida em contingência' })).toBeVisible()
-    await expect(page.getByText('A SEFAZ-PE não respondeu: a nota saiu em contingência offline (tpEmis 9)')).toBeVisible()
+    // a N05 assume a janela quando a nota sai em contingência (fila, prazo de 24 h, Transmitir agora): os detalhes estão na N05.e2e
+    await expect(page.getByText('A SEFAZ-PE não respondeu')).toBeVisible()
+    await expect(page.getByText('a nota saiu em contingência offline (tpEmis 9)')).toBeVisible()
+    await expect(page.getByTestId('n05-fila')).toBeVisible()
     await semRolagemLateral(page)
     await capturarTela(page, 'N02-contingencia', testInfo, { paginaInteira: false })
   })

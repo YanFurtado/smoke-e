@@ -46,13 +46,13 @@ export function FilaTransmissao({ notas, situacoes = {}, agora, destaqueId }: Fi
   const linhas = linhasDaFila(notas, situacoes, agora)
 
   const colunas: ColunaTabela<Linha>[] = [
-    { id: 'nota', titulo: 'Série · nº', largura: '110px', mono: true, principal: true, celula: (l) => rotuloNota(l.nota) },
-    { id: 'hora', titulo: 'Hora', largura: '70px', mono: true, celula: (l) => horaLocal(inicioDaContingencia(l.nota)) },
-    { id: 'total', titulo: 'Total', largura: '90px', mono: true, alinhar: 'direita', celula: (l) => reais(l.nota.total) },
+    { id: 'nota', titulo: 'Série · nº', largura: '104px', mono: true, principal: true, celula: (l) => rotuloNota(l.nota) },
+    { id: 'hora', titulo: 'Hora', largura: '56px', mono: true, celula: (l) => horaLocal(inicioDaContingencia(l.nota)) },
+    { id: 'total', titulo: 'Total', largura: '92px', mono: true, alinhar: 'direita', celula: (l) => reais(l.nota.total) },
     {
       id: 'prazo',
       titulo: 'Prazo restante',
-      largura: '150px',
+      largura: '128px',
       mono: true,
       alinhar: 'direita',
       celula: (l) => (
@@ -64,7 +64,7 @@ export function FilaTransmissao({ notas, situacoes = {}, agora, destaqueId }: Fi
     {
       id: 'situacao',
       titulo: 'Situação',
-      largura: 'minmax(0,1fr)',
+      largura: 'minmax(120px,1fr)',
       celula: (l) => (
         <span className="flex min-w-0 flex-col">
           <Situacao tom={l.situacao.tom}>{l.situacao.texto}</Situacao>
