@@ -360,3 +360,161 @@ describe('D22 · comprovante de fechamento', () => {
     expect(comoTexto(montarComprovanteFechamento(r, { fantasia: 'x' }))).toMatch(/Crédito do cliente\s+60,00/)
   })
 })
+
+// ── Conferência do banco (1020) e fechamento cego ─────────────────────────────────────────────────────────────────────
+const semEsperado = (f: ReturnType<typeof resumoExemplo>['por_forma'][number]) => {
+  const c = { ...f }
+  delete c.esperado
+  delete c.diferenca
+  return c
+}
+
+describe('D22 · sistema e diferença são os do banco (1020)', () => {
+  it('CX-06 · o sistema da forma é o esperado do banco; resumo sem o campo (antes da 1020) cai na regra antiga', () => {
+    const r = resumoExemplo()
+    expect(valorDoSistema(r, FORMAS.dinheiro)).toBe(734.5)
+    const outro = resumoExemplo({ por_forma: r.por_forma.map((f) => (f.forma_id === FORMAS.pix ? { ...f, esperado: 2010.55 } : f)) })
+    expect(valorDoSistema(outro, FORMAS.pix)).toBe(2010.55) // e não o total da forma (2.016,00)
+    const antigo = resumoExemplo({ por_forma: r.por_forma.map(semEsperado) })
+    expect(valorDoSistema(antigo, FORMAS.dinheiro)).toBe(734.5) // gaveta
+    expect(valorDoSistema(antigo, FORMAS.pix)).toBe(2016) // total da forma
+    expect(valorDoSistema(r, 'forma-que-nao-existe')).toBeNull()
+  })
+
+  it('CX-06 · a divergência mostra o esperado que o banco mandou (não refaz a regra de dinheiro com a gaveta)', async () => {
+    const base = resumoExemplo()
+    m.lerResumo.mockResolvedValue(resumoExemplo({ por_forma: base.por_forma.map((f) => (f.forma_id === FORMAS.dinheiro ? { ...f, esperado: 700 } : f)) }))
+    montar()
+    await cabecalho()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Divergência' }))
+    expect(screen.getByLabelText('Sistema')).toHaveValue('700,00')
+    fireEvent.change(screen.getByLabelText('Valor contado'), { target: { value: '729,50' } })
+    expect(screen.getByLabelText('Diferença')).toHaveTextContent('+29,50')
+  })
+
+  it('CX-06 · antes de lançar a diferença é uma prévia em centavos (sem 0,09999 de ponto flutuante)', async () => {
+    montar()
+    await cabecalho()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Divergência' }))
+    fireEvent.change(screen.getByLabelText('Forma'), { target: { value: FORMAS.debito } })
+    expect(screen.getByLabelText('Sistema')).toHaveValue('1.142,80')
+    fireEvent.change(screen.getByLabelText('Valor contado'), { target: { value: '1142,70' } })
+    expect(screen.getByLabelText('Diferença')).toHaveTextContent('-0,10')
+    fireEvent.change(screen.getByLabelText('Valor contado'), { target: { value: '' } })
+    expect(screen.getByLabelText('Diferença')).toHaveTextContent('—')
+  })
+
+  it('CX-06 · depois de lançada, sistema e diferença são os que o banco gravou (valor_sistema e diferenca), não os recalculados', async () => {
+    m.lancar.mockResolvedValue('div-1')
+    montar()
+    await cabecalho()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Divergência' }))
+    fireEvent.change(screen.getByLabelText('Valor contado'), { target: { value: '729,50' } })
+    expect(screen.getByLabelText('Diferença')).toHaveTextContent('-5,00') // prévia com o esperado atual (734,50)
+    // o banco gravou com o sistema da hora do lançamento (740,00): a diferença dele é -10,50
+    m.lerResumo.mockResolvedValue(
+      resumoExemplo({
+        divergencias: [
+          { id: 'div-1', forma_id: FORMAS.dinheiro, forma: 'Dinheiro', valor_sistema: 740, valor_contado: 729.5, diferenca: -10.5, motivo: 'Troco dado a mais', observacao: null, usuario: 'Arthur', criado_em: AGORA },
+        ],
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar divergência' }))
+    expect(await screen.findByText('Lançada por Arthur às 18:05')).toBeInTheDocument()
+    expect(screen.getByLabelText('Sistema')).toHaveValue('740,00')
+    expect(screen.getByLabelText('Diferença')).toHaveTextContent('-10,50')
+    // mexeu no valor: volta a ser prévia, com o esperado atual
+    fireEvent.change(screen.getByLabelText('Valor contado'), { target: { value: '730' } })
+    expect(screen.getByLabelText('Sistema')).toHaveValue('734,50')
+    expect(screen.getByLabelText('Diferença')).toHaveTextContent('-4,50')
+  })
+})
+
+describe('D22 · fechamento cego: o operador não vê o esperado nem a diferença antes de confirmar', () => {
+  // Tudo o que o sistema sabe e o cego não pode ver: os valores do resumo, do esperado por forma e dos totais da conferência.
+  const VALORES_DO_SISTEMA = ['6.361,70', '4.806,70', '1.939,00', '734,50', '1.259,50', '2.016,00', '1.142,80', '1.968,40', '280,35', '324,00', '43,65', '9.876,54', '12,34']
+  const resumoDoBanco = (mudar: Parameters<typeof resumoExemplo>[0] = {}) =>
+    // o banco manda esperado em toda forma, e se mandasse os totais e a diferença também não podem aparecer
+    resumoExemplo({ esperado_total: 9876.54, informado_total: 9864.2, diferenca_total: -12.34, ...mudar })
+
+  function semNadaDoSistema() {
+    const t = document.body.textContent ?? ''
+    for (const v of VALORES_DO_SISTEMA) expect(t, `"${v}" apareceu na tela do fechamento cego`).not.toContain(v)
+    expect(t).not.toMatch(/Sistema|Esperado|esperado|Diferença|diferença|Dinheiro na gaveta|Total recebido|Comprovante|Vendido no/)
+    expect(screen.queryByRole('checkbox', { name: 'Divergência' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('document')).not.toBeInTheDocument()
+  }
+
+  beforeEach(() => {
+    m.lerResumo.mockResolvedValue(resumoDoBanco())
+  })
+
+  it('CX-06 · cego: a tela de contagem, a confirmação e a barra do celular não mostram esperado, diferença nem totais', async () => {
+    m.lerFechamentoCego.mockResolvedValue(true)
+    m.fechar.mockResolvedValue(
+      resumoDoBanco({
+        fechado_em: '2026-11-24T18:12:00-03:00',
+        por_forma: resumoDoBanco().por_forma.map((f) => ({ ...f, informado: f.total, diferenca: 0 })),
+      }),
+    )
+    montar()
+    expect(await screen.findByText('Fechamento cego · digite o que contou')).toBeInTheDocument()
+    semNadaDoSistema()
+    // valores contados errados de propósito: nem depois de digitar a tela diz quanto era
+    const contado: Record<string, string> = { Dinheiro: '1000', Pix: '2016', Débito: '1142,80', Crédito: '1968,4', 'Crédito do cliente': '60', 'PRAZO (líquido)': '280,35' }
+    for (const [rotulo, v] of Object.entries(contado)) fireEvent.change(screen.getByLabelText(rotulo), { target: { value: v } })
+    semNadaDoSistema()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fechar caixa' })[0])
+    const dialogo = await screen.findByRole('dialog')
+    expect(dialogo).toHaveTextContent('Fechamento cego: o sistema confere o que você contou.')
+    semNadaDoSistema()
+    expect(m.fechar).not.toHaveBeenCalled()
+    // confirmou: agora sim, o caixa fechado mostra os valores (confere que o detector acima não passa só por não achar nada)
+    fireEvent.click(within(dialogo).getByRole('button', { name: /Fechar caixa/ }))
+    await waitFor(() => expect(m.fechar).toHaveBeenCalled())
+    expect(await screen.findByText('Caixa fechado')).toBeInTheDocument()
+    expect(document.body.textContent).toContain('6.361,70')
+    expect(m.fechar.mock.calls[0][1]).toMatchObject({ [FORMAS.dinheiro]: 1000 })
+  })
+
+  it('CX-06 · cego com a regra ainda chegando: não aparece valor nenhum enquanto não se sabe se a loja fecha no cego', async () => {
+    let liberar!: (cego: boolean) => void
+    m.lerFechamentoCego.mockReturnValue(new Promise<boolean>((r) => (liberar = r)))
+    montar()
+    await waitFor(() => expect(m.lerResumo).toHaveBeenCalled())
+    await act(async () => {})
+    expect(screen.getByText('Puxando os valores do sistema')).toBeInTheDocument()
+    semNadaDoSistema()
+    expect(screen.queryByRole('button', { name: 'Fechar caixa' })).not.toBeInTheDocument()
+    await act(async () => liberar(true))
+    expect(await screen.findByText('Fechamento cego · digite o que contou')).toBeInTheDocument()
+    semNadaDoSistema()
+  })
+
+  it('CX-06 · cego e a leitura da regra falha: não mostra os valores no lugar; oferece tentar de novo e segue no cego', async () => {
+    m.lerFechamentoCego.mockRejectedValueOnce(new Error('Erro no servidor. Tente de novo')).mockResolvedValue(true)
+    montar()
+    expect(await screen.findByText('Não deu para ler a regra do fechamento')).toBeInTheDocument()
+    semNadaDoSistema()
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    expect(await screen.findByText('Fechamento cego · digite o que contou')).toBeInTheDocument()
+    expect(m.lerFechamentoCego).toHaveBeenCalledTimes(2)
+    semNadaDoSistema()
+  })
+
+  it('CX-06 · loja sem fechamento cego: os valores aparecem como sempre, depois da regra', async () => {
+    m.lerFechamentoCego.mockResolvedValue(false)
+    montar()
+    await cabecalho()
+    expect(screen.getAllByText('R$ 6.361,70').length).toBeGreaterThan(0)
+    expect(screen.getByRole('checkbox', { name: 'Divergência' })).toBeInTheDocument()
+  })
+
+  it('CX-06 · caixa já fechado mostra o comprovante mesmo sem a regra (o cego já confirmou)', async () => {
+    m.lerFechamentoCego.mockReturnValue(new Promise<boolean>(() => {}))
+    m.lerResumo.mockResolvedValue(resumoDoBanco({ fechado_em: '2026-11-24T18:12:00-03:00' }))
+    montar()
+    expect(await screen.findByText('Caixa fechado')).toBeInTheDocument()
+    expect(screen.getByRole('document', { name: 'Comprovante de fechamento' })).toBeInTheDocument()
+  })
+})
