@@ -42,7 +42,7 @@ export async function meusChamados(args?: Args<'meus_chamados'>): Promise<Chamad
   return (await chamar('meus_chamados', args)) as unknown as Chamado[]
 }
 
-/** Prontos: vendas_periodo (forma de cada venda; faturado e quantidade de pagamentos por forma), produtos_vendidos (margem), sangrias_suprimentos, entrada_saida_estoque, historico_custo, transferencias, precos_alterados. Fechamento usa resumo_caixa. Os demais devolvem nao_implementado.
+/** Prontos: vendas_periodo (forma de cada venda; faturado e quantidade de pagamentos por forma; totais.total, total_caixa e total_site, pois o pedido do site concluído não tem caixa), produtos_vendidos (margem), sangrias_suprimentos, entrada_saida_estoque, historico_custo, transferencias, precos_alterados. Fechamento usa resumo_caixa. Os demais devolvem nao_implementado.
  * Telas: H23,H24 · situação: parcial */
 export async function relatorio(args: Args<'relatorio'>): Promise<Relatorio> {
   return (await chamar('relatorio', args)) as unknown as Relatorio

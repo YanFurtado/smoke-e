@@ -54,7 +54,7 @@ export async function recibo(args: Args<'recibo'>): Promise<Recibo> {
   return (await chamar('recibo', args)) as unknown as Recibo
 }
 
-/** Aba Pagamentos e recibos: parcelas pagas, forma, valor, quem deu baixa e se ainda pode desfazer (mesmo dia).
+/** Aba Pagamentos e recibos: parcelas pagas, forma, valor, quem deu baixa e se ainda pode desfazer (mesmo dia). Traz também loja_id, substitui_recibo_id e desfeito_em (quando a baixa foi desfeita).
  * Telas: H14 · situação: pronta */
 export async function recibosCliente(args: Args<'recibos_cliente'>): Promise<Retorno<'recibos_cliente'>> {
   return await chamar('recibos_cliente', args)

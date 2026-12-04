@@ -10,6 +10,7 @@ import VendaEmAndamento from '../D04/Tela'
 import { criarServidorFalso, type ServidorFalso } from '../D04/servidor-falso'
 import { lerDesconto, lerDinheiro, recusaDoPagamento, resumir, textoValor } from './calculo'
 import { dadosDoCupom } from './impressao'
+import * as bancoD07 from './banco'
 import { FormasPagamento } from './FormasPagamento'
 import { useState } from 'react'
 
@@ -120,6 +121,65 @@ function vendaDe100(tipo: 'dav' | 'nfce' = 'dav') {
   return v
 }
 const daVenda = (id: string) => estado.srv.vendas.find((x) => x.id === id)!
+
+describe('VE-05 · Enter antes de as formas carregarem', () => {
+  beforeEach(() => {
+    estado.srv = criarServidorFalso()
+    estado.finalizar = []
+    disp.gaveta.mockReset().mockResolvedValue('aberta')
+    disp.imprimir.mockReset().mockResolvedValue({ saida: 'navegador' })
+    definirSessaoTeste({ nome: 'Arthur', perfil: 'operador_caixa', loja: LOJA_PNZ, terminal: TERMINAL_01, permissoes: ['caixa.vender'] })
+    try {
+      sessionStorage.clear()
+    } catch {
+      /* sem armazenamento */
+    }
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  const abrirComFormasLentas = async () => {
+    let liberar = () => {}
+    const espera = new Promise<void>((ok) => (liberar = ok))
+    const real = bancoD07.lerFormas
+    const espia = vi.spyOn(bancoD07, 'lerFormas').mockImplementation(async (...a) => {
+      await espera
+      return real(...a)
+    })
+    vendaDe100()
+    montar()
+    await esperar()
+    fireEvent.keyDown(document.body, { key: 'F3' })
+    await esperar()
+    return {
+      soltar: async () => {
+        liberar()
+        await esperar(6)
+        espia.mockRestore()
+      },
+    }
+  }
+
+  test('o Enter fica guardado e lança o valor digitado quando as formas chegam', async () => {
+    const { soltar } = await abrirComFormasLentas()
+    fireEvent.change(campoValor(), { target: { value: '120' } })
+    fireEvent.keyDown(campoValor(), { key: 'Enter' })
+    fireEvent.keyDown(campoValor(), { key: 'Enter' }) // o segundo não finaliza nada: ainda não havia pagamento
+    await esperar()
+    expect(linhaResumo('Pago').textContent).toBe('0,00')
+    await soltar()
+    expect(linhaResumo('Pago').textContent).toBe('120,00')
+    expect(linhaResumo('Troco').textContent).toBe('20,00')
+    expect(estado.finalizar).toHaveLength(0)
+  })
+
+  test('mudou o valor depois do Enter: nada é lançado sozinho', async () => {
+    const { soltar } = await abrirComFormasLentas()
+    fireEvent.keyDown(campoValor(), { key: 'Enter' })
+    fireEvent.change(campoValor(), { target: { value: '40' } })
+    await soltar()
+    expect(linhaResumo('Pago').textContent).toBe('0,00')
+  })
+})
 
 describe('D07 · Formas de pagamento', () => {
   beforeEach(() => {
