@@ -32,6 +32,18 @@ vi.mock('@/lib/rpc', async (original) => {
   }
 })
 vi.mock('../D04/banco', async (original) => ({ ...(await original<typeof import('../D04/banco')>()), assinarLoja: () => () => {} }))
+// A emissão da NFC-e (N02) tem testes próprios (fiscal/N02); aqui só se prova que a D04 abre a janela, com a nota certa, no lugar da D10.
+vi.mock('@/apps/caixa/fiscal/N02', async () => {
+  const { createElement } = await import('react')
+  return {
+    JanelaEmitindoNfce: ({ nfceId, vendaId, aoFechar }: { nfceId: string; vendaId: string; aoFechar: (como: string) => void }) =>
+      createElement(
+        'div',
+        { role: 'dialog', 'aria-label': 'Emitindo NFC-e', 'data-nfce': nfceId, 'data-venda': vendaId },
+        createElement('button', { type: 'button', onClick: () => aoFechar('aguardando') }, 'Voltar à venda'),
+      ),
+  }
+})
 const disp = vi.hoisted(() => ({ gaveta: vi.fn(), imprimir: vi.fn() }))
 vi.mock('@/lib/dispositivos', async (original) => ({
   ...(await original<typeof import('@/lib/dispositivos')>()),
@@ -520,7 +532,12 @@ describe('D07 · Formas de pagamento', () => {
     await finalizarPeloBotao()
     expect(daVenda(v)).toMatchObject({ situacao: 'aguardando_autorizacao', numero: 1 })
     expect(disp.imprimir).not.toHaveBeenCalled()
-    await waitFor(() => expect(screen.getByTestId('endereco')).toHaveTextContent('/caixa/nfce|NFC-e 1/1 finalizada · aguardando autorização|positivo|'))
+    // a N02 abre com a nota que o finalizar_venda devolveu (e não a pré-visualização do cupom DAV)
+    const emissao = await screen.findByRole('dialog', { name: 'Emitindo NFC-e' })
+    expect(emissao).toHaveAttribute('data-nfce', 'nfce-1')
+    expect(emissao).toHaveAttribute('data-venda', v)
+    fireEvent.click(within(emissao).getByRole('button', { name: 'Voltar à venda' }))
+    await waitFor(() => expect(screen.getByTestId('endereco')).toHaveTextContent('/caixa/nfce|NFC-e 1/1 finalizada · aguardando autorização|aviso|Retome pelo aviso'))
   })
 })
 
