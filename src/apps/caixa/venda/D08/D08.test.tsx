@@ -248,7 +248,11 @@ describe('D08 · Venda a prazo', () => {
       [2, '2027-01-24', 33.33],
       [3, '2027-02-24', 33.34],
     ])
+    // D10: a prévia do cupom abre; Esc volta ao Caixa livre sem imprimir
+    await screen.findByRole('document', { name: 'Cupom DAV' })
+    fireEvent.keyDown(document.body, { key: 'Escape' })
     await waitFor(() => expect(enderecoTexto()).toContain('/caixa|DAV 1 finalizado|positivo|'))
+    expect(disp.imprimir).not.toHaveBeenCalled()
   })
 
   it('VE-06 · 1º vencimento em fim de mês: a tabela mostra as mesmas datas que o banco grava (31/01 → 28/02 → 31/03)', async () => {

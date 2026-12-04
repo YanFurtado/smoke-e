@@ -20,6 +20,9 @@ const responderComTecla = (page: Page, tecla: 's' | 'n', pergunta: ReturnType<Pa
 
 const cupomCarregado = (page: Page) => expect(page.getByRole('region', { name: 'Cupom' }).getByRole('listitem').first()).toBeVisible()
 
+/** D10: o DAV fechou e a pré-visualização do cupom ocupa a tela; Esc volta ao Caixa livre sem imprimir. */
+const bobina = (page: Page) => page.getByRole('document', { name: 'Cupom DAV' })
+
 /** Computador: F3. Celular e tablet: o botão de pagamento da tela (toque). */
 async function abrirPagamento(page: Page, comToque: boolean) {
   // a tecla que chega antes de a venda carregar é ignorada (F3 só abre com item): com a máquina carregada, tenta de novo
@@ -97,6 +100,8 @@ test.describe('D07 · Formas de pagamento', () => {
     await page.keyboard.press('Enter')
     await expect(linha(page, 'Troco')).toHaveText('15,00')
     await page.keyboard.press('Enter')
+    await expect(bobina(page)).toBeVisible() // D10: a pré-visualização do cupom; Esc volta ao Caixa livre sem imprimir
+    await page.keyboard.press('Escape')
     await expect(page.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeVisible()
     await expect(page.getByText('DAV 1 finalizado · troco R$ 15,00')).toBeVisible()
     expect(srv.vendas.find((x) => x.id === v)).toMatchObject({ situacao: 'finalizada', numero: 1, troco: 15 })
@@ -159,6 +164,8 @@ test.describe('D07 · Formas de pagamento', () => {
     await expect(senha.getByText('Senha incorreta')).toBeVisible()
     await page.keyboard.type('1234')
     await page.keyboard.press('Enter')
+    await expect(bobina(page)).toBeVisible()
+    await page.keyboard.press('Escape')
     await expect(page.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeVisible()
     expect(srv.vendas.find((x) => x.id === v)).toMatchObject({ situacao: 'finalizada', desconto: 10 })
   })
@@ -182,6 +189,8 @@ test.describe('D07 · Formas de pagamento', () => {
     const largura = testInfo.project.name === 'celular' ? 390 : 1180
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largura)
     await janela(page).getByRole('button', { name: /Finalizar/ }).click()
+    await expect(bobina(page)).toBeVisible()
+    await page.getByRole('complementary', { name: 'Venda finalizada' }).getByRole('button', { name: /Caixa livre/ }).tap()
     await expect(page.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeVisible()
     expect(srv.vendas.find((x) => x.id === v)).toMatchObject({ situacao: 'finalizada', numero: 1 })
   })

@@ -13,6 +13,8 @@ const campoValor = (page: Page) => janela(page).getByRole('textbox', { name: 'Va
 const campoVencimento = (page: Page) => painel(page).getByRole('textbox', { name: '1º vencimento' })
 const lancarPrazo = (page: Page) => janela(page).getByRole('button', { name: /Lançar PRAZO/ })
 const cupomCarregado = (page: Page) => expect(page.getByRole('region', { name: 'Cupom' }).getByRole('listitem').first()).toBeVisible()
+/** D10: o DAV fechou e a pré-visualização do cupom ocupa a tela; Esc volta ao Caixa livre sem imprimir. */
+const bobina = (page: Page) => page.getByRole('document', { name: 'Cupom DAV' })
 
 /** Computador: F3. Celular e tablet: o botão de pagamento da tela (toque). */
 async function abrirPagamento(page: Page, comToque: boolean) {
@@ -89,6 +91,8 @@ test.describe('D08 · Venda a prazo', () => {
     await page.keyboard.press('Enter')
     await expect(janela(page).getByText('Único · 1º vencimento 31/12/2026')).toBeVisible()
     await page.keyboard.press('Enter')
+    await expect(bobina(page)).toBeVisible() // D10: a pré-visualização do cupom; Esc volta ao Caixa livre sem imprimir
+    await page.keyboard.press('Escape')
     await expect(page.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeVisible()
     expect(srv.vendas.find((x) => x.id === v)).toMatchObject({ situacao: 'finalizada', numero: 1 })
     expect(srv.titulos).toEqual([{ venda_id: v, cliente_id: MARIANA.id, parcela: 1, total_parcelas: 1, vencimento: '2026-12-31', valor: 100 }])
@@ -121,6 +125,8 @@ test.describe('D08 · Venda a prazo', () => {
     await page.keyboard.press('Enter')
     await expect(janela(page).getByText('Único · 1º vencimento 31/12/2026')).toBeVisible()
     await page.keyboard.press('Enter')
+    await expect(bobina(page)).toBeVisible()
+    await page.keyboard.press('Escape')
     await expect(page.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeVisible()
     expect(srv.vendas.find((x) => x.id === v)).toMatchObject({ situacao: 'finalizada' })
     expect(srv.titulos).toHaveLength(1)
@@ -146,6 +152,8 @@ test.describe('D08 · Venda a prazo', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largura)
     await lancarPrazo(page).click()
     await janela(page).getByRole('button', { name: /Finalizar/ }).click()
+    await expect(bobina(page)).toBeVisible()
+    await page.getByRole('complementary', { name: 'Venda finalizada' }).getByRole('button', { name: /Caixa livre/ }).tap()
     await expect(page.getByRole('heading', { name: 'CAIXA LIVRE' })).toBeVisible()
     expect(srv.titulos.map((t) => [t.parcela, t.vencimento, t.valor])).toEqual([
       [1, '2026-12-24', 33.33],

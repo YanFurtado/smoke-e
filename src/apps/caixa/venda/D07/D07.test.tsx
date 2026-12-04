@@ -91,6 +91,12 @@ async function aplicarDesconto(texto: string) {
   fireEvent.click(within(ajuste).getByRole('button', { name: /Aplicar/ }))
   await esperar()
 }
+/** D10: o DAV fechou e a pré-visualização do cupom ocupa a tela (a bobina "Cupom DAV"). */
+const previa = () => screen.findByRole('document', { name: 'Cupom DAV' })
+const apertar = async (tecla: string) => {
+  fireEvent.keyDown(document.body, { key: tecla })
+  await esperar(6)
+}
 const linhaResumo = (rotulo: string) => {
   const dt = within(janela()).getByText(rotulo, { selector: 'dt, dt *' })
   return (dt.closest('dt') as HTMLElement).nextElementSibling as HTMLElement
@@ -170,8 +176,12 @@ describe('D07 · Formas de pagamento', () => {
       { tipo: 'pix', valor: 45 },
       { tipo: 'dinheiro', valor: 60 },
     ])
-    await waitFor(() => expect(disp.imprimir).toHaveBeenCalledTimes(1))
+    // D10: a pré-visualização abre sem imprimir; Enter manda o cupom à impressora e a tela volta ao Caixa livre com o aviso
+    await previa()
+    expect(disp.imprimir).not.toHaveBeenCalled()
     expect(estado.srv.produtos.find((p) => p.id === 'p-7702')!.frente).toBe(5) // baixa da frente
+    await apertar('Enter')
+    await waitFor(() => expect(disp.imprimir).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByTestId('endereco')).toHaveTextContent('/caixa|DAV 1 finalizado · troco R$ 10,00|positivo|'))
   })
 
@@ -481,6 +491,12 @@ describe('D07 · Formas de pagamento', () => {
     await lancar('Dinheiro', '100')
     await finalizarPeloBotao()
     expect(daVenda(v).situacao).toBe('finalizada')
+    // D10: Enter imprime e a impressora falha; a tela segue na prévia com o motivo e "Imprimir de novo"; Esc volta com o aviso
+    await previa()
+    await apertar('Enter')
+    expect(screen.getByRole('alert')).toHaveTextContent('Impressora desligada')
+    expect(screen.getByRole('button', { name: /Imprimir de novo/ })).toBeEnabled()
+    await apertar('Escape')
     await waitFor(() =>
       expect(screen.getByTestId('endereco')).toHaveTextContent('/caixa|DAV 1 finalizado · cupom não impresso|aviso|Impressora desligada'),
     )

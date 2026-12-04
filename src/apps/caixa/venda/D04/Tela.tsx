@@ -19,7 +19,8 @@ import { FaixaEstoqueBaixo } from '@/apps/caixa/venda/D04b'
 import { ProdutoSemEstoque, type ProdutoParaAviso } from '@/apps/caixa/venda/D05'
 import { JanelaDesfazerTroca } from '@/apps/caixa/movimentos/D18'
 import { AlterarValor, Observacao, type ItemDoCupom } from '@/apps/caixa/venda/D12'
-import { FormasPagamento, imprimirCupom } from '@/apps/caixa/venda/D07'
+import { FormasPagamento } from '@/apps/caixa/venda/D07'
+import { PreviaCupom, type ResultadoDaPrevia } from '@/apps/caixa/venda/D10'
 import { CancelarD06, type ItemParaCancelar } from './encaixes'
 import { avisoSemTela, ehMovimento, JanelasDeCliente, JanelasDeMovimento, useDesativadasPeloCaixa, type AcaoMenu, type AcaoMovimento } from './janelas'
 import { interpretarEntrada, produtoExato } from './entrada'
@@ -70,6 +71,9 @@ export default function VendaEmAndamento() {
   const pagamentoAberto = pagamentoVendaId !== null
   // finalizar_venda no ar: mesmo que a janela feche, a tela espera a resposta (aviso, cupom) antes de voltar ao Caixa livre
   const [finalizandoPagamento, setFinalizandoPagamento] = useState(false)
+  // D10: o DAV acabou de fechar e a pré-visualização do cupom está na tela (Enter imprime, Esc volta). `msg` e `problemas` são o aviso
+  // da venda (número, troco, gaveta) que acompanha a volta ao Caixa livre.
+  const [previa, setPrevia] = useState<{ vendaId: string; msg: string; problemas: string[] } | null>(null)
   // mensagem da venda finalizada que acompanha a volta ao Caixa livre
   const avisoFinal = useRef<{ aviso: string; tom: 'positivo' | 'aviso'; texto?: string } | null>(null)
   const [movimento, setMovimento] = useState<AcaoMovimento | null>(null)
@@ -90,6 +94,7 @@ export default function VendaEmAndamento() {
     movimento !== null ||
     pagamentoAberto ||
     finalizandoPagamento ||
+    previa !== null ||
     semEstoque !== null ||
     alterandoValor ||
     observando ||
@@ -302,6 +307,23 @@ export default function VendaEmAndamento() {
     if (id) vendaDaLeitura.current = id
   }, [atual?.id])
 
+  /** Aviso da venda finalizada (número, troco e o que deu errado depois: gaveta, impressora): fica na tela e acompanha o Caixa livre. */
+  const mostrarFinal = (titulo: string, problemas: string[]) => {
+    const tom = problemas.length > 0 ? 'aviso' : 'positivo'
+    const texto = problemas.length > 0 ? problemas.join(' · ') : undefined
+    avisoFinal.current = { aviso: titulo, tom, texto }
+    mostrarErro(titulo, tom, texto)
+  }
+
+  /** Esc ou impresso na pré-visualização (D10): volta à venda seguinte ou ao Caixa livre, pelo efeito que olha as vendas abertas. */
+  const fecharPrevia = (res: ResultadoDaPrevia) => {
+    const p = previa
+    setPrevia(null)
+    if (!p) return
+    const problemas = [...p.problemas, ...(res.aviso ? [res.aviso] : []), ...(res.falha ? [res.falha] : [])]
+    mostrarFinal(res.falha ? `${p.msg} · cupom não impresso` : p.msg, problemas)
+  }
+
   const novaVenda = () => {
     if (!vendas) return
     if (!atual || atual.qtd_itens === 0) {
@@ -415,17 +437,22 @@ export default function VendaEmAndamento() {
     else mostrarErro(avisoSemTela(acao), 'aviso')
   }
 
-  useTeclasDaTela([
-    { tecla: 'F1', rotulo: 'Cliente', acao: abrirCliente }, // D13 (F2 dentro dele: D14)
-    { tecla: 'F3', rotulo: 'Pagamento', acao: abrirPagamento }, // D07
-    { tecla: 'F6', rotulo: 'Cancelar cupom', acao: () => void cancelarCupom() },
-    { tecla: 'F7', rotulo: 'Nova venda', acao: novaVenda },
-    { tecla: 'F8', rotulo: 'Trocar venda', acao: trocarVenda },
-    { tecla: 'F9', acao: abrirObservacao }, // D12
-    { tecla: 'F10', rotulo: 'Alterar valor', acao: abrirAlterarValor }, // D12
-    { tecla: 'F11', rotulo: 'Menu', acao: abrirMenu }, // D11
-    ...(aviso ? [{ tecla: 'Esc', acao: fecharAviso }] : []),
-  ])
+  // Com a pré-visualização do cupom (D10) na tela, as teclas são só dela (Enter imprime, Esc volta): nenhuma tecla da venda age
+  useTeclasDaTela(
+    previa
+      ? []
+      : [
+          { tecla: 'F1', rotulo: 'Cliente', acao: abrirCliente }, // D13 (F2 dentro dele: D14)
+          { tecla: 'F3', rotulo: 'Pagamento', acao: abrirPagamento }, // D07
+          { tecla: 'F6', rotulo: 'Cancelar cupom', acao: () => void cancelarCupom() },
+          { tecla: 'F7', rotulo: 'Nova venda', acao: novaVenda },
+          { tecla: 'F8', rotulo: 'Trocar venda', acao: trocarVenda },
+          { tecla: 'F9', acao: abrirObservacao }, // D12
+          { tecla: 'F10', rotulo: 'Alterar valor', acao: abrirAlterarValor }, // D12
+          { tecla: 'F11', rotulo: 'Menu', acao: abrirMenu }, // D11
+          ...(aviso ? [{ tecla: 'Esc', acao: fecharAviso }] : []),
+        ],
+  )
 
   // Ao fechar uma janela, o foco volta para a busca.
   const antes = useRef(janelaAberta)
@@ -446,6 +473,9 @@ export default function VendaEmAndamento() {
     : null
   const total = Number(detalhe?.total ?? atual?.total ?? 0)
   const qtdItens = detalhe?.qtd_itens ?? atual?.qtd_itens ?? 0
+
+  // D10: o DAV fechou. A pré-visualização do cupom ocupa o lugar da venda até Enter (imprime) ou Esc (volta).
+  if (previa) return <PreviaCupom vendaId={previa.vendaId} avisos={previa.problemas} aoFechar={fecharPrevia} />
 
   return (
     <div
@@ -630,25 +660,10 @@ export default function VendaEmAndamento() {
             const troco = Number(r.troco) > 0 ? ` · troco ${reais(Number(r.troco))}` : ''
             const msg = r.tipo === 'nfce' ? `${doc} finalizada${troco} · aguardando autorização` : `${doc} finalizado${troco}`
             // o que deu errado depois de a venda fechar (gaveta, impressora) vai junto do aviso, em tom de aviso
-            const mostrar = (titulo: string, problemas: string[]) => {
-              const tom = problemas.length > 0 ? 'aviso' : 'positivo'
-              const texto = problemas.length > 0 ? problemas.join(' · ') : undefined
-              avisoFinal.current = { aviso: titulo, tom, texto }
-              mostrarErro(titulo, tom, texto)
-            }
             const problemas = r.avisoGaveta ? [r.avisoGaveta] : []
-            mostrar(msg, problemas)
-            // O cupom DAV sai direto na impressora (a pré-visualização D10 chega na Onda 3). A NFC-e imprime o DANFE pelo fiscal.
-            // Na fila: a volta ao Caixa livre espera o cupom, para o aviso de falha da impressora ir junto.
-            if (r.tipo === 'dav') {
-              void enfileirar(async () => {
-                try {
-                  await imprimirCupom(r.venda_id)
-                } catch (e) {
-                  mostrar(`${msg} · cupom não impresso`, [...problemas, mensagemDe(e)])
-                }
-              })
-            }
+            mostrarFinal(msg, problemas)
+            // O DAV abre a pré-visualização do cupom (D10): o operador decide se imprime. A NFC-e imprime o DANFE pelo fiscal.
+            if (r.tipo === 'dav') setPrevia({ vendaId: r.venda_id, msg, problemas })
             void recarregar(null).catch(() => {})
           }}
         />

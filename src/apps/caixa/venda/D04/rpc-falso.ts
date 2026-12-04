@@ -19,6 +19,7 @@ export function rpcFalso(srv: () => ServidorFalso) {
   return {
     vendasAbertas: r((a) => srv().vendasAbertas(String(a.p_terminal_id), a.p_tipo as 'dav')),
     vendaDetalhe: r((a) => srv().detalhe(String(a.p_venda_id))),
+    preVisualizarCupom: r((a) => srv().detalhe(String(a.p_venda_id))),
     abrirVenda: r((a) => srv().abrirVenda(String(a.p_terminal_id), a.p_tipo as 'dav')),
     buscarProdutos: r((a) => srv().buscar(String(a.p_texto))),
     lancarItem: r((a) => srv().lancar(String(a.p_venda_id), String(a.p_produto_id), Number(a.p_quantidade ?? 1))),
