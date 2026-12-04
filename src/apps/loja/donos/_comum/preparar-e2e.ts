@@ -15,7 +15,7 @@
 */
 import type { Page } from '@playwright/test'
 import { simularRpc } from '@testes/e2e/utilitarios/teste'
-import { equipeExemplo, filtrarPedidos, financeiroExemplo, pedidoAbertoExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
+import { CONTAS_EXEMPLO, equipeExemplo, filtrarPedidos, financeiroExemplo, pedidoAbertoExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
 
 export const AGORA_E2E = '2026-11-30T10:00:00-03:00'
 
@@ -92,9 +92,25 @@ export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
   await page.route(/\/auth\/v1\/logout/, (route) =>
     route.fulfill({ status: 204, headers: { 'access-control-allow-origin': route.request().headers()['origin'] ?? '*', 'access-control-allow-headers': '*' } }),
   )
-  await page.route(/\/rest\/v1\/(lojas|terminais)(\?|$)/, (route) => {
-    const lojas = route.request().url().includes('/lojas')
-    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: lojas ? LOJAS_E2E : [] })
+  // leituras diretas de tabela (lojas, terminais, contas): com a resposta de preflight do CORS
+  const lerTabela = (rota: RegExp, resposta: (url: URL) => unknown) =>
+    page.route(rota, (route) => {
+      const req = route.request()
+      const h = req.headers()
+      const cors = {
+        'access-control-allow-origin': h['origin'] ?? '*',
+        'access-control-allow-credentials': 'true',
+        'access-control-allow-methods': 'GET,OPTIONS',
+        'access-control-allow-headers': h['access-control-request-headers'] ?? '*',
+      }
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+      return route.fulfill({ status: 200, headers: cors, json: resposta(new URL(req.url())) })
+    })
+  await lerTabela(/\/rest\/v1\/lojas(\?|$)/, () => LOJAS_E2E)
+  await lerTabela(/\/rest\/v1\/terminais(\?|$)/, () => [])
+  await lerTabela(/\/rest\/v1\/contas(\?|$)/, (url) => {
+    const loja = url.searchParams.get('loja_id')?.replace('eq.', '')
+    return CONTAS_EXEMPLO.filter((c) => !loja || c.loja_id === loja).sort((a, b) => a.nome.localeCompare(b.nome)) // order=nome, como o banco
   })
   const sessao = await simularRpc(page, 'minha_sessao', minhaSessaoE2E(permissoes, nome))
   // sem tempo real nos testes: o canal do Realtime nunca abre
@@ -112,5 +128,7 @@ export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
     if (a.p_situacao) pedidosTrocados.set(a.p_pedido_id, a.p_situacao)
     return null
   })
-  return { sessao, geral, financeiro, pedidos, pedido, equipe, atualizar, pedidosTrocados }
+  const pagarConta = await simularRpc(page, 'pagar_conta', null)
+  const salvarConta = await simularRpc(page, 'salvar_conta_pagar', 'cp-novo')
+  return { sessao, geral, financeiro, pedidos, pedido, equipe, atualizar, pedidosTrocados, pagarConta, salvarConta }
 }

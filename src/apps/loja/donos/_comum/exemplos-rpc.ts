@@ -58,6 +58,14 @@ export function visaoGeralExemplo(loja = 'ALL'): DonosVisaoGeral {
   }
 }
 
+/** Contas ativas de cada loja (tabela contas), de onde sai o dinheiro de uma conta paga. */
+export const CONTAS_EXEMPLO = [
+  { id: 'conta-pnz-caixa', loja_id: 'loja-pnz', nome: 'Caixa PNZ', tipo: 'caixa' },
+  { id: 'conta-pnz-banco', loja_id: 'loja-pnz', nome: 'Banco PNZ', tipo: 'banco' },
+  { id: 'conta-lem-caixa', loja_id: 'loja-lem', nome: 'Caixa LEM', tipo: 'caixa' },
+  { id: 'conta-lem-banco', loja_id: 'loja-lem', nome: 'Banco LEM', tipo: 'banco' },
+]
+
 export function financeiroExemplo(): DonosFinanceiro {
   return {
     de: '2026-11-01',
@@ -79,7 +87,11 @@ export function financeiroExemplo(): DonosFinanceiro {
       { id: 'cp-1', descricao: 'Aluguel da loja', categoria: 'Aluguel', loja: 'PNZ', valor: 3500, vencimento: '2026-11-10' },
       { id: 'cp-2', descricao: 'Aluguel da loja', categoria: 'Aluguel', loja: 'LEM', valor: 3200, vencimento: '2026-11-10' },
       { id: 'cp-3', descricao: 'Reposição de sedas (distribuidor)', categoria: 'Fornecedor', loja: 'PNZ', valor: 2150, vencimento: '2026-11-10' },
-      { id: 'cp-4', descricao: 'Tráfego pago (Meta Ads)', categoria: 'Marketing', loja: 'PNZ', valor: 1076, vencimento: '2026-11-30' },
+      { id: 'cp-4', descricao: 'Reposição Tattoo Supply', categoria: 'Fornecedor', loja: 'LEM', valor: 1780, vencimento: '2026-11-12' },
+      { id: 'cp-5', descricao: 'Energia', categoria: 'Energia', loja: 'PNZ', valor: 640, vencimento: '2026-11-15' },
+      { id: 'cp-6', descricao: 'Energia', categoria: 'Energia', loja: 'LEM', valor: 580, vencimento: '2026-11-15' },
+      { id: 'cp-7', descricao: 'Internet e sistema', categoria: 'Internet', loja: 'PNZ', valor: 189, vencimento: '2026-11-20' },
+      { id: 'cp-8', descricao: 'Tráfego pago (Meta Ads)', categoria: 'Marketing', loja: 'PNZ', valor: 1076, vencimento: '2026-11-30' },
     ],
     comissoes_a_pagar: 96.28,
   }

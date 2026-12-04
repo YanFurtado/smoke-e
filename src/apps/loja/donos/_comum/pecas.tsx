@@ -74,7 +74,7 @@ export function Kpi({
       <p className={cx('text-[13px]', escuro ? 'text-white/75' : 'text-loja-secundario')}>{rotulo}</p>
       <p
         className={cx(
-          'mt-1.5 wrap-break-word text-[24px] font-semibold leading-tight tablet:text-[26px]',
+          'mt-1.5 whitespace-nowrap text-[20px] font-semibold leading-tight tablet:text-[26px]',
           escuro && 'text-loja-amarelo',
           !escuro && tom === 'positivo' && 'text-loja-verde-escuro',
           tom === 'negativo' && (escuro ? 'text-[#ff8a8c]' : 'text-loja-erro'),

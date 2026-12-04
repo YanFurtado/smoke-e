@@ -55,6 +55,19 @@ export async function comissaoDoPedido(pedidoId: string): Promise<ComissaoDoPedi
   return { valor: Number(data.valor), pct: Number(data.pct), situacao: data.situacao as ComissaoDoPedido['situacao'] }
 }
 
+export interface ContaFinanceira {
+  id: string
+  nome: string
+  tipo: string
+}
+
+/** Contas da loja de onde sai o dinheiro de uma conta paga (Caixa, Pix, Banco). Leitura direta de `contas` (RLS: lojas visíveis). */
+export async function contasDaLoja(lojaId: string): Promise<ContaFinanceira[]> {
+  const { data, error } = await supabase.from('contas').select('id, nome, tipo').eq('loja_id', lojaId).eq('ativa', true).order('nome')
+  if (error) throw new Error('Não foi possível ler as contas da loja')
+  return (data ?? []) as ContaFinanceira[]
+}
+
 /** Comissões a pagar das duas lojas (independe do período). */
 export async function comissoesAPagar(): Promise<number> {
   const r = await donosFinanceiro({ p_loja: 'ALL', p_periodo: 'hoje' })
