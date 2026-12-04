@@ -13,6 +13,7 @@ import { useSessao } from '@/lib/sessao'
 import { PERMISSAO } from '../_comum/acesso'
 import { comissaoDoPedido, listarEquipe, type ColaboradorEquipe, type ComissaoDoPedido, type PedidoSite } from '../_comum/dados'
 import { quando, telefone } from '../_comum/formato'
+import { respostaIncerta, useAcao } from '../_comum/gravacao'
 import { avisarMudanca } from '../_comum/mudancas'
 import { enderecoDoPedido, formaDePagamento, linkWhatsAppCliente, pedidoFechado, proximaEtapa } from '../_comum/pedido'
 import { nomeDoCanal, SituacaoDoPedido } from '../_comum/situacao'
@@ -33,7 +34,7 @@ export function PedidoAberto({ pedidoId, aoFechar }: Props) {
   const { dados: pedido, erro, carregando, recarregar } = useDados(() => donosPedido({ p_pedido_id: pedidoId }), [pedidoId])
   const [equipe, setEquipe] = useState<ColaboradorEquipe[] | null>(null)
   const [comissao, setComissao] = useState<ComissaoDoPedido | null>(null)
-  const [gravando, setGravando] = useState(false)
+  const { gravando, rodar } = useAcao()
   const [aviso, setAviso] = useState<string | null>(null)
   const [falha, setFalha] = useState<string | null>(null)
   const [pergunta, setPergunta] = useState<Pergunta>(null)
@@ -56,22 +57,32 @@ export function PedidoAberto({ pedidoId, aoFechar }: Props) {
   }, [pedido?.id, situacao])
 
   async function gravar(args: { situacao?: string; colaboradorId?: string; motivo?: string }, sucesso: string) {
-    if (!pedido || gravando) return
-    setGravando(true)
+    if (!pedido) return
     setFalha(null)
     setAviso(null)
-    try {
-      await atualizarPedido({ p_pedido_id: pedido.id, p_situacao: args.situacao, p_colaborador_id: args.colaboradorId, p_motivo: args.motivo || undefined })
-      setAviso(sucesso)
-      avisarMudanca('pedidos')
-      if (args.situacao === 'concluido' || args.colaboradorId) avisarMudanca('comissoes')
-      recarregar()
-    } catch (e) {
-      setFalha(mensagemDoErro(e))
-    } finally {
-      setGravando(false)
-      setPergunta(null)
+    const id = pedido.id
+    const r = await rodar(async () => {
+      try {
+        await atualizarPedido({ p_pedido_id: id, p_situacao: args.situacao, p_colaborador_id: args.colaboradorId, p_motivo: args.motivo || undefined })
+      } catch (e) {
+        if (!respostaIncerta(e)) throw e
+        // Resposta perdida: o banco diz se gravou. Repetir é seguro (ele recusa etapa que já passou e pedido fechado).
+        const lido = await donosPedido({ p_pedido_id: id }).catch(() => null)
+        if (!lido) throw new Error('Sem resposta do servidor. Não foi possível confirmar se o pedido mudou. Confira a situação antes de tentar de novo.')
+        const gravou = args.situacao ? lido.situacao === args.situacao : lido.colaborador_id === args.colaboradorId
+        if (!gravou) throw new Error('Sem resposta do servidor. O pedido não mudou: tente de novo.')
+      }
+    })
+    if (!r) return // já havia uma gravação em andamento
+    setPergunta(null)
+    recarregar()
+    if (!r.ok) {
+      setFalha(mensagemDoErro(r.erro))
+      return
     }
+    setAviso(sucesso)
+    avisarMudanca('pedidos')
+    if (args.situacao === 'concluido' || args.colaboradorId) avisarMudanca('comissoes')
   }
 
   const etapa = pedido ? proximaEtapa(pedido) : null

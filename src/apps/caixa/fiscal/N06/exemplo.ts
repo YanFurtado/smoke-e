@@ -14,7 +14,8 @@ export const NOTA: NotaParaCancelar = {
 }
 
 /** Hora do servidor 17 min depois da emissão (17:42:51 na lista da N04): faltam 13 min dos 30 (provisório). */
-export const AGORA_DENTRO_DO_PRAZO = '2026-11-24T17:59:51-03:00'
+// 10 s fora da virada do minuto: 13:10 restantes. Em 13:00 exatos, poucos ms de teste viram 12 min.
+export const AGORA_DENTRO_DO_PRAZO = '2026-11-24T17:59:41-03:00'
 /** 31 min depois: prazo encerrado. */
 export const AGORA_FORA_DO_PRAZO = '2026-11-24T18:13:53-03:00'
 

@@ -59,7 +59,7 @@ describe('N06 · Cancelar NFC-e', () => {
   test('FS-08 · prazo contado da autorização (base da loja): o banco já diz até quando; a janela só mostra o que resta', async () => {
     m.prazoDaNota.mockResolvedValue({ cancelavelAte: '2026-11-24T18:20:00-03:00', agora: AGORA_DENTRO_DO_PRAZO, prazoMin: 30, base: 'autorizacao' })
     abrir()
-    await waitFor(() => expect(screen.getByTestId('n06-prazo')).toHaveTextContent('0 h 20 min')) // 18:20:00 - 17:59:51 = 20:09
+    await waitFor(() => expect(screen.getByTestId('n06-prazo')).toHaveTextContent('0 h 20 min')) // 18:20:00 - 17:59:41 = 20:19
   })
 
   test('FS-08 · o banco não devolveu o prazo (leitura falhou): cai para a emissão + 30 min provisórios, com a hora do servidor', async () => {

@@ -168,6 +168,49 @@ describe('O05 · Pedido aberto', () => {
     expect(within(janela()).getByRole('button', { name: 'Confirmar pedido' })).toBeEnabled()
   })
 
+  it('O05 · dois cliques no mesmo quadro gravam uma vez só', async () => {
+    rpc.atualizar.mockImplementation(() => new Promise<void>(() => undefined))
+    await abrir()
+    const botao = within(janela()).getByRole('button', { name: 'Confirmar pedido' })
+    act(() => {
+      botao.click()
+      botao.click()
+    })
+    expect(rpc.atualizar).toHaveBeenCalledTimes(1)
+  })
+
+  it('O05 · resposta perdida, mas o banco gravou: lê o pedido e só então avisa', async () => {
+    const ex = rpcDonosExemplo()
+    rpc.pedido.mockImplementation(ex.donosPedido)
+    rpc.atualizar.mockImplementation(async () => {
+      ex.situacoes.set('p-1001', 'confirmado')
+      throw new ErroRpc('sem_conexao', 'Sem conexão')
+    })
+    await abrir()
+    fireEvent.click(within(janela()).getByRole('button', { name: 'Confirmar pedido' }))
+    expect(await within(janela()).findByRole('status')).toHaveTextContent('Confirmar pedido: feito')
+    expect(await within(janela()).findByRole('button', { name: 'Marcar como separado' })).toBeInTheDocument()
+    expect(rpc.atualizar).toHaveBeenCalledTimes(1)
+  })
+
+  it('O05 · resposta perdida e o banco não gravou: diz que o pedido não mudou e deixa tentar de novo', async () => {
+    rpc.atualizar.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão'))
+    await abrir()
+    fireEvent.click(within(janela()).getByRole('button', { name: 'Confirmar pedido' }))
+    expect(await within(janela()).findByRole('alert')).toHaveTextContent('O pedido não mudou: tente de novo.')
+    expect(within(janela()).queryByRole('status')).not.toBeInTheDocument()
+    expect(within(janela()).getByRole('button', { name: 'Confirmar pedido' })).toBeEnabled()
+  })
+
+  it('O05 · resposta perdida e a releitura também falha: não afirma nada', async () => {
+    await abrir()
+    rpc.atualizar.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão'))
+    rpc.pedido.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão'))
+    fireEvent.click(within(janela()).getByRole('button', { name: 'Confirmar pedido' }))
+    expect(await within(janela()).findByRole('alert')).toHaveTextContent('Não foi possível confirmar se o pedido mudou')
+    expect(within(janela()).queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('O05 · troca o colaborador responsável pela RPC (só da loja do pedido)', async () => {
     await abrir()
     const seletor = within(janela()).getByRole('combobox', { name: 'Colaborador responsável' })
