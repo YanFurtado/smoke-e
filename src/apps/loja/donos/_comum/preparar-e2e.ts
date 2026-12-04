@@ -16,7 +16,7 @@
 import type { Page } from '@playwright/test'
 import { simularRpc } from '@testes/e2e/utilitarios/teste'
 import type { CompromissoAgenda } from './dados'
-import { agendaExemplo, CONTAS_EXEMPLO, equipeExemplo, filtrarAgenda, filtrarPedidos, financeiroExemplo, pedidoAbertoExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
+import { agendaExemplo, bairrosExemplo, configLojaExemplo, CONTAS_EXEMPLO, equipeExemplo, filtrarAgenda, filtrarPedidos, financeiroExemplo, pedidoAbertoExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
 
 export const AGORA_E2E = '2026-11-30T10:00:00-03:00'
 
@@ -151,5 +151,47 @@ export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
     eventosExcluidos.add((c as { p_id: string }).p_id)
     return null
   })
-  return { sessao, geral, financeiro, pedidos, pedido, equipe, atualizar, pedidosTrocados, pagarConta, salvarConta, salvarColaborador, salvarTarefa, pagarComissoes, agenda, salvarEvento, excluirEvento }
+  // Ajustes (O08): loja_config e bairros_entrega são lidos das tabelas; a leitura acompanha o que o teste grava
+  const siglaDaLoja = (url: URL) => LOJAS_E2E.find((l) => l.id === url.searchParams.get('loja_id')?.replace('eq.', ''))?.codigo ?? ''
+  const configMudada = new Map<string, Record<string, unknown>>()
+  const bairrosMudados = new Map<string, { id: string; nome: string; taxa: number; ativo: boolean; provisorio: boolean }[]>()
+  const bairrosDa = (sigla: string) => bairrosMudados.get(sigla) ?? bairrosExemplo(sigla)
+  await lerTabela(/\/rest\/v1\/loja_config(\?|$)/, (url) => {
+    const sigla = siglaDaLoja(url)
+    return [{ ...configLojaExemplo(sigla), ...configMudada.get(sigla) }]
+  })
+  await lerTabela(/\/rest\/v1\/bairros_entrega(\?|$)/, (url) => [...bairrosDa(siglaDaLoja(url))].sort((a, b) => a.nome.localeCompare(b.nome))) // order=nome, como o banco
+  const salvarAjustes = await simularRpc(page, 'salvar_ajustes_loja', (c) => {
+    const a = c as { p_loja: string; p_dados: Record<string, unknown> }
+    configMudada.set(a.p_loja, { ...configMudada.get(a.p_loja), ...a.p_dados })
+    return null
+  })
+  const salvarBairro = await simularRpc(page, 'salvar_bairro_entrega', (c) => {
+    const a = c as { p_id: string | null; p_loja: string; p_nome: string; p_taxa: number; p_ativo: boolean }
+    const lista = bairrosDa(a.p_loja)
+    const id = a.p_id ?? `b-novo-${lista.length + 1}`
+    const linha = { id, nome: a.p_nome, taxa: a.p_taxa, ativo: a.p_ativo, provisorio: false }
+    bairrosMudados.set(a.p_loja, a.p_id ? lista.map((b) => (b.id === id ? { ...b, ...linha, provisorio: b.provisorio } : b)) : [...lista, linha])
+    return id
+  })
+  return {
+    sessao,
+    geral,
+    financeiro,
+    pedidos,
+    pedido,
+    equipe,
+    atualizar,
+    pedidosTrocados,
+    pagarConta,
+    salvarConta,
+    salvarColaborador,
+    salvarTarefa,
+    pagarComissoes,
+    agenda,
+    salvarEvento,
+    excluirEvento,
+    salvarAjustes,
+    salvarBairro,
+  }
 }

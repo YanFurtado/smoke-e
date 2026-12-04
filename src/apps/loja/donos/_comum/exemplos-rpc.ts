@@ -279,6 +279,36 @@ export function filtrarAgenda(lista: CompromissoAgenda[], a: { p_de: string; p_a
     .sort((x, y) => x.data.localeCompare(y.data) || (x.hora ?? '').localeCompare(y.hora ?? ''))
 }
 
+/** loja_config de cada loja, como a tabela devolve (valores iniciais do banco: horários e prazo do site atual, ainda provisórios na PNZ). */
+export function configLojaExemplo(sigla: string) {
+  return {
+    comissao_pct: 5,
+    margem_estimada_pct: 45,
+    desconto_pix_pct: 5,
+    promo_3por2: true,
+    horarios: sigla === 'PNZ' ? { semana: [8, 23], domingo: [10, 22] } : { semana: [8, 24], domingo: [10, 22] },
+    eta: sigla === 'PNZ' ? '20 a 60 min' : 'no mesmo dia',
+    provisorio: sigla === 'PNZ',
+  }
+}
+
+/** bairros_entrega da loja (a PNZ tem os do protótipo, provisórios; a LEM ainda não tem nenhum). */
+export function bairrosExemplo(sigla: string) {
+  if (sigla !== 'PNZ') return []
+  const bairros: [string, number][] = [
+    ['Areia Branca', 7],
+    ['Centro', 5],
+    ['Cidade Universitária', 8],
+    ['Dom Avelar', 9],
+    ['Gercino Coelho', 9],
+    ['Jardim Maravilha', 8],
+    ['João de Deus', 9],
+    ['José e Maria', 8],
+    ['Vila Eduardo', 6],
+  ]
+  return bairros.map(([nome, taxa], i) => ({ id: `b-${i + 1}`, nome, taxa, ativo: true, provisorio: true }))
+}
+
 /** Para o `vi.mock('@/lib/rpc', ...)` dos testes das telas dos donos: devolve as respostas de exemplo e registra o que foi chamado. */
 export function rpcDonosExemplo() {
   const situacoes = new Map<string, string>()
