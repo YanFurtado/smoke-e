@@ -18,6 +18,8 @@ export interface AlvoConsulta {
   chave: string
   /** Blocos certificado e csc do nfe-service (credenciaisDaLoja). */
   blocos: Record<string, unknown>
+  /** XMLs assinados que a chamada já tem em mãos (ex.: o da contingência, guardado como xml_path da nota), além dos da pasta de pendentes. */
+  xmlsExtras?: string[]
 }
 
 export type ResultadoConsulta =
@@ -51,6 +53,7 @@ export async function xmlsGuardados(deps: Deps, lojaCodigo: string, chave: strin
 
 export async function consultarEAtualizar(deps: Deps, a: AlvoConsulta): Promise<ResultadoConsulta> {
   const guardados = await xmlsGuardados(deps, a.loja_codigo, a.chave)
+  if (a.xmlsExtras?.length) guardados.base64.push(...a.xmlsExtras)
   const r = await deps.servico('/v1/nfce/consultar', {
     loja: a.loja_codigo, ambiente: a.ambiente, emitente: a.emitente, chave: a.chave,
     ...(guardados.base64.length ? { xmls_assinados_base64: guardados.base64 } : {}),

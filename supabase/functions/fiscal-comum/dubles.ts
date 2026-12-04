@@ -14,7 +14,7 @@ export interface OpcoesDuble {
   servico?: Record<string, RespostaServico>
   arquivos?: Record<string, Uint8Array>
   /** Linha devolvida por lerComoUsuario('nfce', ...): situação, chave e o retorno anterior da nota. Padrão: pendente, sem chave. */
-  nfce?: { situacao: string; chave: string | null; cstat?: string | null; xmotivo?: string | null } | null
+  nfce?: { situacao: string; chave: string | null; cstat?: string | null; xmotivo?: string | null; xml_path?: string | null } | null
   /** Último evento de cancelamento da nota (eventoDeCancelamento). */
   evento?: { id: string; situacao: string } | null
 }
