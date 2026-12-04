@@ -1,5 +1,5 @@
 // Testes das Edge Functions fiscais: npx vitest run --config supabase/functions/fiscal-comum/vitest.config.ts
-// (o vite.config.ts da raiz só inclui src/ e tests/unit/; pedido ao orquestrador para incluir esta pasta no npm test).
+// (o vite.config.ts da raiz só inclui src/ e tests/unit/; o npm test roda os dois).
 import { defineConfig } from 'vitest/config'
 import { fileURLToPath, URL } from 'node:url'
 
