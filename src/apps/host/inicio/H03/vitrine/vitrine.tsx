@@ -5,6 +5,8 @@
 //   ?semRelatorio=1     usuário sem relatorios.ver (some a conferência com o relatório)
 //   ?ontemAberto=1      mostra 23/11 com um caixa que ninguém fechou (nunca aparece como "Aberto")
 //   ?perderResposta=1   o desfazer grava e a resposta se perde (a tela relê o banco)
+//   ?cego=1             o caixa da Ana foi fechado no modo cego (esperado, diferença e totais do banco, migração 1020)
+//   ?cego=antigo        o mesmo caixa, mas fechado antes da 1020: só o informado (esperado, diferença e totais viram "—")
 import '@/ui/estilos.css'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -15,7 +17,7 @@ import { definirSessaoTeste, LOJA_PNZ, PERFIS_TESTE } from '@/lib/sessao/testes'
 import { MolduraHost } from '@/apps/host/_moldura/moldura'
 import { MENU } from '@/apps/host/_moldura/menu'
 import { usarFonteH03, type CaixaDoDia } from '../fonte'
-import { CAIXAS_EXEMPLO, criarFonteMemoriaH03, HOJE_EXEMPLO, resumosExemplo } from '../memoria'
+import { CAIXAS_EXEMPLO, criarFonteMemoriaH03, FORMA, HOJE_EXEMPLO, resumoCego, resumosExemplo } from '../memoria'
 import rotaH03 from '../rota'
 
 const busca = new URLSearchParams(location.search)
@@ -26,6 +28,13 @@ if (busca.get('ontemAberto') === '1') {
     { id: 'cx-ontem', terminal: 1, operadorId: 'u-arthur', operador: 'Arthur', abertoEm: '2026-11-23T08:00:00-03:00', fechadoEm: null, vendido: 912.5, situacao: 'aberto', temDivergencia: false },
   ]
   resumos['cx-ontem'] = { ...resumos['cx-arthur'], caixa_id: 'cx-ontem', aberto_em: '2026-11-23T08:00:00-03:00', fechado_em: null }
+}
+const cego = busca.get('cego')
+if (cego) {
+  const informados = { [FORMA.dinheiro]: 402, [FORMA.pix]: 318.1, [FORMA.debito]: 146.9, [FORMA.credito]: 85, [FORMA.prazo]: 50, [FORMA.creditoCliente]: 0 }
+  resumos['cx-ana'] = resumoCego({ ...resumos['cx-ana'], divergencias: [] }, informados, { retratoAntigo: cego === 'antigo' })
+  // a diferença do cego fica na conferência; a lista não mostra "Com divergência" (essa vem da divergência lançada, que aqui não existe)
+  dias[HOJE_EXEMPLO] = dias[HOJE_EXEMPLO].map((c) => (c.id === 'cx-ana' ? { ...c, temDivergencia: false } : c))
 }
 const total = busca.get('totalRelatorio')
 const fonte = criarFonteMemoriaH03({

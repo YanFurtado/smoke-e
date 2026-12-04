@@ -3,7 +3,7 @@
 import { Botao, cx, reais } from '@/ui'
 import type { ResumoCaixa } from '@/lib/rpc'
 import { dataBr, dataCurtaHora, diaLocal, hora, terminal } from './formato'
-import { divergenciasAtivas, linhasConferencia, podeDesfazer, textoDiferenca } from './regras'
+import { divergenciasAtivas, linhasConferencia, podeDesfazer, textoDiferenca, totalConferido } from './regras'
 
 const sem = (n: number) => reais(n, { simbolo: false })
 
@@ -34,6 +34,7 @@ export function Conferencia({ resumo: r, hoje, imprimindo, aoComprovante, aoDesf
   const linhas = linhasConferencia(r)
   const divs = divergenciasAtivas(r)
   const temForaDoTotal = linhas.some((l) => l.foraDoTotal)
+  const conferido = totalConferido(r)
 
   return (
     <section aria-label="Conferência do caixa" className="flex min-w-0 flex-col rounded-cartao border border-linha bg-cartao px-4 pb-5 pt-5 tablet:px-5">
@@ -63,7 +64,7 @@ export function Conferencia({ resumo: r, hoje, imprimindo, aoComprovante, aoDesf
               <th scope="row" className="h-9 pr-1.5 text-left text-celula font-normal text-tinta">
                 {l.rotulo}
               </th>
-              <td className="h-9 px-1.5 text-right font-mono text-tinta">{sem(l.sistema)}</td>
+              <td className="h-9 px-1.5 text-right font-mono text-tinta">{l.sistema == null ? <span className="text-apagado">—</span> : sem(l.sistema)}</td>
               <td className="h-9 px-1.5 text-right font-mono text-tinta">{l.informado == null ? <span className="text-apagado">—</span> : sem(l.informado)}</td>
               <td className={cx('h-9 pl-1.5 text-right font-mono', l.diferenca == null ? 'text-apagado' : l.diferenca < 0 ? 'text-erro' : l.diferenca > 0 ? 'text-aviso' : 'text-apagado')}>
                 {l.diferenca == null ? '—' : textoDiferenca(l.diferenca)}
@@ -88,6 +89,18 @@ export function Conferencia({ resumo: r, hoje, imprimindo, aoComprovante, aoDesf
             <td className="h-10 px-1.5" />
             <td className="h-10 pl-1.5" />
           </tr>
+          {conferido && (
+            <tr className="border-t border-linha">
+              <th scope="row" className="h-10 pr-1.5 text-left text-celula font-medium text-tinta">
+                Total conferido
+              </th>
+              <td className="h-10 px-1.5 text-right font-mono font-medium text-tinta">{conferido.esperado == null ? <span className="text-apagado">—</span> : sem(conferido.esperado)}</td>
+              <td className="h-10 px-1.5 text-right font-mono font-medium text-tinta">{conferido.informado == null ? <span className="text-apagado">—</span> : sem(conferido.informado)}</td>
+              <td className={cx('h-10 pl-1.5 text-right font-mono font-medium', conferido.diferenca == null ? 'text-apagado' : conferido.diferenca < 0 ? 'text-erro' : conferido.diferenca > 0 ? 'text-aviso' : 'text-apagado')}>
+                {conferido.diferenca == null ? '—' : textoDiferenca(conferido.diferenca)}
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
       {temForaDoTotal && <p className="mt-1 text-meta text-apagado">PRAZO e Crédito do cliente não entram no total recebido</p>}

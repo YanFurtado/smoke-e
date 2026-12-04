@@ -126,6 +126,30 @@ export function resumosExemplo(): Record<string, ResumoCaixa> {
   }
 }
 
+/**
+ * O resumo de um caixa de fechamento cego como o banco da 1020 manda: por forma o informado, o esperado (dinheiro = gaveta) e a
+ * diferença (informado − esperado); no resumo, os totais das formas informadas que contam no total recebido (sem PRAZO e Crédito do
+ * cliente). Só para testes e vitrine (é o que interno.resumo_caixa devolve, montado à mão). `retratoAntigo` imita o caixa fechado
+ * antes da 1020: só o informado, sem esperado, diferença nem totais.
+ */
+export function resumoCego(base: ResumoCaixa, informados: Record<string, number>, opcoes: { retratoAntigo?: boolean } = {}): ResumoCaixa {
+  const c = (n: number) => Math.round(n * 100)
+  let informadoTotal = 0
+  let esperadoTotal = 0
+  const por_forma = base.por_forma.map((f) => {
+    const informado = informados[f.forma_id] ?? null
+    if (opcoes.retratoAntigo) return { ...f, informado }
+    const esperado = f.tipo === 'dinheiro' ? base.dinheiro_gaveta : f.total
+    if (informado != null && f.tipo !== 'prazo' && f.tipo !== 'credito_cliente') {
+      informadoTotal += c(informado)
+      esperadoTotal += c(esperado)
+    }
+    return { ...f, informado, esperado, diferenca: informado != null ? (c(informado) - c(esperado)) / 100 : null }
+  })
+  if (opcoes.retratoAntigo) return { ...base, por_forma }
+  return { ...base, por_forma, informado_total: informadoTotal / 100, esperado_total: esperadoTotal / 100, diferenca_total: (informadoTotal - esperadoTotal) / 100 }
+}
+
 export interface OpcoesMemoriaH03 {
   /** Dia de hoje do servidor. */
   hoje?: string

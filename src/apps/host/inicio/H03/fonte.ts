@@ -26,7 +26,10 @@ export interface FonteH03 {
   caixas(lojaId: string, dia: string): Promise<CaixaDoDia[]>
   /** Conferência e comprovante do caixa (resumo_caixa). */
   resumo(caixaId: string): Promise<ResumoCaixa>
-  /** Total do relatório Vendas por período no dia, para conferir a soma da coluna Vendido. */
+  /**
+   * Total dos caixas no relatório Vendas por período do dia (totais.total_caixa, 1030): só as vendas de caixa, sem o pedido do
+   * site (que não passa por caixa). É o que a soma da coluna Vendido tem que igualar. Sem o campo, lança: não dá para conferir.
+   */
   totalVendasPorPeriodo(lojaId: string, dia: string): Promise<number>
   /** Nome fantasia da loja para o comprovante (HOST › Empresa). */
   fantasia(lojaId: string): Promise<string>
@@ -66,7 +69,10 @@ export const fonteReal: FonteH03 = {
   },
   async totalVendasPorPeriodo(lojaId, dia) {
     const r = await relatorio({ p_codigo: 'vendas_periodo', p_loja_id: lojaId, p_de: dia, p_ate: dia })
-    return Number(r.totais?.total ?? 0)
+    // Não cai para totais.total: ele soma também o pedido do site e acusaria diferença que não existe entre os caixas.
+    const caixa = r.totais?.total_caixa
+    if (caixa == null || Number.isNaN(Number(caixa))) throw new Error('O relatório não trouxe o total dos caixas')
+    return Number(caixa)
   },
   async fantasia(lojaId) {
     const { data } = await supabase.from('lojas').select('nome_fantasia').eq('id', lojaId).maybeSingle()

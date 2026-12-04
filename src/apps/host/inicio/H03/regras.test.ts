@@ -3,8 +3,8 @@ import type { Relatorio, ResumoCaixa } from '@/lib/rpc'
 import { deRelatorioRpc } from '@/apps/host/relatorios/_motor/definicoes/vendas-por-periodo'
 import type { CaixaDoDia } from './fonte'
 import { dataBr, diaLocal, diaValido, hora } from './formato'
-import { CAIXAS_EXEMPLO, DIVERGENCIA_ANA, FORMA, resumosExemplo } from './memoria'
-import { conferirComRelatorio, diferencaCega, divergenciasAtivas, linhasConferencia, podeDesfazer, situacaoNaLista, somaDoVendido, textoDiferenca } from './regras'
+import { CAIXAS_EXEMPLO, DIVERGENCIA_ANA, FORMA, resumoCego, resumosExemplo } from './memoria'
+import { conferirComRelatorio, divergenciasAtivas, linhasConferencia, podeDesfazer, situacaoNaLista, somaDoVendido, textoDiferenca, totalConferido } from './regras'
 
 const HOJE = '2026-11-24'
 const caixa = (mudar: Partial<CaixaDoDia>): CaixaDoDia => ({ ...CAIXAS_EXEMPLO[0], ...mudar })
@@ -79,11 +79,60 @@ describe('RT-01 · H03 conferência por forma', () => {
     for (const l of linhasConferencia(r)) expect(l).toMatchObject({ informado: null, diferenca: null, origem: 'aberto' })
   })
 
-  it('RT-01 · fechamento cego: o contado de cada forma e a diferença em centavos', () => {
-    const r = resumoAna({ divergencias: [], por_forma: resumoAna().por_forma.map((f) => (f.forma_id === FORMA.pix ? { ...f, informado: 318.1 } : { ...f, informado: f.total })) })
+  const cegoDaAna = (mudar: Record<string, number> = {}) =>
+    resumoCego(resumoAna({ divergencias: [] }), { [FORMA.dinheiro]: 412, [FORMA.pix]: 318.4, [FORMA.debito]: 146.9, [FORMA.credito]: 85, [FORMA.prazo]: 50, [FORMA.creditoCliente]: 0, ...mudar })
+
+  it('RT-01 · fechamento cego: esperado e diferença são os do banco (1020), sem conta na tela', () => {
+    const r = cegoDaAna({ [FORMA.pix]: 318.1 })
     const pix = linhasConferencia(r).find((l) => l.chave === FORMA.pix)!
     expect(pix).toMatchObject({ sistema: 318.4, informado: 318.1, diferenca: -0.3, origem: 'cego' })
-    expect(diferencaCega(0.3, 0.1)).toBe(0.2)
+    expect(linhasConferencia(r).find((l) => l.chave === FORMA.dinheiro)).toMatchObject({ rotulo: 'Dinheiro (gaveta)', sistema: 412, informado: 412, diferenca: 0, origem: 'cego' })
+  })
+
+  it('RT-01 · a tela mostra a diferença que o banco mandou, mesmo que não seja informado − esperado (prova de que não refaz a conta)', () => {
+    const base = cegoDaAna({ [FORMA.pix]: 318.1 })
+    const r = { ...base, por_forma: base.por_forma.map((f) => (f.forma_id === FORMA.pix ? { ...f, esperado: 999, diferenca: -7.77 } : f)) }
+    expect(linhasConferencia(r).find((l) => l.chave === FORMA.pix)).toMatchObject({ sistema: 999, informado: 318.1, diferenca: -7.77 })
+  })
+
+  it('RT-01 · dinheiro no fechamento cego compara com a gaveta (esperado), não com o total da forma', () => {
+    const base = resumoAna({ divergencias: [], dinheiro_gaveta: 512 }) // fundo de troco e suprimento: gaveta 512 e vendas 412
+    const r = resumoCego(base, { [FORMA.dinheiro]: 500 })
+    expect(linhasConferencia(r).find((l) => l.chave === FORMA.dinheiro)).toMatchObject({ sistema: 512, informado: 500, diferenca: -12 })
+  })
+
+  it('RT-01 · retrato de antes da 1020 (informado sem esperado nem diferença): "—", nunca zero nem NaN', () => {
+    const r = resumoCego(resumoAna({ divergencias: [] }), { [FORMA.dinheiro]: 402, [FORMA.pix]: 318.4 }, { retratoAntigo: true })
+    const linhas = linhasConferencia(r)
+    for (const chave of [FORMA.dinheiro, FORMA.pix]) {
+      const l = linhas.find((x) => x.chave === chave)!
+      expect(l.origem).toBe('cego')
+      expect(l.sistema).toBeNull()
+      expect(l.diferenca).toBeNull()
+    }
+    expect(linhas.find((l) => l.chave === FORMA.dinheiro)).toMatchObject({ rotulo: 'Dinheiro', informado: 402 })
+    for (const l of linhas) for (const n of [l.sistema, l.informado, l.diferenca]) expect(Number.isNaN(n)).toBe(false)
+  })
+
+  it('RT-01 · valores do banco que não são número viram "—" (null), não NaN', () => {
+    const base = cegoDaAna()
+    const r = { ...base, por_forma: base.por_forma.map((f) => (f.forma_id === FORMA.pix ? ({ ...f, esperado: 'abc', diferenca: '' } as unknown as typeof f) : f)) }
+    expect(linhasConferencia(r).find((l) => l.chave === FORMA.pix)).toMatchObject({ sistema: null, diferenca: null })
+  })
+
+  it('RT-01 · total do fechamento cego: esperado_total, informado_total e diferenca_total do banco', () => {
+    const r = cegoDaAna({ [FORMA.pix]: 318.1, [FORMA.dinheiro]: 402 })
+    // só as formas que contam no total recebido (sem PRAZO e Crédito do cliente): 412 + 318,40 + 146,90 + 85
+    expect(totalConferido(r)).toEqual({ esperado: 962.3, informado: 952, diferenca: -10.3 })
+  })
+
+  it('RT-01 · total conferido some fora do fechamento cego e fica "—" no retrato antigo', () => {
+    expect(totalConferido(resumoAna({ divergencias: [] }))).toBeNull() // fechado sem valores informados
+    expect(totalConferido(resumosExemplo()['cx-arthur'])).toBeNull() // aberto
+    const antigo = resumoCego(resumoAna({ divergencias: [] }), { [FORMA.dinheiro]: 402 }, { retratoAntigo: true })
+    expect(totalConferido(antigo)).toEqual({ esperado: null, informado: null, diferenca: null })
+    // null do banco (fora do cego) também não vira zero
+    expect(totalConferido({ ...resumoAna(), informado_total: null, esperado_total: null, diferenca_total: null })).toBeNull()
   })
 
   it('RT-01 · divergência de forma que o resumo não lista continua na conferência', () => {
