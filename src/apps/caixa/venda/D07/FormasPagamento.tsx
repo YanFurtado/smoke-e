@@ -8,7 +8,7 @@
 // parcela vencida: a senha do supervisor é pedida no painel e o token vai em p_token_prazo (se expirar, pede de novo ao finalizar).
 // A janela é de UMA venda: com a venda trocada por baixo (tempo real), ela fecha em vez de pagar a outra. Se a resposta
 // do finalizar se perde, a venda é relida: finalizada de verdade segue o caminho de sucesso (gaveta, cupom e aviso).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useConfirmar, useSessaoCaixa } from '@/apps/caixa/_moldura'
 import { abrirGavetaSeDinheiro } from '@/lib/dispositivos'
 import { ErroRpc } from '@/lib/rpc'
@@ -167,13 +167,13 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
     }
   }, [loja, venda.creditoTroca])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (venda.id !== vendaId) aoFechar()
   }, [venda.id, vendaId, aoFechar])
 
   // Trocou (ou tirou) o cliente no F1: o crédito do cliente e o PRAZO lançados eram de outro cliente (outro saldo, outro limite).
   const clienteAnterior = useRef(venda.cliente?.id ?? null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const atual = venda.cliente?.id ?? null
     if (atual === clienteAnterior.current) return
     clienteAnterior.current = atual
@@ -181,15 +181,17 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
     setPagamentos((ps) => (ps.some(doCliente) ? ps.filter((p) => !doCliente(p)) : ps))
   }, [venda.cliente?.id])
 
-  // O valor sugerido é sempre o restante.
-  useEffect(() => {
+  // O valor sugerido é sempre o restante. Em useLayoutEffect (antes de qualquer outra tecla): num efeito comum, um Enter rápido
+  // depois do desconto lançava o valor antigo e gerava troco que não existe.
+  const [sugestao, setSugestao] = useState(0)
+  useLayoutEffect(() => {
     setValorTexto(centavos(r.restante) > 0 ? textoValor(r.restante) : '')
-    // com o foco no campo, o que o operador digitar substitui o valor sugerido
-    const quadro = requestAnimationFrame(() => {
-      if (campoValor.current && document.activeElement === campoValor.current) campoValor.current.select()
-    })
-    return () => cancelAnimationFrame(quadro)
+    setSugestao((n) => n + 1)
   }, [r.restante])
+  // com o foco no campo, o que o operador digitar substitui o valor sugerido
+  useLayoutEffect(() => {
+    if (campoValor.current && document.activeElement === campoValor.current) campoValor.current.select()
+  }, [sugestao])
 
   const lancar = async () => {
     if (!forma) return
@@ -228,12 +230,13 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
     ])
     // o PRAZO lançado deixa a forma de volta em Dinheiro (o resto se paga em outra forma)
     if (forma.tipo === 'prazo') setFormaId((formas ?? []).find((f) => f.tipo === 'dinheiro')?.id ?? formaId)
-    requestAnimationFrame(() => campoValor.current?.select())
+    // na hora, nunca num quadro depois: no Chromium select() também dá foco e roubaria o foco do Sim/Não aberto logo em seguida
+    campoValor.current?.focus()
   }
 
   const remover = (chave: string) => {
     setPagamentos((ps) => ps.filter((p) => p.chave !== chave))
-    requestAnimationFrame(() => campoValor.current?.focus())
+    campoValor.current?.focus()
   }
 
   /** Gaveta pelos pagamentos gravados (e pelo troco: a sobra da troca somada ao troco sai da gaveta). Devolve o aviso se não abriu. */
