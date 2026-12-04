@@ -1,6 +1,6 @@
-// Cupom DAV impresso depois de finalizar. A pré-visualização (D10, Onda 3) entra no lugar disto; até lá
-// imprime direto com o modelo do pdv-dispositivos. Datas e números vêm do servidor (venda_detalhe).
-import { configAtual, imprimir, montarCupomDav, type DadosCupomDav } from '@/lib/dispositivos'
+// Cupom DAV impresso depois de finalizar. A pré-visualização (D10) mostra e imprime o MESMO documento
+// (`documentoDoCupom`), montado uma vez com o modelo do pdv-dispositivos. Datas e números vêm do servidor (venda_detalhe).
+import { configAtual, imprimir, montarCupomDav, type DadosCupomDav, type Documento } from '@/lib/dispositivos'
 import * as banco from './banco'
 import type { VendaDetalhe } from './banco'
 
@@ -39,8 +39,13 @@ export function dadosDoCupom(v: VendaDetalhe): DadosCupomDav {
   }
 }
 
+/** O cupom DAV da venda como vai para a impressora (colunas da impressora deste aparelho). A prévia da D10 desenha este mesmo documento. */
+export function documentoDoCupom(v: VendaDetalhe): Documento {
+  return montarCupomDav(dadosDoCupom(v), { colunas: configAtual().colunas })
+}
+
 /** Lê a venda finalizada e imprime o cupom DAV. Erro da impressora vem como exceção com mensagem para a tela. */
 export async function imprimirCupom(vendaId: string): Promise<void> {
   const v = await banco.lerVenda(vendaId)
-  await imprimir(montarCupomDav(dadosDoCupom(v), { colunas: configAtual().colunas }))
+  await imprimir(documentoDoCupom(v))
 }

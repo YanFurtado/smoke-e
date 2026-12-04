@@ -227,6 +227,34 @@ test.describe('D04 · Venda em andamento', () => {
     }
   })
 
+  test('VE-07 · só teclado: F4 dentro do F1 abre o histórico completo (D15) do cliente da lista; Esc volta ao F1 e Esc à venda', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'computador', 'roteiro de teclado')
+    const srv = criarServidorFalso()
+    vendaCom(srv, [['p-6264', 1]])
+    await ligarServidor(page, srv)
+    await fixarHora(page, SERVIDOR)
+    await page.goto(vitrine('/caixa/venda'))
+    await expect(cupom(page).getByRole('listitem')).toHaveCount(1)
+    await page.keyboard.press('F4') // fora do F1, F4 não faz nada
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await page.keyboard.press('F1')
+    const f1 = page.getByRole('dialog', { name: 'Identificar cliente' })
+    await expect(f1).toBeVisible()
+    await page.keyboard.type('mariana')
+    await expect(f1.getByRole('option', { name: /Mariana Albuquerque/ })).toBeVisible()
+    await page.keyboard.press('F4')
+    const historico = page.getByRole('dialog', { name: /Histórico de Mariana/ })
+    await expect(historico).toBeVisible()
+    await expect(historico).toContainText('Compras')
+    await page.keyboard.press('Escape')
+    await expect(historico).toHaveCount(0)
+    await expect(f1).toBeVisible() // o Esc fechou só o histórico
+    await page.keyboard.press('Escape')
+    await expect(f1).toHaveCount(0)
+    await expect(cupom(page)).toContainText('Consumidor não identificado') // ver o histórico não pôs a cliente na venda
+  })
+
   test('VE-07 · toque: ☰ abre o menu no Caixa livre e na venda', async ({ page }, testInfo) => {
     test.skip(!testInfo.project.use.hasTouch, 'só tablet e celular')
     const srv = criarServidorFalso()

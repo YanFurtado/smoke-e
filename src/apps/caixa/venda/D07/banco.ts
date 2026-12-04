@@ -27,6 +27,8 @@ export interface PedidoFinalizar {
   tokenDesconto?: string | null
   /** Liberar PRAZO de cliente com parcela vencida (D08). */
   tokenPrazo?: string | null
+  /** Parcelas e 1º vencimento ('AAAA-MM-DD') do pagamento PRAZO (D08). O banco confere limite, bloqueio, datas e divide o valor. */
+  prazo?: { parcelas: number; primeiroVencimento: string } | null
 }
 
 export function finalizar(p: PedidoFinalizar): Promise<FinalizarVenda> {
@@ -35,6 +37,7 @@ export function finalizar(p: PedidoFinalizar): Promise<FinalizarVenda> {
     p_pagamentos: p.pagamentos,
     p_desconto: p.desconto,
     p_acrescimo: p.acrescimo,
+    ...(p.prazo ? { p_prazo: { parcelas: p.prazo.parcelas, primeiro_vencimento: p.prazo.primeiroVencimento } } : {}),
     ...(p.tokenDesconto ? { p_token_desconto: p.tokenDesconto } : {}),
     ...(p.tokenPrazo ? { p_token_prazo: p.tokenPrazo } : {}),
   })

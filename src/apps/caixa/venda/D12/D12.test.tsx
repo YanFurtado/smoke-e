@@ -453,6 +453,10 @@ describe('D12 · Observação no cupom (F9)', () => {
     fireEvent.keyDown(within(pagamento).getByRole('textbox', { name: 'Valor' }), { key: 'Enter' })
     await esperar()
     fireEvent.click(within(pagamento).getByRole('button', { name: /Finalizar/ }))
+    // D10: a prévia mostra a observação (é o mesmo documento da impressora) e Enter manda para a impressora
+    const bobina = await screen.findByRole('document', { name: 'Cupom DAV' })
+    expect(bobina).toHaveTextContent('Obs.: Cliente pediu embalagem de presente')
+    await tecla('Enter')
     await waitFor(() => expect(disp.imprimir).toHaveBeenCalledTimes(1))
     expect(JSON.stringify(disp.imprimir.mock.calls[0][0])).toContain('Cliente pediu embalagem de presente')
   })

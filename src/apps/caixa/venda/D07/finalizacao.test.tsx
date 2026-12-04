@@ -131,6 +131,17 @@ const vendaDe23 = () =>
 const daVenda = (id: string) => estado.srv.vendas.find((x) => x.id === id)!
 const enderecoTexto = () => (screen.getByTestId('endereco').textContent ?? '').replace(/\u00a0/g, ' ')
 const senha = () => screen.getByRole('dialog', { name: 'Senha do supervisor' })
+/** D10: o DAV fechou e a pré-visualização do cupom ocupa a tela (a bobina "Cupom DAV"); Enter imprime e Esc volta ao Caixa livre. */
+const previa = () => screen.findByRole('document', { name: 'Cupom DAV' })
+const apertar = async (tecla: string) => {
+  fireEvent.keyDown(document.body, { key: tecla })
+  await esperar(6)
+}
+/** Esc na pré-visualização: volta sem imprimir (para a venda seguinte ou o Caixa livre). */
+const voltarDaPrevia = async () => {
+  await previa()
+  await apertar('Escape')
+}
 
 describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () => {
   beforeEach(() => {
@@ -163,7 +174,8 @@ describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () =
     await lancar('Dinheiro', '70') // troco de 10
     estado.srv.perderRespostaDoFinalizar()
     await finalizarPeloBotao()
-    await waitFor(() => expect(enderecoTexto()).toContain('/caixa|DAV 1 finalizado · troco R$ 10,00|positivo|'))
+    // a resposta se perdeu, a venda foi relida e o caminho de sucesso abre a pré-visualização do cupom (D10)
+    await previa()
     // uma tentativa só: a tela conferiu o banco em vez de repetir
     expect(estado.finalizar).toHaveLength(1)
     expect(daVenda(v)).toMatchObject({ situacao: 'finalizada', numero: 1, troco: 10 })
@@ -173,7 +185,11 @@ describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () =
       { tipo: 'pix', valor: 40 },
       { tipo: 'dinheiro', valor: 70 },
     ])
+    // o cupom só sai quando o operador manda (Enter na prévia), uma vez, e a tela volta ao Caixa livre com o aviso
+    expect(disp.imprimir).not.toHaveBeenCalled()
+    await apertar('Enter')
     await waitFor(() => expect(disp.imprimir).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(enderecoTexto()).toContain('/caixa|DAV 1 finalizado · troco R$ 10,00|positivo|'))
   })
 
   it('VE-05 · resposta perdida com duas vendas abertas: o tempo real troca para a Venda 2 antes do erro chegar; a Venda 1 fecha uma vez, a Venda 2 não é paga e a janela não volta com os pagamentos da 1', async () => {
@@ -196,6 +212,10 @@ describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () =
     expect(estado.finalizar).toHaveLength(1)
     // a resposta perdida é conferida e vira sucesso: gaveta, cupom e aviso, na tela da Venda 2
     await waitFor(() => expect(disp.gaveta).toHaveBeenCalledWith([{ tipo: 'dinheiro', valor: 100 }]))
+    // a prévia do cupom da Venda 1 ocupa a tela; Enter imprime e a tela volta para a Venda 2 (que continua aberta)
+    await previa()
+    expect(disp.imprimir).not.toHaveBeenCalled()
+    await apertar('Enter')
     await waitFor(() => expect(disp.imprimir).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByText('DAV 1 finalizado')).toBeInTheDocument())
     expect(daVenda(v1)).toMatchObject({ situacao: 'finalizada', numero: 1 })
@@ -250,6 +270,7 @@ describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () =
     estado.srv.finalizar(v, [{ forma_id: 'f-din', valor: 100 }])
     await finalizarPeloBotao()
     expect(estado.finalizar).toHaveLength(1)
+    await voltarDaPrevia()
     await waitFor(() => expect(enderecoTexto()).toContain('/caixa|DAV 1 finalizado|positivo|'))
     expect(disp.gaveta).toHaveBeenCalledWith([{ tipo: 'dinheiro', valor: 100 }])
   })
@@ -286,6 +307,7 @@ describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () =
     expect(janela()).toBeInTheDocument()
     expect(within(janela()).getByRole('button', { name: /Finalizando/ })).toBeDisabled()
     estado.soltar?.()
+    await voltarDaPrevia()
     await waitFor(() => expect(enderecoTexto()).toContain('/caixa|DAV 1 finalizado'))
   })
 
@@ -302,6 +324,7 @@ describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () =
     await finalizarPeloBotao()
     expect(daVenda(v)).toMatchObject({ situacao: 'finalizada', troco: 20 })
     expect(disp.gaveta).toHaveBeenCalledWith([{ tipo: 'dinheiro', valor: 20 }])
+    await voltarDaPrevia()
     await waitFor(() => expect(enderecoTexto()).toContain('/caixa|DAV 1 finalizado · troco R$ 20,00|positivo|'))
   })
 
@@ -328,10 +351,14 @@ describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () =
     await abrirPagamento()
     await lancar('Dinheiro', '100')
     await finalizarPeloBotao()
+    // o aviso da gaveta fica à vista na prévia e a venda e o cupom seguem: Enter imprime e o aviso vai para o Caixa livre
+    await previa()
+    expect(screen.getByText('A gaveta não abriu: a impressora do cupom não respondeu')).toBeInTheDocument()
+    await apertar('Enter')
     await waitFor(() =>
       expect(enderecoTexto()).toContain('/caixa|DAV 1 finalizado|aviso|A gaveta não abriu: a impressora do cupom não respondeu'),
     )
-    expect(disp.imprimir).toHaveBeenCalledTimes(1) // a venda e o cupom seguem
+    expect(disp.imprimir).toHaveBeenCalledTimes(1)
   })
 
   it('VE-05 · saída sem pulso de gaveta ("sem_suporte") também avisa; gaveta não configurada ("sem_gaveta") não', async () => {
@@ -342,6 +369,7 @@ describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () =
     await abrirPagamento()
     await lancar('Dinheiro', '100')
     await finalizarPeloBotao()
+    await voltarDaPrevia()
     await waitFor(() => expect(enderecoTexto()).toContain('|aviso|A gaveta não abriu: esta saída de impressão não abre a gaveta'))
   })
 
@@ -353,6 +381,7 @@ describe('D07 · finalizar com a resposta perdida, venda trocada e gaveta', () =
     await abrirPagamento()
     await lancar('Dinheiro', '100')
     await finalizarPeloBotao()
+    await voltarDaPrevia()
     await waitFor(() => expect(enderecoTexto()).toContain('/caixa|DAV 1 finalizado|positivo|'))
   })
 
