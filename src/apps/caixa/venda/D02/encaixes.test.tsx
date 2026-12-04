@@ -15,10 +15,12 @@ const rpc = vi.hoisted(() => ({ abrirVenda: vi.fn(), definirClienteVenda: vi.fn(
 vi.mock('@/lib/rpc', async (original) => {
   const real = await original<typeof import('@/lib/rpc')>()
   const { buscaFalsa, fichaDe } = await import('@/apps/caixa/clientes/D13/dados-teste')
+  const { historicoDe } = await import('@/apps/caixa/clientes/D15/dados-teste')
   return {
     ...real,
     buscarClientes: async ({ p_texto }: { p_texto: string }) => buscaFalsa(p_texto),
     fichaCliente: async ({ p_cliente_id }: { p_cliente_id: string }) => fichaDe(p_cliente_id),
+    historicoCliente: async (a: unknown) => historicoDe(a),
     abrirVenda: rpc.abrirVenda,
     definirClienteVenda: rpc.definirClienteVenda,
   }
@@ -134,6 +136,39 @@ describe('D02 · Caixa livre: menu e cliente', () => {
     await waitFor(() => expect(screen.getByTestId('endereco')).toHaveTextContent('/caixa/venda'))
     expect(rpc.abrirVenda).toHaveBeenCalledWith({ p_terminal_id: TERMINAL_01.id, p_tipo: 'dav' })
     expect(rpc.definirClienteVenda).toHaveBeenCalledWith({ p_venda_id: 'venda-1', p_cliente_id: 'c-mariana' })
+  })
+
+  it('VE-07 · F4 dentro do F1 abre o histórico completo (D15) do cliente da lista; Esc volta ao F1 e o F1 seguinte não reabre o histórico', async () => {
+    montar()
+    await esperar()
+    fireEvent.keyDown(document.body, { key: 'F1' })
+    await esperar()
+    const f1 = screen.getByRole('dialog', { name: 'Identificar cliente' })
+    fireEvent.change(within(f1).getByRole('searchbox', { name: 'Buscar cliente' }), { target: { value: 'mariana' } })
+    await within(f1).findByRole('option', { name: /Mariana Albuquerque/ }, { timeout: 3000 })
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'F4' })
+    expect(await screen.findByRole('dialog', { name: /Histórico de Mariana/ })).toBeInTheDocument()
+    // Esc fecha só o histórico: o F1 continua com a busca
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await esperar()
+    expect(screen.queryByRole('dialog', { name: /Histórico de/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Identificar cliente' })).toBeInTheDocument()
+    // Esc no F1: Caixa livre, e o próximo F1 abre o F1 (não o histórico)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await esperar()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.keyDown(document.body, { key: 'F1' })
+    await esperar()
+    expect(screen.getByRole('dialog', { name: 'Identificar cliente' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /Histórico de/ })).not.toBeInTheDocument()
+  })
+
+  it('F4 fora do F1 não faz nada no Caixa livre (F2, F4 e F5 não têm função na venda)', async () => {
+    montar()
+    await esperar()
+    fireEvent.keyDown(document.body, { key: 'F4' })
+    await esperar()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('com o caixa fechado, Sangria, Suprimento, Troca, Devolução e Crédito ficam apagados no menu', async () => {
