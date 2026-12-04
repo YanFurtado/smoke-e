@@ -93,7 +93,7 @@ export function PreviaCupom({ vendaId, aoFechar, avisos = [] }: PreviaCupomProps
 
   return (
     // Celular: a página rola (bobina por último) e os botões ficam na barra fixa. Tablet e computador: o cartão da venda ocupa a altura e só a bobina rola.
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-[96px] tablet:grid tablet:grid-cols-[minmax(0,1fr)_380px] tablet:grid-rows-[minmax(0,1fr)] tablet:gap-x-8 tablet:overflow-hidden tablet:px-5 tablet:py-5 computador:grid-cols-[minmax(0,1fr)_420px] computador:px-6">
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-24 tablet:grid tablet:grid-cols-[minmax(0,1fr)_380px] tablet:grid-rows-[minmax(0,1fr)] tablet:gap-x-8 tablet:overflow-hidden tablet:px-5 tablet:py-5 computador:grid-cols-[minmax(0,1fr)_420px] computador:px-6">
       <h1 className="sr-only">Pré-visualização do cupom</h1>
 
       <aside aria-label="Venda finalizada" className="flex min-w-0 flex-col gap-4 tablet:order-2 tablet:min-h-0 tablet:overflow-y-auto tablet:rounded-cartao tablet:border tablet:border-linha tablet:bg-cartao tablet:p-6">
@@ -114,7 +114,7 @@ export function PreviaCupom({ vendaId, aoFechar, avisos = [] }: PreviaCupomProps
 
         <div className="flex items-baseline justify-between gap-3 tablet:mt-2 tablet:flex-col tablet:items-stretch tablet:gap-1 tablet:border-t tablet:border-linha tablet:pt-4">
           <span className="text-celula text-secundario">Troco</span>
-          <output aria-label="Troco" className="numeros text-total-celular font-medium tablet:text-right tablet:text-[40px] tablet:leading-[48px]">
+          <output aria-label="Troco" className="numeros text-total-celular font-medium tablet:text-right tablet:text-[40px] tablet:leading-12">
             {venda ? reais(troco) : '—'}
           </output>
         </div>
