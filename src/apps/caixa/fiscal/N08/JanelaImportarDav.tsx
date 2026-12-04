@@ -2,7 +2,7 @@
 // mostra o escolhido (cliente, CPF na nota, itens, pagamentos, total) e a série e o número que a NFC-e vai
 // receber. "Emitir NFC-e": importa o DAV (importar_dav_nfce: mesma venda, itens e pagamentos, o DAV passa a
 // "Importado", sem mexer de novo no estoque, crédito ou títulos) e emite pela função fiscal-emitir.
-// Autorizada (ou em contingência): segue e abre o DANFE. Qualquer outra resposta (rejeitada, denegada, sem resposta, recusa de
+// Autorizada (ou em contingência): segue e imprime o DANFE sozinho (N03; "Imprimir DANFE" de novo, ou o PDF do serviço). Qualquer outra resposta (rejeitada, denegada, sem resposta, recusa de
 // cadastro, sem certificado, transmissão desligada, 403…): a N07 assume por cima (emitir de novo, consultar a SEFAZ ou abandonar
 // com a senha do supervisor), para a NFC-e criada nunca ficar sem caminho. Erro de rede no meio: relê o DAV e segue pela NFC-e dele.
 
@@ -11,6 +11,7 @@ import { ErroRpc } from '@/lib/rpc'
 import { useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, Icone, Janela, Tabela, reais, useTamanho, useTeclas, type ColunaTabela } from '@/ui'
 import { JanelaRejeicao } from '../N07'
+import { imprimirDanfeNfce } from '../N03'
 import * as dados from './dados'
 import { desfechoDaEmissao, formatarDocumento, juntarPagamentos, numeroDav } from './regras'
 
@@ -66,6 +67,11 @@ function JanelaAberta({ vendaId: fixo, aoFechar, aoImportada, aoConcluir }: Jane
   const [aviso, setAviso] = useState<string | null>(null)
   const [pronta, setPronta] = useState<ResultadoImportacao | null>(null)
   const [rejeicao, setRejeicao] = useState<{ nfceId: string; erros?: string[]; mensagem?: string } | null>(null)
+  // DANFE de 80 mm (N03): sai sozinho quando a nota está emitida; "Imprimir DANFE" repete
+  const [impressao, setImpressao] = useState<'andando' | 'impresso' | 'falhou' | null>(null)
+  const [avisoImpressao, setAvisoImpressao] = useState<string | null>(null)
+  const imprimindo = useRef(false)
+  const anunciada = useRef<string | null>(null)
   // Depois de importar, o DAV já é NFC-e: "Tentar de novo" só emite, não importa de novo.
   const importada = useRef<{ vendaId: string; nfceId?: string; serie?: number; numero?: number } | null>(null)
   const concluida = useRef(false)
@@ -191,6 +197,31 @@ function JanelaAberta({ vendaId: fixo, aoFechar, aoImportada, aoConcluir }: Jane
     }
   }
 
+  const imprimirDanfe = async (nfceId: string) => {
+    if (imprimindo.current) return
+    imprimindo.current = true
+    setImpressao('andando')
+    setAvisoImpressao(null)
+    try {
+      const r = await imprimirDanfeNfce(nfceId)
+      setImpressao('impresso')
+      if (r && 'aviso' in r && r.aviso) setAvisoImpressao(r.aviso)
+    } catch (e) {
+      setImpressao('falhou')
+      setAvisoImpressao(mensagem(e))
+    } finally {
+      imprimindo.current = false
+    }
+  }
+
+  // Nota emitida (autorizada ou em contingência): imprime o DANFE uma vez por nota, sem o operador pedir
+  useEffect(() => {
+    if (fase !== 'pronta' || !pronta || anunciada.current === pronta.nfceId) return
+    anunciada.current = pronta.nfceId
+    void imprimirDanfe(pronta.nfceId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fase, pronta])
+
   const abrirDanfe = async () => {
     if (!pronta) return
     // A janela abre já no clique (o navegador bloqueia janela aberta depois de uma espera).
@@ -281,10 +312,11 @@ function JanelaAberta({ vendaId: fixo, aoFechar, aoImportada, aoConcluir }: Jane
         rodape={
           <>
             {pronta.danfePath || pronta.situacao === 'autorizada' ? (
-              <Botao icone="impressora" onClick={() => void abrirDanfe()}>
-                Abrir DANFE
-              </Botao>
+              <Botao onClick={() => void abrirDanfe()}>Abrir DANFE em PDF</Botao>
             ) : null}
+            <Botao icone="impressora" disabled={impressao === 'andando'} onClick={() => void imprimirDanfe(pronta.nfceId)}>
+              {impressao === 'falhou' ? 'Imprimir de novo' : 'Imprimir DANFE'}
+            </Botao>
             <Botao variante="principal" tecla="Enter" onClick={aoFechar}>
               Fechar
             </Botao>
@@ -295,7 +327,15 @@ function JanelaAberta({ vendaId: fixo, aoFechar, aoImportada, aoConcluir }: Jane
       <div className="flex flex-col gap-3 text-corpo" data-testid="n08-pronta">
           <Aviso tom="positivo" titulo={`NFC-e série ${pronta.serie} · nº ${numeroNota(pronta.numero)} ${pronta.situacao === 'contingencia' ? 'emitida em contingência' : 'autorizada'}`} />
           <p className="text-tinta">O DAV passou a "Importado". O cancelamento agora é feito na NFC-e, em Notas emitidas.</p>
-          {pronta.situacao === 'contingencia' && <p className="text-secundario">A SEFAZ não respondeu: a nota segue com a numeração e é transmitida sozinha quando a SEFAZ voltar.</p>}
+          {pronta.situacao === 'contingencia' && <p className="text-secundario">A SEFAZ não respondeu: a nota segue com a numeração e fica em Notas emitidas, em contingência, até ser transmitida.</p>}
+          {impressao === 'andando' && (
+            <p role="status" className="text-secundario">
+              Imprimindo o DANFE…
+            </p>
+          )}
+          {impressao === 'impresso' && !avisoImpressao && <p className="text-secundario">DANFE enviado à impressora.</p>}
+          {impressao === 'falhou' && avisoImpressao && <Aviso tom="erro" titulo="O DANFE não foi impresso">{avisoImpressao}</Aviso>}
+          {impressao === 'impresso' && avisoImpressao && <Aviso tom="aviso" titulo={avisoImpressao} />}
           {aviso && <Aviso tom="erro" titulo={aviso} />}
         </div>
       </Janela>

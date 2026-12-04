@@ -4,6 +4,7 @@ import { ErroRpc } from '@/lib/rpc'
 import { definirSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
 import { NOTA as NOTA_REJEITADA } from '../N07/exemplo'
 import * as n07 from '../N07/dados'
+import { imprimirDanfeNfce } from '../N03'
 import * as dados from './dados'
 import { DAVS, NFCE_ID, VENDA_NFCE_ID, detalheDav } from './exemplo'
 import { JanelaImportarDav } from './JanelaImportarDav'
@@ -31,8 +32,11 @@ vi.mock('../N07/dados', async (orig) => ({
   listarAdministradores: vi.fn(),
   pedirTokenAdministrador: vi.fn(),
 }))
+// O DANFE (N03) tem testes próprios; aqui só se prova que a N08 manda imprimir a nota certa, uma vez, e o que mostra se falhar.
+vi.mock('../N03', () => ({ imprimirDanfeNfce: vi.fn() }))
 const m = vi.mocked(dados)
 const m07 = vi.mocked(n07)
+const imprimirDanfe = vi.mocked(imprimirDanfeNfce)
 
 const AUTORIZADA = { status: 200, situacao: 'autorizada', chave: '26261100000000000000650010000048241381933372', danfe_path: 'PNZ/2026/11/x-danfe.pdf' }
 
@@ -45,6 +49,7 @@ beforeEach(() => {
   m.nfceDaVenda.mockResolvedValue({ id: NFCE_ID, serie: 1, numero: 4824, situacao: 'pendente' })
   m.emitir.mockResolvedValue(AUTORIZADA)
   m07.carregarNota.mockResolvedValue(structuredClone(NOTA_REJEITADA))
+  imprimirDanfe.mockResolvedValue({})
 })
 afterEach(() => vi.clearAllMocks())
 
@@ -148,6 +153,31 @@ describe('N08 · Importar DAV no NFC-e', () => {
     fireEvent.click(emitirNfce())
     expect(await screen.findByTestId('n08-pronta')).toHaveTextContent('emitida em contingência')
     expect(aoImportada).toHaveBeenCalledWith(expect.objectContaining({ situacao: 'contingencia' }))
+  })
+
+  test('FS-01 · autorizada: o DANFE sai sozinho, uma vez, e "Imprimir DANFE" repete', async () => {
+    abrir()
+    await waitFor(() => expect(emitirNfce()).toBeEnabled())
+    fireEvent.click(emitirNfce())
+    await screen.findByTestId('n08-pronta')
+    await waitFor(() => expect(imprimirDanfe).toHaveBeenCalledWith(NFCE_ID))
+    expect(imprimirDanfe).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText('DANFE enviado à impressora.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Imprimir DANFE' }))
+    await waitFor(() => expect(imprimirDanfe).toHaveBeenCalledTimes(2))
+  })
+
+  test('FS-01 · impressora fora do ar: a nota continua emitida, a janela mostra o motivo e oferece imprimir de novo', async () => {
+    imprimirDanfe.mockRejectedValueOnce(new Error('A impressora não respondeu'))
+    const { aoImportada } = abrir()
+    await waitFor(() => expect(emitirNfce()).toBeEnabled())
+    fireEvent.click(emitirNfce())
+    expect(await screen.findByText('O DANFE não foi impresso')).toBeInTheDocument()
+    expect(screen.getByTestId('n08-pronta')).toHaveTextContent('A impressora não respondeu')
+    expect(aoImportada).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Imprimir de novo' }))
+    await waitFor(() => expect(screen.queryByText('O DANFE não foi impresso')).toBeNull())
+    expect(imprimirDanfe).toHaveBeenCalledTimes(2)
   })
 
   test('P1 · Abrir DANFE pede a URL assinada e abre na janela já aberta no clique', async () => {

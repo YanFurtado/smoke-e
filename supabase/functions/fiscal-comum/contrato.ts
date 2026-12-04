@@ -36,6 +36,31 @@ export interface EmitirSaida {
   avisos: string[]
 }
 
+// ---------------------------------------------------------------- fiscal-transmitir (FS-06, N05)
+export interface TransmitirEntrada {
+  nfce_id: string
+}
+
+export interface TransmitirSaida {
+  nfce_id: string
+  /**
+   * autorizada: a SEFAZ autorizou a nota que saiu em contingência (XML e DANFE no bucket). contingencia: continua na fila (sem resposta, ou
+   * a SEFAZ recusou: vale o cstat e o motivo, a nota NÃO muda de situação até o contador definir o que fazer). denegada e cancelada: o que a
+   * consulta achou na SEFAZ.
+   */
+  situacao: 'autorizada' | 'contingencia' | 'denegada' | 'cancelada'
+  cstat: string
+  motivo: string
+  protocolo: string | null
+  /** A SEFAZ respondeu e recusou a nota (rejeição): fica em contingência, com o motivo. */
+  recusada?: boolean
+  xml_path?: string | null
+  danfe_path?: string | null
+  dh_emi?: string
+  avisos?: string[]
+  venda_estornada?: boolean
+}
+
 // ---------------------------------------------------------------- fiscal-consultar
 export interface ConsultarEntrada {
   nfce_id: string

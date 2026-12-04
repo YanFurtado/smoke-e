@@ -1,5 +1,7 @@
 // N04 · regras puras de Notas emitidas (testadas em regras.test.ts).
 
+import { inicioDaContingencia, prazoDaContingencia, textoDoPrazo, type NivelPrazo } from '../N05/regras'
+
 export type SituacaoNfce = 'pendente' | 'autorizada' | 'contingencia' | 'rejeitada' | 'cancelada' | 'denegada' | 'inutilizada'
 
 export interface NotaLista {
@@ -9,6 +11,8 @@ export interface NotaLista {
   situacao: SituacaoNfce
   chave: string | null
   dhEmi: string | null
+  /** Hora em que a nota entrou em contingência (começa o prazo de 24 h da N05). */
+  dhCont: string | null
   total: number
   cliente: string | null
   cpf: string | null
@@ -60,6 +64,20 @@ const ROTULO: Record<SituacaoNfce, string> = {
 }
 export const rotuloSituacao = (s: SituacaoNfce) => ROTULO[s]
 
+/**
+ * Nota em contingência mostra, sob a situação, quanto falta do prazo de 24 h (N05, na hora do servidor, a confirmar com o contador): "23 h 59 min".
+ * Sem a hora do servidor ainda (ou sem a hora de entrada), só "Em contingência". Perto do fim do prazo ou vencida, o ponto fica vermelho.
+ */
+export function situacaoDaNota(
+  n: Pick<NotaLista, 'situacao' | 'dhCont' | 'dhEmi'>,
+  agora: number | null,
+): { tom: ReturnType<typeof tomSituacao>; texto: string; prazo: string | null; nivel: NivelPrazo | null } {
+  if (n.situacao !== 'contingencia') return { tom: tomSituacao(n.situacao), texto: rotuloSituacao(n.situacao), prazo: null, nivel: null }
+  const prazo = prazoDaContingencia(inicioDaContingencia(n), agora)
+  if (!prazo) return { tom: 'aviso', texto: rotuloSituacao('contingencia'), prazo: null, nivel: null }
+  return { tom: prazo.nivel === 'urgente' || prazo.nivel === 'vencido' ? 'erro' : 'aviso', texto: rotuloSituacao('contingencia'), prazo: textoDoPrazo(prazo), nivel: prazo.nivel }
+}
+
 export function tomSituacao(s: SituacaoNfce): 'positivo' | 'erro' | 'aviso' | 'apagado' {
   if (s === 'autorizada') return 'positivo'
   if (s === 'cancelada' || s === 'rejeitada' || s === 'denegada') return 'erro'
@@ -102,14 +120,8 @@ export function chaveCurta(chave: string | null): string {
   return `… ${f.slice(0, 4)} ${f.slice(4)}`
 }
 
-/** Chave inteira em blocos de 4. */
-export function chaveEmBlocos(chave: string): string {
-  return chave.replace(/(\d{4})(?=\d)/g, '$1 ')
-}
-
-export function numeroNota(n: number): string {
-  return n.toLocaleString('pt-BR')
-}
+// Formatos compartilhados com a N02, a N03, a N05, a N07 e a N08.
+export { chaveEmBlocos, dataHoraLocal, horaLocal, numeroNota } from '../_comum/formato'
 
 export function cpfMascarado(doc: string | null): string | null {
   if (!doc) return null
@@ -118,24 +130,17 @@ export function cpfMascarado(doc: string | null): string | null {
   return doc
 }
 
-export function horaLocal(iso: string | null): string {
-  if (!iso) return '—'
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Recife', hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
-}
-
-export function dataHoraLocal(iso: string | null): string {
-  if (!iso) return '—'
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Recife', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    .format(new Date(iso))
-    .replace(',', '')
-}
-
-/** O que cada nota deixa fazer agora. Cancelar: só nota autorizada; o prazo, a justificativa e a senha quem confere é o banco (N06). */
+/**
+ * O que cada nota deixa fazer agora. Cancelar: só nota autorizada; o prazo, a justificativa e a senha quem confere é o banco (N06).
+ * Reimprimir o DANFE (N03) monta o papel a partir do XML: basta a nota ter XML guardado (ou o PDF do serviço, que a N03 oferece de reserva).
+ */
 export function acoes(n: NotaLista) {
   return {
-    danfe: n.temDanfe,
+    danfe: n.temXml || n.temDanfe,
     xml: n.temXml,
     consultar: !!n.chave,
     cancelar: n.situacao === 'autorizada' && !!n.chave,
+    /** N05: a nota em contingência pode ser transmitida à SEFAZ agora (a função fiscal-transmitir consulta a chave antes). */
+    transmitir: n.situacao === 'contingencia' && !!n.chave,
   }
 }

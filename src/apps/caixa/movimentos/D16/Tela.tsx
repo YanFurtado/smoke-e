@@ -26,10 +26,13 @@ type ModuloJanela = Record<string, ComponentType<PropsJanelaVenda>>
 const d17 = Object.values(import.meta.glob<ModuloJanela>('../D17/index.ts', { eager: true }))[0]?.JanelaCancelarVenda
 const d18 = Object.values(import.meta.glob<ModuloJanela>('../D18/index.ts', { eager: true }))[0]?.JanelaTroca
 const d19 = Object.values(import.meta.glob<ModuloJanela>('../D19/index.ts', { eager: true }))[0]?.JanelaDevolucao
+// N08 (pdv-fiscal): "Importar no NFC-e" importa o DAV e já emite a nota (N02/N07 se a SEFAZ não autorizar). Sem a pasta, fica o Sim/Não abaixo.
+const n08 = Object.values(import.meta.glob<ModuloJanela>('../../fiscal/N08/index.ts', { eager: true }))[0]?.JanelaImportarDav
 const JANELAS: Partial<Record<AcaoDav, ComponentType<PropsJanelaVenda>>> = {
   cancelar: d17,
   troca: d18,
   devolucao: d19,
+  importar: n08,
   whatsapp: JanelaWhatsapp,
   alterar_pagamento: JanelaAlterarPagamento,
 }
@@ -174,7 +177,7 @@ export default function DavsEmitidos() {
       }
       return
     }
-    if (acao === 'importar') {
+    if (acao === 'importar' && !JANELAS.importar) {
       if (!sessao.terminal) {
         setAviso({ tom: 'erro', texto: 'Este aparelho não tem terminal para emitir a NFC-e' })
         return

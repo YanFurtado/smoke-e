@@ -30,6 +30,7 @@ interface LinhaNfce {
   situacao: SituacaoNfce
   chave: string | null
   dh_emi: string | null
+  dh_cont: string | null
   valor_total: number
   xml_path: string | null
   danfe_path: string | null
@@ -40,7 +41,7 @@ interface LinhaNfce {
 export async function listarNotas(lojaId: string, de: string, ate: string): Promise<NotaLista[]> {
   const { data, error } = await supabase
     .from('nfce')
-    .select('id, serie, numero, situacao, chave, dh_emi, valor_total, xml_path, danfe_path, venda:vendas!nfce_venda_id_fkey(cpf_na_nota, cliente:clientes!vendas_cliente_fk(nome, documento))')
+    .select('id, serie, numero, situacao, chave, dh_emi, dh_cont, valor_total, xml_path, danfe_path, venda:vendas!nfce_venda_id_fkey(cpf_na_nota, cliente:clientes!vendas_cliente_fk(nome, documento))')
     .eq('loja_id', lojaId)
     .gte('criado_em', `${de}T00:00:00-03:00`)
     .lte('criado_em', `${ate}T23:59:59.999-03:00`)
@@ -54,6 +55,7 @@ export async function listarNotas(lojaId: string, de: string, ate: string): Prom
     situacao: n.situacao,
     chave: n.chave,
     dhEmi: n.dh_emi,
+    dhCont: n.dh_cont ?? null,
     total: Number(n.valor_total),
     cliente: n.venda?.cliente?.nome ?? null,
     cpf: n.venda?.cpf_na_nota ?? n.venda?.cliente?.documento ?? null,

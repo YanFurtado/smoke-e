@@ -1,12 +1,19 @@
 // N04 · Notas emitidas (/caixa/nfce/notas): NFC-e da loja no período, com filtros por situação, busca
 // por número, chave ou cliente, e o detalhe com chave, protocolo, itens (CBS e IBS informativos) e
-// pagamentos. Abre o DANFE e o XML (URL assinada curta do bucket privado) e consulta na SEFAZ.
-// Cancelar NFC-e abre a N06 (só nota autorizada; prazo e senha do supervisor o banco confere).
+// pagamentos. Reimprimir abre o DANFE na N03 (bobina + impressora, a partir do XML), o XML abre por URL assinada curta do bucket privado
+// e consulta na SEFAZ.
+// Cancelar NFC-e abre a N06 (só nota autorizada; prazo e senha do supervisor o banco confere). "Importar DAV" abre a N08 (P1, P12): o DAV
+// de hoje deste terminal vira NFC-e e é emitido; só com a permissão venda.importar_nfce.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useHoraServidor } from '@/apps/caixa/_moldura'
 import { useSessao } from '@/lib/sessao'
 import { AVISO_VENDA_NAO_ESTORNADA, JanelaCancelarNfce } from '@/apps/caixa/fiscal/N06'
-import { Aviso, Campo, Filtros, FolhaDeBaixo, Icone, Situacao, cx, reais, useTamanho, useTeclas } from '@/ui'
+import { PreviaDanfe } from '@/apps/caixa/fiscal/N03'
+import { transmitirAgora } from '@/apps/caixa/fiscal/N05'
+import { JanelaImportarDav } from '@/apps/caixa/fiscal/N08'
+import { Aviso, Botao, Campo, Filtros, FolhaDeBaixo, Icone, Situacao, cx, reais, useTamanho, useTeclas } from '@/ui'
 import * as dados from './dados'
 import {
   FILTROS,
@@ -19,8 +26,7 @@ import {
   filtrar,
   horaLocal,
   numeroNota,
-  rotuloSituacao,
-  tomSituacao,
+  situacaoDaNota,
   type DetalheNota,
   type Filtro,
   type NotaLista,
@@ -30,11 +36,13 @@ const dataBr = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4
 const valor = (n: number) => reais(n).replace('R$ ', '').replace('R$', '').trim()
 
 export default function Tela() {
-  const { sessao } = useSessao()
+  const { sessao, temPermissao } = useSessao()
   const tamanho = useTamanho()
   const celular = tamanho === 'celular'
   const computador = tamanho === 'computador'
   const lojaId = sessao?.loja.id ?? ''
+  const hora = useHoraServidor()
+  const navegar = useNavigate()
   const [hoje, setHoje] = useState<string | null>(null)
   const [de, setDe] = useState('')
   const [ate, setAte] = useState('')
@@ -49,6 +57,9 @@ export default function Tela() {
   const [mensagem, setMensagem] = useState<{ tom: 'positivo' | 'erro' | 'info'; texto: string } | null>(null)
   const [tentativa, setTentativa] = useState(0)
   const [cancelando, setCancelando] = useState<NotaLista | null>(null)
+  const [importando, setImportando] = useState(false)
+  /** Nota cujo DANFE está aberto (N03). A lista, os filtros e a seleção continuam aqui, de pé, por baixo. */
+  const [danfeDe, setDanfeDe] = useState<string | null>(null)
 
   useEffect(() => {
     dados
@@ -106,6 +117,12 @@ export default function Tela() {
     }
   }, [])
 
+  const reimprimirDanfe = useCallback((n: NotaLista) => {
+    setMenuDe(null)
+    setMensagem(null)
+    setDanfeDe(n.id)
+  }, [])
+
   const consultar = useCallback(async (n: NotaLista) => {
     setMenuDe(null)
     setMensagem({ tom: 'info', texto: `Consultando a NFC-e ${numeroNota(n.numero)} na SEFAZ…` })
@@ -116,6 +133,19 @@ export default function Tela() {
     } catch (e) {
       setMensagem({ tom: 'erro', texto: e instanceof Error ? e.message : 'Consulta indisponível' })
     }
+  }, [])
+
+  // N05: transmite a nota em contingência agora. A função consulta a chave na SEFAZ antes; a nota autorizada sai da contingência.
+  const transmitir = useCallback(async (n: NotaLista) => {
+    setMenuDe(null)
+    setMensagem({ tom: 'info', texto: `Transmitindo a NFC-e ${numeroNota(n.numero)} à SEFAZ…` })
+    const r = await transmitirAgora(n.id)
+    if (r.tipo === 'autorizada') setMensagem({ tom: 'positivo', texto: `NFC-e ${numeroNota(n.numero)} autorizada pela SEFAZ` })
+    else if (r.tipo === 'encerrada') setMensagem({ tom: 'erro', texto: `A SEFAZ diz que a NFC-e ${numeroNota(n.numero)} está ${r.resposta.situacao}: ${[r.resposta.cstat, r.resposta.motivo].filter(Boolean).join(' · ')}` })
+    else if (r.tipo === 'recusada') setMensagem({ tom: 'erro', texto: `A SEFAZ recusou a NFC-e ${numeroNota(n.numero)}: ${[r.resposta.cstat, r.resposta.motivo].filter(Boolean).join(' · ')}. Ela continua em contingência: fale com o contador` })
+    else if (r.tipo === 'sem_resposta') setMensagem({ tom: 'info', texto: `A SEFAZ ainda não respondeu: a NFC-e ${numeroNota(n.numero)} continua na fila, dentro do prazo. Tente de novo em alguns minutos` })
+    else setMensagem({ tom: 'erro', texto: r.motivo })
+    setTentativa((t) => t + 1)
   }, [])
 
   const cancelar = useCallback((n: NotaLista) => {
@@ -129,22 +159,28 @@ export default function Tela() {
     const i = visiveis.findIndex((n) => n.id === atual?.id)
     setSelecionada(visiveis[Math.min(visiveis.length - 1, Math.max(0, (i < 0 ? 0 : i) + passo))].id)
   }
-  useTeclas({
-    ArrowDown: () => mover(1),
-    ArrowUp: () => mover(-1),
-    Enter: () => {
-      if (atual && acoes(atual).danfe) void abrirArquivo(atual, 'danfe')
+  useTeclas(
+    {
+      ArrowDown: () => mover(1),
+      ArrowUp: () => mover(-1),
+      Enter: () => {
+        if (atual && acoes(atual).danfe) reimprimirDanfe(atual)
+      },
+      Esc: () => {
+        if (!menuDe) return false
+        setMenuDe(null)
+      },
     },
-    Esc: () => {
-      if (!menuDe) return false
-      setMenuDe(null)
-    },
-  })
+    // com o DANFE aberto (N03), as teclas são dele
+    { ativo: !danfeDe },
+  )
 
   const series = [...new Set((notas ?? []).map((n) => n.serie))].sort()
   const subtitulo = hoje
     ? `${de === hoje && ate === hoje ? `Hoje, ${dataBr(hoje)}` : `${dataBr(de)} a ${dataBr(ate)}`} · Loja ${sessao?.loja.sigla ?? ''}${series.length ? ` · ${series.length > 1 ? 'séries' : 'série'} ${series.join(' e ')}` : ''}`
     : '…'
+
+  if (danfeDe) return <PreviaDanfe nfceId={danfeDe} aoFechar={() => setDanfeDe(null)} />
 
   return (
     <div className="flex flex-col gap-4 p-4 tablet:p-5 computador:px-6" data-testid="n04">
@@ -168,6 +204,15 @@ export default function Tela() {
             <span className="text-celula text-secundario">a</span>
             <Campo type="date" aria-label="Até" value={ate} max={hoje ?? undefined} onChange={(e) => setAte(e.target.value)} mono />
           </div>
+          {temPermissao('venda.importar_nfce') && (
+            <Botao icone="nota" onClick={() => setImportando(true)} className="tablet:shrink-0">
+              Importar DAV
+            </Botao>
+          )}
+          {/* N05: a fila olha todas as notas em contingência da loja, de qualquer dia (o prazo de 24 h não respeita o período da lista) */}
+          <Botao icone="relogio" onClick={() => navegar('/caixa/nfce/contingencia')} className="tablet:shrink-0">
+            Fila de contingência
+          </Botao>
         </div>
       </div>
 
@@ -203,7 +248,7 @@ export default function Tela() {
                       </span>
                       <span className="flex shrink-0 flex-col items-end gap-1">
                         <span className="font-mono text-corpo text-tinta">{reais(n.total)}</span>
-                        <Situacao tom={tomSituacao(n.situacao)}>{rotuloSituacao(n.situacao)}</Situacao>
+                        <SituacaoDaNota nota={n} hora={hora} />
                       </span>
                     </button>
                   </li>
@@ -237,7 +282,7 @@ export default function Tela() {
                         <td className="truncate py-3 pr-3 text-tinta">{n.cliente ?? 'Consumidor não identificado'}</td>
                         {computador && <td className="py-3 font-mono text-secundario">{chaveCurta(n.chave)}</td>}
                         <td className="py-3 pr-4 text-right font-mono text-tinta">{valor(n.total)}</td>
-                        <td className="whitespace-nowrap py-3"><Situacao tom={tomSituacao(n.situacao)}>{rotuloSituacao(n.situacao)}</Situacao></td>
+                        <td className="whitespace-nowrap py-3"><SituacaoDaNota nota={n} hora={hora} /></td>
                         <td className="relative py-3 pr-2 text-right">
                           <button
                             type="button"
@@ -252,7 +297,7 @@ export default function Tela() {
                           >
                             <Icone nome="pontos" />
                           </button>
-                          {menuDe === n.id && <MenuAcoes nota={n} aoDanfe={() => void abrirArquivo(n, 'danfe')} aoXml={() => void abrirArquivo(n, 'xml')} aoConsultar={() => void consultar(n)} aoCancelar={() => cancelar(n)} />}
+                          {menuDe === n.id && <MenuAcoes nota={n} aoDanfe={() => reimprimirDanfe(n)} aoXml={() => void abrirArquivo(n, 'xml')} aoConsultar={() => void consultar(n)} aoTransmitir={() => void transmitir(n)} aoCancelar={() => cancelar(n)} />}
                         </td>
                       </tr>
                     )
@@ -264,6 +309,15 @@ export default function Tela() {
 
         {!celular && atual && <PainelDetalhe nota={atual} detalhe={detalhe} />}
       </div>
+
+      <JanelaImportarDav
+        aberta={importando}
+        aoFechar={() => setImportando(false)}
+        aoImportada={({ serie, numero, situacao }) => {
+          setMensagem({ tom: 'positivo', texto: `NFC-e ${serie} · ${numeroNota(numero)} ${situacao === 'contingencia' ? 'emitida em contingência' : 'autorizada'}` })
+        }}
+        aoConcluir={() => setTentativa((t) => t + 1)}
+      />
 
       <JanelaCancelarNfce
         aberta={!!cancelando}
@@ -280,7 +334,7 @@ export default function Tela() {
           {atual && (
             <div className="flex flex-col gap-4">
               <PainelDetalhe nota={atual} detalhe={detalhe} semCartao />
-              <AcoesCelular nota={atual} aoDanfe={() => void abrirArquivo(atual, 'danfe')} aoXml={() => void abrirArquivo(atual, 'xml')} aoConsultar={() => void consultar(atual)} aoCancelar={() => { setFolha(false); cancelar(atual) }} />
+              <AcoesCelular nota={atual} aoDanfe={() => { setFolha(false); reimprimirDanfe(atual) }} aoXml={() => void abrirArquivo(atual, 'xml')} aoConsultar={() => void consultar(atual)} aoTransmitir={() => { setFolha(false); void transmitir(atual) }} aoCancelar={() => { setFolha(false); cancelar(atual) }} />
             </div>
           )}
         </FolhaDeBaixo>
@@ -289,7 +343,22 @@ export default function Tela() {
   )
 }
 
-function MenuAcoes({ nota, aoDanfe, aoXml, aoConsultar, aoCancelar }: { nota: NotaLista; aoDanfe: () => void; aoXml: () => void; aoConsultar: () => void; aoCancelar: () => void }) {
+/** Situação da nota; em contingência traz, embaixo, o prazo restante (N05) e fica vermelha perto do fim do prazo. */
+function SituacaoDaNota({ nota, hora }: { nota: NotaLista; hora: number | null }) {
+  const s = situacaoDaNota(nota, hora)
+  return (
+    <span className="inline-flex flex-col items-start" data-testid="n04-situacao" data-nivel={s.nivel ?? undefined}>
+      <Situacao tom={s.tom}>{s.texto}</Situacao>
+      {s.prazo && (
+        <span className={cx('pl-3.5 text-meta', s.nivel === 'urgente' || s.nivel === 'vencido' ? 'text-erro' : s.nivel === 'atencao' ? 'text-aviso' : 'text-secundario')} data-testid="n04-prazo">
+          Prazo {s.prazo}
+        </span>
+      )}
+    </span>
+  )
+}
+
+function MenuAcoes({ nota, aoDanfe, aoXml, aoConsultar, aoTransmitir, aoCancelar }: { nota: NotaLista; aoDanfe: () => void; aoXml: () => void; aoConsultar: () => void; aoTransmitir: () => void; aoCancelar: () => void }) {
   const a = acoes(nota)
   const primeiro = useRef<HTMLButtonElement>(null)
   useEffect(() => primeiro.current?.focus(), [])
@@ -305,6 +374,11 @@ function MenuAcoes({ nota, aoDanfe, aoXml, aoConsultar, aoCancelar }: { nota: No
       <button role="menuitem" type="button" className={cx(item, 'text-tinta')} disabled={!a.consultar} onClick={aoConsultar}>
         <Icone nome="busca" /> Consultar na SEFAZ
       </button>
+      {a.transmitir && (
+        <button role="menuitem" type="button" className={cx(item, 'text-tinta')} onClick={aoTransmitir}>
+          <Icone nome="upload" /> Transmitir agora
+        </button>
+      )}
       <button role="menuitem" type="button" className={cx(item, 'text-erro')} disabled={!a.cancelar} onClick={aoCancelar}>
         <Icone nome="fechar" /> Cancelar NFC-e
       </button>
@@ -312,7 +386,7 @@ function MenuAcoes({ nota, aoDanfe, aoXml, aoConsultar, aoCancelar }: { nota: No
   )
 }
 
-function AcoesCelular({ nota, aoDanfe, aoXml, aoConsultar, aoCancelar }: { nota: NotaLista; aoDanfe: () => void; aoXml: () => void; aoConsultar: () => void; aoCancelar: () => void }) {
+function AcoesCelular({ nota, aoDanfe, aoXml, aoConsultar, aoTransmitir, aoCancelar }: { nota: NotaLista; aoDanfe: () => void; aoXml: () => void; aoConsultar: () => void; aoTransmitir: () => void; aoCancelar: () => void }) {
   const a = acoes(nota)
   const botao = 'flex h-11 items-center justify-center gap-2 rounded-controle border border-linha bg-cartao text-corpo text-tinta disabled:text-apagado'
   return (
@@ -320,12 +394,14 @@ function AcoesCelular({ nota, aoDanfe, aoXml, aoConsultar, aoCancelar }: { nota:
       <button type="button" className={botao} disabled={!a.danfe} onClick={aoDanfe}><Icone nome="impressora" /> DANFE</button>
       <button type="button" className={botao} disabled={!a.xml} onClick={aoXml}><Icone nome="doc" /> XML</button>
       <button type="button" className={botao} disabled={!a.consultar} onClick={aoConsultar}><Icone nome="busca" /> Consultar</button>
+      {a.transmitir && <button type="button" className={cx(botao, 'col-span-2')} onClick={aoTransmitir}><Icone nome="upload" /> Transmitir agora</button>}
       <button type="button" className={cx(botao, 'text-erro')} disabled={!a.cancelar} onClick={aoCancelar}><Icone nome="fechar" /> Cancelar</button>
     </div>
   )
 }
 
 function PainelDetalhe({ nota, detalhe, semCartao }: { nota: NotaLista; detalhe: DetalheNota | null; semCartao?: boolean }) {
+  const hora = useHoraServidor()
   const linha = (rotulo: string, v: string) => (
     <div className="flex items-baseline justify-between gap-3">
       <dt className="text-secundario">{rotulo}</dt>
@@ -340,10 +416,10 @@ function PainelDetalhe({ nota, detalhe, semCartao }: { nota: NotaLista; detalhe:
       {!semCartao && (
         <header className="flex items-start justify-between gap-3">
           <h2 className="text-destaque font-normal text-tinta">NFC-e {numeroNota(nota.numero)} · série {nota.serie}</h2>
-          <Situacao tom={tomSituacao(nota.situacao)}>{rotuloSituacao(nota.situacao)}</Situacao>
+          <SituacaoDaNota nota={nota} hora={hora} />
         </header>
       )}
-      {semCartao && <Situacao tom={tomSituacao(nota.situacao)}>{rotuloSituacao(nota.situacao)}</Situacao>}
+      {semCartao && <SituacaoDaNota nota={nota} hora={hora} />}
       <p className="-mt-2 text-secundario">{doc ? `${cliente} · ${doc.length > 14 ? 'CNPJ' : 'CPF'} ${doc}` : cliente}</p>
       {detalhe?.motivo && nota.situacao !== 'autorizada' && <p className="text-meta text-erro">{detalhe.motivo}</p>}
       <div className="border-t border-linha pt-4">

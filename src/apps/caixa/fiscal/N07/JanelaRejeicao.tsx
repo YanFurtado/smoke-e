@@ -6,11 +6,14 @@
 // na SEFAZ" e só deixa "Emitir de novo" depois que a SEFAZ disser que não conhece a nota (cada reemissão com chave
 // nova daria 539 e a nota pode estar autorizada). cStat 204 e 539 (duplicidade) também não abandonam: o número pode
 // estar autorizado. 'denegada' não se corrige no cadastro: mensagem de suporte, sem emitir nem abandonar.
+// "Emitir em contingência" (FS-06, só para a nota sem resposta) fica DESLIGADO por padrão, com o motivo escrito (flag da N05); ligado, só vale
+// com a mesma condição de "Emitir de novo" (pendente com chave: depois de consultar).
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ErroRpc } from '@/lib/rpc'
 import { useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, Icone, Janela, SenhaSupervisor, cx, useTamanho, useTeclas } from '@/ui'
+import { emissaoOffline } from '../N05/flags'
 import * as dados from './dados'
 import { AVISO_CAMPO, ROTULO_CAMPO, ehDuplicidade, explicar, explicarDenegada, explicarSemResposta, formatarCampo, itemDoMotivo, motivoLimpo } from './explicacao'
 
@@ -79,12 +82,16 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
     void carregar()
   }, [nfceId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const emitir = async () => {
+  // FS-06: emitir em contingência só com a flag da N05 ligada (padrão: desligada, com o motivo escrito na tela).
+  const offline = useMemo(() => emissaoOffline(), [])
+
+  const emitir = async (contingencia = false) => {
     if (!nota || enviando || !podeEmitir) return
+    if (contingencia && !offline.ligada) return
     setEnviando(true)
     setAviso(null)
     try {
-      const r = await dados.emitirDeNovo(nota.id)
+      const r = contingencia ? await dados.emitirEmContingencia(nota.id, `SEFAZ-${nota.uf} sem resposta no balcão: nota emitida em contingência`) : await dados.emitirDeNovo(nota.id)
       if (r.status === 200 && (r.situacao === 'autorizada' || r.situacao === 'contingencia')) {
         aoAutorizada?.(r)
         aoFechar()
@@ -347,6 +354,23 @@ function JanelaAberta({ nfceId, recusaLocal, motivoInicial, aoFechar, aoAutoriza
                 </p>
               </div>
             </div>
+
+            {etapa === 'rejeicao' && semResposta && !duplicidade && (
+              <Aviso
+                tom={offline.ligada ? 'info' : 'aviso'}
+                titulo="Emitir em contingência"
+                acao={
+                  <Botao tamanho="compacto" onClick={() => void emitir(true)} disabled={!offline.ligada || !podeEmitir || enviando || !nota} data-testid="n07-contingencia">
+                    Emitir em contingência
+                  </Botao>
+                }
+              >
+                <span data-testid="n07-contingencia-motivo">
+                  {offline.motivo}
+                  {offline.ligada && !podeEmitir ? ' Consulte a SEFAZ antes: a nota pode já estar autorizada.' : ''}
+                </span>
+              </Aviso>
+            )}
 
             {etapa === 'rejeicao' && (
               <>

@@ -19,3 +19,50 @@ export interface PropsCancelarD06 {
 export const CancelarD06: ComponentType<PropsCancelarD06> | null =
   Object.values(import.meta.glob<{ CancelarItem?: ComponentType<PropsCancelarD06> }>('../D06/index.ts', { eager: true }))[0]
     ?.CancelarItem ?? null
+
+/**
+ * N01/N02 · modo NFC-e (src/apps/caixa/fiscal/N01/index.ts). A venda no Cupom fiscal é esta mesma tela em /caixa/nfce: o cupom ganha a
+ * série e o próximo número, o CPF na nota e a faixa das vendas aguardando a SEFAZ; ao finalizar, a N02 emite no lugar da D10.
+ * Sem a pasta da N01, o modo NFC-e cai no que havia antes (venda fica "aguardando autorização", sem emissão).
+ */
+export interface NfceEmitidaD04 {
+  serie: number
+  numero: number
+  situacao: 'autorizada' | 'contingencia'
+}
+export type ComoFechouEmissao = 'emitida' | 'aguardando' | 'cancelada'
+export interface PropsEmitindoNfce {
+  aberta: boolean
+  nfceId: string
+  vendaId: string
+  aoEmitida?: (r: NfceEmitidaD04) => void
+  aoFechar: (como: ComoFechouEmissao) => void
+}
+export interface RetomadaNfce {
+  nfceId: string
+  vendaId: string
+  serie: number
+  numero: number
+}
+export interface PropsFaixaNfce {
+  terminalId: string
+  /** Muda quando uma venda fecha ou a janela de emissão fecha: a faixa lê a lista de novo. */
+  versao: number
+  documento: string | null
+  aoDefinirCpf: (documento: string | null) => Promise<void>
+  aoRetomar: (n: RetomadaNfce) => void
+  className?: string
+}
+export interface ProximaNfce {
+  serie: number
+  numero: number
+}
+export interface EncaixeNfce {
+  JanelaEmitindoNfce: ComponentType<PropsEmitindoNfce>
+  FaixaNfce: ComponentType<PropsFaixaNfce>
+  proximaDoTerminal: (terminalId: string) => Promise<ProximaNfce | null>
+  tituloDoCupom: (p: ProximaNfce | null) => string
+  documentoDaNota: (cpfNaNota: string | null | undefined, documentoCliente: string | null | undefined) => { rotulo: string; texto: string } | null
+  definirCpf: (vendaId: string, documento: string | null) => Promise<void>
+}
+export const NfceFiscal: EncaixeNfce | null = Object.values(import.meta.glob<EncaixeNfce>('../../fiscal/N01/index.ts', { eager: true }))[0] ?? null

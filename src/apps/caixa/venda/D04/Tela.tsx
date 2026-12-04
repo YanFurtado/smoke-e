@@ -21,7 +21,7 @@ import { JanelaDesfazerTroca } from '@/apps/caixa/movimentos/D18'
 import { AlterarValor, Observacao, type ItemDoCupom } from '@/apps/caixa/venda/D12'
 import { FormasPagamento } from '@/apps/caixa/venda/D07'
 import { PreviaCupom, type ResultadoDaPrevia } from '@/apps/caixa/venda/D10'
-import { CancelarD06, type ItemParaCancelar } from './encaixes'
+import { CancelarD06, NfceFiscal, type ComoFechouEmissao, type ItemParaCancelar, type NfceEmitidaD04, type ProximaNfce, type RetomadaNfce } from './encaixes'
 import { avisoSemTela, ehMovimento, JanelasDeCliente, JanelasDeMovimento, useDesativadasPeloCaixa, type AcaoMenu, type AcaoMovimento } from './janelas'
 import { interpretarEntrada, produtoExato } from './entrada'
 import { UltimoItem, type DadosUltimoItem } from './UltimoItem'
@@ -74,6 +74,13 @@ export default function VendaEmAndamento() {
   // D10: o DAV acabou de fechar e a pré-visualização do cupom está na tela (Enter imprime, Esc volta). `msg` e `problemas` são o aviso
   // da venda (número, troco, gaveta) que acompanha a volta ao Caixa livre.
   const [previa, setPrevia] = useState<{ vendaId: string; msg: string; problemas: string[] } | null>(null)
+  // N01/N02 (modo NFC-e): a emissão da NFC-e abre no lugar da D10. `troco` acompanha o aviso final; a venda fica "aguardando autorização"
+  // até o banco dizer autorizada ou contingência (ou ser abandonada pela N07).
+  const nfce = modo === 'nfce' ? NfceFiscal : null
+  const [emitindo, setEmitindo] = useState<(RetomadaNfce & { troco: number; problemas: string[] }) | null>(null)
+  const emitida = useRef<NfceEmitidaD04 | null>(null)
+  const [versaoNfce, setVersaoNfce] = useState(0) // muda a cada venda fechada ou janela de emissão fechada: a faixa e a próxima NFC-e relêem
+  const [proximaNfce, setProximaNfce] = useState<ProximaNfce | null>(null)
   // mensagem da venda finalizada que acompanha a volta ao Caixa livre
   const avisoFinal = useRef<{ aviso: string; tom: 'positivo' | 'aviso'; texto?: string } | null>(null)
   const [movimento, setMovimento] = useState<AcaoMovimento | null>(null)
@@ -95,6 +102,7 @@ export default function VendaEmAndamento() {
     pagamentoAberto ||
     finalizandoPagamento ||
     previa !== null ||
+    emitindo !== null ||
     semEstoque !== null ||
     alterandoValor ||
     observando ||
@@ -276,9 +284,12 @@ export default function VendaEmAndamento() {
     if (vendas.every(vazia) && vendas.length <= 1) {
       const final = avisoFinal.current
       avisoFinal.current = null
+      // Cupom fiscal (N01): esta tela já é a venda do /caixa/nfce. Sem venda com itens ela fica vazia, pronta para o próximo cupom,
+      // e o aviso da venda que fechou continua aqui em cima (não há outra tela para levá-lo).
+      if (caixaLivre === local.pathname.replace(/(.)\/+$/, '$1')) return
       navegar(caixaLivre, { replace: true, state: final })
     }
-  }, [vendas, ocupado, navegar, caixaLivre, janelaAberta])
+  }, [vendas, ocupado, navegar, caixaLivre, janelaAberta, local.pathname])
 
   useLeitorCodigo(({ codigo, restoNoCampo }) => void processar(`${restoNoCampo}${codigo}`), {
     ativo: !janelaAberta,
@@ -308,11 +319,51 @@ export default function VendaEmAndamento() {
   }, [atual?.id])
 
   /** Aviso da venda finalizada (número, troco e o que deu errado depois: gaveta, impressora): fica na tela e acompanha o Caixa livre. */
-  const mostrarFinal = (titulo: string, problemas: string[]) => {
-    const tom = problemas.length > 0 ? 'aviso' : 'positivo'
+  const mostrarFinal = (titulo: string, problemas: string[], tomFixo?: 'positivo' | 'aviso') => {
+    const tom = tomFixo ?? (problemas.length > 0 ? 'aviso' : 'positivo')
     const texto = problemas.length > 0 ? problemas.join(' · ') : undefined
     avisoFinal.current = { aviso: titulo, tom, texto }
     mostrarErro(titulo, tom, texto)
+  }
+
+  // N01 · a próxima NFC-e (série do terminal e número) que o cupom mostra; relê quando uma venda fecha. O número de verdade sai no finalizar_venda.
+  useEffect(() => {
+    if (!nfce || !terminal) return
+    let vivo = true
+    void nfce
+      .proximaDoTerminal(terminal.id)
+      .then((p) => vivo && setProximaNfce(p))
+      .catch(() => vivo && setProximaNfce(null))
+    return () => {
+      vivo = false
+    }
+  }, [nfce, terminal, versaoNfce])
+
+  /** N02 fechou: o aviso diz em que pé a NFC-e ficou (autorizada, contingência, aguardando ou venda abandonada). */
+  const fecharEmissao = (como: ComoFechouEmissao) => {
+    const e = emitindo
+    const nota = emitida.current
+    emitida.current = null
+    setEmitindo(null)
+    setVersaoNfce((v) => v + 1)
+    if (!e) return
+    const doc = `NFC-e ${e.serie}/${e.numero}`
+    const troco = e.troco > 0 ? ` · troco ${reais(e.troco)}` : ''
+    if (como === 'emitida') {
+      if (nota?.situacao === 'contingencia') mostrarFinal(`${doc} emitida em contingência${troco}`, [...e.problemas, 'A SEFAZ ainda não autorizou esta nota'], 'aviso')
+      else mostrarFinal(`${doc} autorizada${troco}`, e.problemas)
+    } else if (como === 'cancelada') {
+      mostrarFinal(`${doc} · venda cancelada`, e.problemas, 'aviso')
+    } else {
+      mostrarFinal(`${doc} finalizada${troco} · aguardando autorização`, [...e.problemas, 'Retome pelo aviso de vendas aguardando a SEFAZ, abaixo da busca'], 'aviso')
+    }
+  }
+
+  /** CPF/CNPJ na nota (N01): a venda abre se ainda não existe (como o F1). O banco confere os dígitos. */
+  const definirCpf = async (documento: string | null) => {
+    const vendaId = await garantirVenda()
+    await nfce?.definirCpf(vendaId, documento)
+    await recarregar(vendaId).catch(() => {})
   }
 
   /** Esc ou impresso na pré-visualização (D10): volta à venda seguinte ou ao Caixa livre, pelo efeito que olha as vendas abertas. */
@@ -474,6 +525,14 @@ export default function VendaEmAndamento() {
   const total = Number(detalhe?.total ?? atual?.total ?? 0)
   const qtdItens = detalhe?.qtd_itens ?? atual?.qtd_itens ?? 0
 
+  // Cupom fiscal: o documento que vai na nota é o digitado na venda (CPF na nota) ou, sem ele, o do cliente do F1
+  const documentoNota = nfce ? nfce.documentoDaNota(detalhe?.cpf_na_nota, detalhe?.cliente?.documento) : null
+  const clienteDoCupom = detalhe?.cliente
+    ? { nome: detalhe.cliente.nome, documento: (nfce ? documentoNota?.texto : detalhe.cliente.documento) ?? undefined }
+    : documentoNota
+      ? { nome: 'Consumidor identificado', documento: documentoNota.texto }
+      : undefined
+
   // D10: o DAV fechou. A pré-visualização do cupom ocupa o lugar da venda até Enter (imprime) ou Esc (volta).
   if (previa) return <PreviaCupom vendaId={previa.vendaId} avisos={previa.problemas} aoFechar={fecharPrevia} />
 
@@ -527,6 +586,20 @@ export default function VendaEmAndamento() {
       </div>
 
       <div className="order-3 flex min-h-0 flex-col gap-4 tablet:col-start-2 tablet:row-start-2">
+        {nfce && terminal && (
+          <nfce.FaixaNfce
+            className="shrink-0"
+            terminalId={terminal.id}
+            versao={versaoNfce}
+            documento={documentoNota?.texto ?? null}
+            aoDefinirCpf={definirCpf}
+            aoRetomar={(n) => {
+              emitida.current = null
+              setAviso(null)
+              setEmitindo({ ...n, troco: 0, problemas: [] })
+            }}
+          />
+        )}
         <UltimoItem item={ultimoItem} className="shrink-0" />
         {/* no celular o total fica na barra de baixo: sem faixa, este bloco não ocupa lugar */}
         <div className={cx('mt-auto flex-col gap-4', alertaEstoque ? 'flex' : 'hidden tablet:flex')}>
@@ -534,7 +607,7 @@ export default function VendaEmAndamento() {
           <BlocoTotal total={total} itens={qtdItens} className="hidden tablet:flex" />
         </div>
         <div className="hidden shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-3 tablet:grid computador:grid-cols-[minmax(0,1fr)_196px]">
-          <Botao variante="principal" tamanho="venda" tecla="F3" sub="Finalizar a venda" onClick={abrirPagamento} disabled={!atual || atual.qtd_itens === 0}>
+          <Botao variante="principal" tamanho="venda" tecla="F3" sub={modo === 'nfce' ? 'Finalizar e emitir a NFC-e' : 'Finalizar a venda'} onClick={abrirPagamento} disabled={!atual || atual.qtd_itens === 0}>
             Formas de pagamento
           </Botao>
           <Botao tamanho="venda" tecla="F6" onClick={() => void cancelarCupom()} disabled={!atual || (atual.qtd_itens === 0 && !semItensComTroca)}>
@@ -551,8 +624,9 @@ export default function VendaEmAndamento() {
           quantidade: i.quantidade,
           unitario: Number(i.preco_unitario),
         }))}
-        cliente={detalhe?.cliente ? { nome: detalhe.cliente.nome, documento: detalhe.cliente.documento ?? undefined } : undefined}
-        rotuloDocumento={modo === 'nfce' ? 'CPF na nota' : undefined}
+        cliente={clienteDoCupom}
+        titulo={nfce ? nfce.tituloDoCupom(proximaNfce) : undefined}
+        rotuloDocumento={modo === 'nfce' ? (documentoNota?.rotulo ?? 'CPF na nota') : undefined}
       />
 
       <BarraCelular legenda={textoItens(qtdItens)} valor={reais(total)}>
@@ -661,11 +735,28 @@ export default function VendaEmAndamento() {
             const msg = r.tipo === 'nfce' ? `${doc} finalizada${troco} · aguardando autorização` : `${doc} finalizado${troco}`
             // o que deu errado depois de a venda fechar (gaveta, impressora) vai junto do aviso, em tom de aviso
             const problemas = r.avisoGaveta ? [r.avisoGaveta] : []
-            mostrarFinal(msg, problemas)
-            // O DAV abre a pré-visualização do cupom (D10): o operador decide se imprime. A NFC-e imprime o DANFE pelo fiscal.
+            // NFC-e (N01): a N02 emite e o aviso final sai quando ela fecha (autorizada, contingência, aguardando). Sem a N01 (pasta ainda não
+            // juntada) a venda só fica aguardando autorização, como antes.
+            if (r.tipo === 'nfce' && nfce && r.nfce_id) {
+              emitida.current = null
+              setEmitindo({ nfceId: r.nfce_id, vendaId: r.venda_id, serie: r.serie, numero: r.numero, troco: Number(r.troco), problemas })
+            } else mostrarFinal(msg, problemas)
+            // O DAV abre a pré-visualização do cupom (D10): o operador decide se imprime. A NFC-e imprime o DANFE pelo fiscal (N03).
             if (r.tipo === 'dav') setPrevia({ vendaId: r.venda_id, msg, problemas })
+            setVersaoNfce((v) => v + 1)
             void recarregar(null).catch(() => {})
           }}
+        />
+      )}
+
+      {emitindo && nfce && (
+        <nfce.JanelaEmitindoNfce
+          key={emitindo.nfceId}
+          aberta
+          nfceId={emitindo.nfceId}
+          vendaId={emitindo.vendaId}
+          aoEmitida={(r) => (emitida.current = r)}
+          aoFechar={fecharEmissao}
         />
       )}
 
