@@ -8,7 +8,7 @@
 //   - uuid novo depois do sucesso, ou quando o operador muda um valor e a última resposta foi uma recusa (nada foi gravado);
 //   - resposta perdida (o banco pode ter gravado): o uuid fica, mesmo que o operador mude um valor. Se o banco já gravou os dados
 //     antigos, a nova tentativa volta como uuid_local_em_uso e o operador é avisado; com uuid novo seria um segundo lançamento;
-//   - resposta perdida e janela fechada: quem digitar a mesma operação de novo reaproveita o uuid (a lista abaixo vale até recarregar).
+//   - resposta perdida e janela fechada: quem digitar a mesma operação de novo reaproveita o uuid (a lista abaixo vale 10 minutos, até recarregar).
 // promover: o mesmo cuidado existe na H07 e na H15 (novoUuid); quando o padrão virar contrato, sai daqui.
 import { useRef } from 'react'
 import { ErroRpc } from '@/lib/rpc'
@@ -47,8 +47,20 @@ export function classificar(e: unknown): Resultado {
 // Recusas que não vêm da regra da RPC (a conferência da repetição já tinha passado): não provam que a tentativa anterior não gravou.
 const SEM_PROVA = new Set(['sessao_expirada', 'sem_permissao', 'rpc_inexistente', 'referencia_invalida', 'repetido'])
 
-/** Operações com resposta perdida: chave dos dados → uuid. Sobrevive à janela fechada (não ao recarregar a página). */
-const pendentes = new Map<string, string>()
+/**
+ * Operações com resposta perdida: chave dos dados → uuid. Sobrevive à janela fechada (não ao recarregar a página), por 10 minutos:
+ * depois disso, os mesmos dados são outra operação (a segunda sangria do dia com o mesmo valor e o mesmo motivo), e reaproveitar o
+ * uuid faria o banco devolver a antiga sem lançar a nova. Relógio monotônico, não a hora do computador.
+ */
+export const VALIDADE_PENDENTE_MS = 10 * 60_000
+const pendentes = new Map<string, { uuid: string; em: number }>()
+function pendente(chave: string): string | null {
+  const p = pendentes.get(chave)
+  if (!p) return null
+  if (performance.now() - p.em <= VALIDADE_PENDENTE_MS) return p.uuid
+  pendentes.delete(chave)
+  return null
+}
 
 /** Para os testes. */
 export function esquecerOperacoesPendentes() {
@@ -71,10 +83,10 @@ export class OperacaoUnica {
     if (a?.incerta) {
       pendentes.delete(a.chave)
       a.chave = chave
-      pendentes.set(chave, a.uuid)
+      pendentes.set(chave, { uuid: a.uuid, em: performance.now() })
       return a.uuid
     }
-    const guardado = pendentes.get(chave)
+    const guardado = pendente(chave)
     this.atual = { chave, uuid: guardado ?? novoUuid(), incerta: guardado != null }
     return this.atual.uuid
   }
@@ -83,7 +95,7 @@ export class OperacaoUnica {
   incerta() {
     if (!this.atual) return
     this.atual.incerta = true
-    pendentes.set(this.atual.chave, this.atual.uuid)
+    pendentes.set(this.atual.chave, { uuid: this.atual.uuid, em: performance.now() })
   }
 
   /** O banco respondeu recusando (e a repetição é conferida antes de qualquer regra): nada foi gravado. */

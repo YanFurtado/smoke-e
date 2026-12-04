@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ErroRpc } from '@/lib/rpc'
-import { centavosDaChave, classificar, esquecerOperacoesPendentes, novoUuid, OperacaoUnica, pedeSenhaDeNovo, respostaIncerta } from './operacao'
+import { centavosDaChave, classificar, esquecerOperacoesPendentes, novoUuid, OperacaoUnica, pedeSenhaDeNovo, respostaIncerta, VALIDADE_PENDENTE_MS } from './operacao'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const perdida = new ErroRpc('sem_conexao', 'Sem conexão com o servidor')
@@ -125,5 +125,17 @@ describe('D20/D21 · uuid da operação (p_uuid_local, migração 1010)', () => 
     segunda.uuid('A')
     segunda.falhou(recusa('valor_invalido'))
     expect(new OperacaoUnica().uuid('A')).not.toBe(u)
+  })
+
+  it('CX-02 · passados 10 minutos, os mesmos dados são outra operação (a segunda sangria igual não é engolida)', () => {
+    const agora = vi.spyOn(performance, 'now').mockReturnValue(1000)
+    const primeira = new OperacaoUnica()
+    const u = primeira.uuid('A')
+    primeira.falhou(perdida)
+    agora.mockReturnValue(1000 + VALIDADE_PENDENTE_MS)
+    expect(new OperacaoUnica().uuid('A')).toBe(u)
+    agora.mockReturnValue(1001 + VALIDADE_PENDENTE_MS)
+    expect(new OperacaoUnica().uuid('A')).not.toBe(u)
+    agora.mockRestore()
   })
 })
