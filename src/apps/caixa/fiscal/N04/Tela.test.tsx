@@ -43,6 +43,14 @@ vi.mock('../N08', async () => {
         : null,
   }
 })
+// A N03 (DANFE) tem testes próprios; aqui ela só diz de qual nota é e deixa voltar.
+vi.mock('../N03', async () => {
+  const { createElement } = await import('react')
+  return {
+    PreviaDanfe: ({ nfceId, aoFechar }: { nfceId: string; aoFechar: () => void }) =>
+      createElement('section', { 'aria-label': 'DANFE da nota', 'data-nfce': nfceId }, createElement('button', { type: 'button', onClick: aoFechar }, 'Voltar')),
+  }
+})
 const m = vi.mocked(dados)
 const n06 = vi.mocked(n06dados)
 
@@ -94,16 +102,27 @@ describe('N04 · Notas emitidas', () => {
     expect(det).toHaveTextContent('− 5,00')
   })
 
-  test('FS-08 · menu ⋯ abre o DANFE pela URL assinada', async () => {
-    const abrirJanela = vi.fn(() => ({ location: { href: '' }, close: vi.fn() }) as unknown as Window)
-    vi.stubGlobal('open', abrirJanela)
+  test('FS-08 · menu ⋯ abre o DANFE na N03 (não mais o PDF) e Voltar traz a lista de volta do jeito que estava', async () => {
     abrir()
-    fireEvent.click(await screen.findByRole('button', { name: 'Ações da NFC-e 4.823' }))
-    const menu = screen.getByRole('menu', { name: 'Ações da nota' })
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /Reimprimir DANFE/ }))
-    await waitFor(() => expect(m.urlArquivo).toHaveBeenCalledWith(NOTAS[0].id, 'danfe'))
-    expect(abrirJanela).toHaveBeenCalled()
-    vi.unstubAllGlobals()
+    const lista = await screen.findByRole('region', { name: 'Lista de notas' })
+    await within(lista).findByText('1 · 4.823')
+    fireEvent.change(screen.getByLabelText('Buscar nota'), { target: { value: 'Tabacaria' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações da NFC-e 4.821' }))
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Ações da nota' })).getByRole('menuitem', { name: /Reimprimir DANFE/ }))
+    const danfe = await screen.findByRole('region', { name: 'DANFE da nota' })
+    expect(danfe).toHaveAttribute('data-nfce', NOTAS[4].id)
+    expect(screen.queryByRole('region', { name: 'Lista de notas' })).toBeNull()
+    expect(m.urlArquivo).not.toHaveBeenCalled()
+    fireEvent.click(within(danfe).getByRole('button', { name: 'Voltar' }))
+    expect(await screen.findByRole('region', { name: 'Lista de notas' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Buscar nota')).toHaveValue('Tabacaria')
+  })
+
+  test('FS-08 · Enter na nota selecionada reimprime o DANFE (N03)', async () => {
+    abrir()
+    await within(await screen.findByRole('region', { name: 'Lista de notas' })).findByText('1 · 4.823')
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(await screen.findByRole('region', { name: 'DANFE da nota' })).toHaveAttribute('data-nfce', NOTAS[0].id)
   })
 
   test('FS-08 · nota rejeitada não tem DANFE nem XML para abrir', async () => {

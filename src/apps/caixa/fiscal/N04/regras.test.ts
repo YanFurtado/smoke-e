@@ -30,6 +30,8 @@ describe('N04 · regras', () => {
   test('FS-08 · ações: DANFE e XML só quando guardados; cancelar só em NFC-e autorizada', () => {
     expect(acoes(NOTAS[0])).toEqual({ danfe: true, xml: true, consultar: true, cancelar: true })
     expect(acoes(NOTAS[6])).toMatchObject({ danfe: false, xml: false, cancelar: false }) // rejeitada
+    // a N03 monta o DANFE a partir do XML: com XML guardado já dá para reimprimir, mesmo sem o PDF do serviço
+    expect(acoes({ ...NOTAS[0], temDanfe: false }).danfe).toBe(true)
     expect(acoes(NOTAS[5]).cancelar).toBe(false) // já cancelada
     expect(acoes(NOTAS[3]).cancelar).toBe(false) // em contingência: ainda sem protocolo
   })

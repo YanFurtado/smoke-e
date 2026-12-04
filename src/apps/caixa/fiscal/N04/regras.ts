@@ -112,10 +112,13 @@ export function cpfMascarado(doc: string | null): string | null {
   return doc
 }
 
-/** O que cada nota deixa fazer agora. Cancelar: só nota autorizada; o prazo, a justificativa e a senha quem confere é o banco (N06). */
+/**
+ * O que cada nota deixa fazer agora. Cancelar: só nota autorizada; o prazo, a justificativa e a senha quem confere é o banco (N06).
+ * Reimprimir o DANFE (N03) monta o papel a partir do XML: basta a nota ter XML guardado (ou o PDF do serviço, que a N03 oferece de reserva).
+ */
 export function acoes(n: NotaLista) {
   return {
-    danfe: n.temDanfe,
+    danfe: n.temXml || n.temDanfe,
     xml: n.temXml,
     consultar: !!n.chave,
     cancelar: n.situacao === 'autorizada' && !!n.chave,

@@ -1,12 +1,14 @@
 // N04 · Notas emitidas (/caixa/nfce/notas): NFC-e da loja no período, com filtros por situação, busca
 // por número, chave ou cliente, e o detalhe com chave, protocolo, itens (CBS e IBS informativos) e
-// pagamentos. Abre o DANFE e o XML (URL assinada curta do bucket privado) e consulta na SEFAZ.
+// pagamentos. Reimprimir abre o DANFE na N03 (bobina + impressora, a partir do XML), o XML abre por URL assinada curta do bucket privado
+// e consulta na SEFAZ.
 // Cancelar NFC-e abre a N06 (só nota autorizada; prazo e senha do supervisor o banco confere). "Importar DAV" abre a N08 (P1, P12): o DAV
 // de hoje deste terminal vira NFC-e e é emitido; só com a permissão venda.importar_nfce.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSessao } from '@/lib/sessao'
 import { AVISO_VENDA_NAO_ESTORNADA, JanelaCancelarNfce } from '@/apps/caixa/fiscal/N06'
+import { PreviaDanfe } from '@/apps/caixa/fiscal/N03'
 import { JanelaImportarDav } from '@/apps/caixa/fiscal/N08'
 import { Aviso, Botao, Campo, Filtros, FolhaDeBaixo, Icone, Situacao, cx, reais, useTamanho, useTeclas } from '@/ui'
 import * as dados from './dados'
@@ -52,6 +54,8 @@ export default function Tela() {
   const [tentativa, setTentativa] = useState(0)
   const [cancelando, setCancelando] = useState<NotaLista | null>(null)
   const [importando, setImportando] = useState(false)
+  /** Nota cujo DANFE está aberto (N03). A lista, os filtros e a seleção continuam aqui, de pé, por baixo. */
+  const [danfeDe, setDanfeDe] = useState<string | null>(null)
 
   useEffect(() => {
     dados
@@ -109,6 +113,12 @@ export default function Tela() {
     }
   }, [])
 
+  const reimprimirDanfe = useCallback((n: NotaLista) => {
+    setMenuDe(null)
+    setMensagem(null)
+    setDanfeDe(n.id)
+  }, [])
+
   const consultar = useCallback(async (n: NotaLista) => {
     setMenuDe(null)
     setMensagem({ tom: 'info', texto: `Consultando a NFC-e ${numeroNota(n.numero)} na SEFAZ…` })
@@ -132,22 +142,28 @@ export default function Tela() {
     const i = visiveis.findIndex((n) => n.id === atual?.id)
     setSelecionada(visiveis[Math.min(visiveis.length - 1, Math.max(0, (i < 0 ? 0 : i) + passo))].id)
   }
-  useTeclas({
-    ArrowDown: () => mover(1),
-    ArrowUp: () => mover(-1),
-    Enter: () => {
-      if (atual && acoes(atual).danfe) void abrirArquivo(atual, 'danfe')
+  useTeclas(
+    {
+      ArrowDown: () => mover(1),
+      ArrowUp: () => mover(-1),
+      Enter: () => {
+        if (atual && acoes(atual).danfe) reimprimirDanfe(atual)
+      },
+      Esc: () => {
+        if (!menuDe) return false
+        setMenuDe(null)
+      },
     },
-    Esc: () => {
-      if (!menuDe) return false
-      setMenuDe(null)
-    },
-  })
+    // com o DANFE aberto (N03), as teclas são dele
+    { ativo: !danfeDe },
+  )
 
   const series = [...new Set((notas ?? []).map((n) => n.serie))].sort()
   const subtitulo = hoje
     ? `${de === hoje && ate === hoje ? `Hoje, ${dataBr(hoje)}` : `${dataBr(de)} a ${dataBr(ate)}`} · Loja ${sessao?.loja.sigla ?? ''}${series.length ? ` · ${series.length > 1 ? 'séries' : 'série'} ${series.join(' e ')}` : ''}`
     : '…'
+
+  if (danfeDe) return <PreviaDanfe nfceId={danfeDe} aoFechar={() => setDanfeDe(null)} />
 
   return (
     <div className="flex flex-col gap-4 p-4 tablet:p-5 computador:px-6" data-testid="n04">
@@ -260,7 +276,7 @@ export default function Tela() {
                           >
                             <Icone nome="pontos" />
                           </button>
-                          {menuDe === n.id && <MenuAcoes nota={n} aoDanfe={() => void abrirArquivo(n, 'danfe')} aoXml={() => void abrirArquivo(n, 'xml')} aoConsultar={() => void consultar(n)} aoCancelar={() => cancelar(n)} />}
+                          {menuDe === n.id && <MenuAcoes nota={n} aoDanfe={() => reimprimirDanfe(n)} aoXml={() => void abrirArquivo(n, 'xml')} aoConsultar={() => void consultar(n)} aoCancelar={() => cancelar(n)} />}
                         </td>
                       </tr>
                     )
@@ -297,7 +313,7 @@ export default function Tela() {
           {atual && (
             <div className="flex flex-col gap-4">
               <PainelDetalhe nota={atual} detalhe={detalhe} semCartao />
-              <AcoesCelular nota={atual} aoDanfe={() => void abrirArquivo(atual, 'danfe')} aoXml={() => void abrirArquivo(atual, 'xml')} aoConsultar={() => void consultar(atual)} aoCancelar={() => { setFolha(false); cancelar(atual) }} />
+              <AcoesCelular nota={atual} aoDanfe={() => { setFolha(false); reimprimirDanfe(atual) }} aoXml={() => void abrirArquivo(atual, 'xml')} aoConsultar={() => void consultar(atual)} aoCancelar={() => { setFolha(false); cancelar(atual) }} />
             </div>
           )}
         </FolhaDeBaixo>
