@@ -2,7 +2,10 @@
 // Arthur, Terminal 01). Os DAVs, a importação e a função fiscal-emitir são respondidos aqui.
 import type { Page, Route } from '@playwright/test'
 import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../../tests/e2e/utilitarios/teste'
+import { NOTA_AUTORIZADA, notaRest as notaRestN02 } from '../N02/exemplo'
 import { notaRest } from '../N07/exemplo'
+import { simularDanfe } from '../N03/apoio-e2e'
+import { xmlNfce } from '../N03/exemplo'
 import { DAVS, NFCE_ID, VENDA_NFCE_ID, detalheDav, detalheNfceImportada, linhasVendasEmitidas } from './exemplo'
 
 const SERVIDOR = '2026-11-24T18:00:00-03:00'
@@ -40,7 +43,11 @@ async function abrir(page: Page, emitir: { status: number; corpo: unknown } = { 
   })
   await simularRpc(page, 'proxima_nfce', [{ serie: 1, numero: 4824 }])
   const importar = await simularRpc(page, 'importar_dav_nfce', VENDA_NFCE_ID)
-  await page.route(/\/rest\/v1\/nfce\?/, (r) => responder(r, notaRest()))
+  // A N08 imprime o DANFE sozinha depois de autorizar (N03): o banco devolve a nota autorizada, o XML vem do bucket e a impressão é simulada
+  const danfe = await simularDanfe(page, { xml: xmlNfce({ ambiente: 2 }) })
+  await page.route(/\/rest\/v1\/nfce\?/, (r) =>
+    responder(r, /transmitindo_desde/.test(r.request().url()) ? notaRestN02({ ...NOTA_AUTORIZADA, id: NFCE_ID, numero: 4824 }) : notaRest()),
+  )
   const emissoes: unknown[] = []
   await page.route(/\/functions\/v1\/fiscal-emitir/, (r) => {
     if (r.request().method() === 'OPTIONS') return responder(r, 'ok')
@@ -51,7 +58,7 @@ async function abrir(page: Page, emitir: { status: number; corpo: unknown } = { 
   await expect(page.getByRole('dialog', { name: 'Importar DAV no NFC-e' })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('n08-detalhe')).toContainText('Itens7') // o DAV 004812 (no celular o cabeçalho "DAV 004812" é o cartão da lista)
   await expect(page.getByTestId('n08-detalhe')).toContainText('4.824')
-  return { importar, emissoes }
+  return { importar, emissoes, impressoes: danfe.impressoes }
 }
 
 async function semRolagemLateral(page: Page) {
@@ -76,9 +83,12 @@ test.describe('N08 · Importar DAV no NFC-e', () => {
   })
 
   test('P1 · Emitir NFC-e importa o DAV 004812 no Terminal 01 e emite; autorizada, mostra a nota e o DAV passa a Importado', async ({ page }, testInfo) => {
-    const { importar, emissoes } = await abrir(page)
+    const { importar, emissoes, impressoes } = await abrir(page)
     await tocarOuClicar(page, testInfo, /Emitir NFC-e/)
     await expect(page.getByTestId('n08-pronta')).toContainText('NFC-e série 1 · nº 4.824 autorizada')
+    // FS-01: o DANFE de 80 mm sai sozinho depois de autorizar (uma impressão)
+    await expect.poll(impressoes).toBe(1)
+    await expect(page.getByText('DANFE enviado à impressora.')).toBeVisible()
     expect(importar).toEqual([{ p_venda_id: DAVS[0].id, p_terminal_id: 'term-pnz-01' }])
     expect(emissoes).toEqual([{ nfce_id: NFCE_ID }])
     await semRolagemLateral(page)

@@ -13,5 +13,5 @@
 // A janela chama a função fiscal-emitir uma vez (trava síncrona por nota), mostra emitindo → autorizada (protocolo, chave, DANFE) ou
 // contingência e, em QUALQUER outro desfecho (rejeitada, denegada, sem resposta, cadastro, sem certificado, transmissão desligada, 403,
 // 502, resposta perdida), abre a N07 por cima com o motivo. Quem diz "autorizada" é o banco (a nota é relida depois da resposta).
-// O DANFE sai sozinho pela N03 quando a pasta dela existir (encaixes.ts); até lá, só o PDF.
+// O DANFE sai sozinho pela N03 (encaixes.ts: imprimirDanfeNfce); se a N03 não estiver no pacote, só o PDF.
 export { JanelaEmitindoNfce, type ComoFechou, type JanelaEmitindoNfceProps, type NfceEmitida } from './JanelaEmitindoNfce'

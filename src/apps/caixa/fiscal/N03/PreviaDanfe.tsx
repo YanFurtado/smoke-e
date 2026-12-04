@@ -56,9 +56,10 @@ export function PreviaDanfe({ nfceId, aoFechar, rotuloFechar = 'Voltar' }: Previ
 
   const linhas = useMemo(() => (pronto ? paraLinhasBobina(pronto.documento) : null), [pronto])
 
+  // Enter reimprime: o foco começa no botão e volta para ele quando a impressão acaba (o botão apagado enquanto imprime perde o foco)
   useEffect(() => {
-    if (pronto) botaoImprimir.current?.focus({ preventScroll: true })
-  }, [pronto])
+    if (pronto && !imprimindo) botaoImprimir.current?.focus({ preventScroll: true })
+  }, [pronto, imprimindo])
 
   const fechar = () => {
     if (emVoo.current) return // com a impressão no ar, sair deixaria o operador sem saber se o DANFE saiu
@@ -160,7 +161,7 @@ export function PreviaDanfe({ nfceId, aoFechar, rotuloFechar = 'Voltar' }: Previ
         {homologacao && <Aviso tom="aviso" titulo="Homologação: sem valor fiscal">O papel sai com a marca &quot;SEM VALOR FISCAL&quot;.</Aviso>}
         {contingencia && (
           <Aviso tom="aviso" titulo="Emitida em contingência">
-            A SEFAZ ainda não autorizou esta nota. O papel sai com a marca e em duas vias; a transmissão fica para quando o serviço voltar.
+            A SEFAZ ainda não autorizou esta nota. O papel sai com a marca e em duas vias; a nota fica em Notas emitidas, em contingência, até ser transmitida.
           </Aviso>
         )}
         {avisoImpressao && <Aviso tom="aviso" titulo={avisoImpressao} />}
@@ -220,7 +221,8 @@ export function PreviaDanfe({ nfceId, aoFechar, rotuloFechar = 'Voltar' }: Previ
       {/* a bobina rola sozinha no tablet e no computador (foco no teclado: ↑ ↓ PgUp PgDn) */}
       <div tabIndex={0} aria-label="DANFE na tela" className="flex min-w-0 justify-center tablet:order-1 tablet:min-h-0 tablet:overflow-y-auto tablet:pb-2 focus-visible:outline-none">
         {linhas ? (
-          <Bobina linhas={linhas} rotulo="DANFE NFC-e" largura={392} />
+          // celular: letra menor na prévia para as 48 colunas do papel caberem na largura do aparelho (o Documento é o mesmo; só a tela encolhe)
+          <Bobina linhas={linhas} rotulo="DANFE NFC-e" largura={392} className="max-tablet:[&>div:first-child]:text-[10px] max-tablet:[&>div:first-child]:leading-4" />
         ) : (
           <p role="status" className="py-10 text-celula text-apagado">
             {erro ? 'DANFE indisponível' : 'Carregando o DANFE'}

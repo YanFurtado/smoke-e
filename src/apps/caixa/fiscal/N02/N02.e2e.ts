@@ -5,6 +5,8 @@ import { test, expect, capturarTela, fixarHora, simularRpc } from '../../../../.
 import { notaRest as notaRestN07 } from '../N07/exemplo'
 import { CHAVE, NFCE_ID, NOTA_AUTORIZADA, NOTA_CONTINGENCIA, NOTA_PENDENTE, VENDA_ID, notaRest } from './exemplo'
 import type { NotaEmitida } from '../_comum/emissao'
+import { simularDanfe } from '../N03/apoio-e2e'
+import { xmlNfce } from '../N03/exemplo'
 
 const SERVIDOR = '2026-11-24T17:42:40-03:00'
 const VITRINE = `/src/apps/caixa/_moldura/vitrine/index.html?url=${encodeURIComponent(`/caixa/nfce/emitindo?nfce=${NFCE_ID}&venda=${VENDA_ID}`)}`
@@ -45,6 +47,8 @@ interface Cenario {
 async function abrir(page: Page, c: Cenario) {
   await fixarHora(page, SERVIDOR, { parado: true })
   await simularRpc(page, 'terminal_info', INFO)
+  // Autorizada ou em contingência, a N02 imprime o DANFE sozinha (encaixe da N03): o XML do bucket e a impressão do navegador são simulados
+  const danfe = await simularDanfe(page, { xml: xmlNfce({ ambiente: 2, contingencia: c.depois.situacao === 'contingencia' }) })
   let nota: NotaEmitida = NOTA_PENDENTE
   await page.route(/\/rest\/v1\/nfce\?/, (r) => responder(r, restDaNota(nota)))
   const emissoes: unknown[] = []
@@ -59,7 +63,7 @@ async function abrir(page: Page, c: Cenario) {
   })
   await page.goto(VITRINE)
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 15_000 })
-  return { emissoes, liberar }
+  return { emissoes, liberar, impressoes: danfe.impressoes }
 }
 
 async function semRolagemLateral(page: Page) {
@@ -89,8 +93,10 @@ test.describe('N02 · Emitindo e autorizada', () => {
   })
 
   test('FS-01 · captura: autorizada com protocolo e chave; chamou fiscal-emitir uma vez; Concluir fecha', { tag: '@captura' }, async ({ page }, testInfo) => {
-    const { emissoes } = await abrir(page, { funcao: { status: 200, corpo: AUTORIZADA }, depois: NOTA_AUTORIZADA })
+    const { emissoes, impressoes } = await abrir(page, { funcao: { status: 200, corpo: AUTORIZADA }, depois: NOTA_AUTORIZADA })
     await expect(page.getByRole('dialog', { name: 'NFC-e autorizada' })).toBeVisible()
+    // FS-01: "DANFE 80 mm impresso sozinho após autorizar" (uma impressão, sem o operador pedir)
+    await expect.poll(impressoes).toBe(1)
     await expect(page.getByTestId('n02-passo-resposta')).toContainText('Protocolo 126260019482317 · 17:42:53')
     await expect(page.getByTestId('n02-chave')).toContainText('2626 1100 0000 0000 0000 6500 1000 0048 2313 8193 3372')
     await expect(page.getByText('Homologação · sem valor fiscal')).toBeVisible()

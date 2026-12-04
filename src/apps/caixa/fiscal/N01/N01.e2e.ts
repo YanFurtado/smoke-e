@@ -8,6 +8,8 @@ import { ligarServidor, SERVIDOR, termId, vitrine } from '../../venda/D04/ligar-
 import type { NotaEmitida } from '../_comum/emissao'
 import { notaRest as notaRestN07 } from '../N07/exemplo'
 import { CHAVE, NOTA_AUTORIZADA, NOTA_CONTINGENCIA, NOTA_PENDENTE, notaRest } from '../N02/exemplo'
+import { simularDanfe } from '../N03/apoio-e2e'
+import { xmlNfce } from '../N03/exemplo'
 
 const cupom = (page: Page) => page.getByRole('region', { name: /Cupom fiscal/ })
 const faixa = (page: Page) => page.getByTestId('n01-faixa')
@@ -79,6 +81,8 @@ interface Cenario {
 async function ligar(page: Page, c: Cenario) {
   await ligarServidor(page, c.srv)
   await fixarHora(page, SERVIDOR, { parado: true })
+  // Autorizada ou em contingência, a N02 imprime o DANFE sozinha (encaixe da N03): o XML do bucket e a impressão são simulados
+  await simularDanfe(page, { xml: xmlNfce({ ambiente: 2, contingencia: c.funcao?.depois.situacao === 'contingencia' }) })
   await simularRpc(page, 'proxima_nfce', [{ serie: 1, numero: 4823 }])
   const cpfs: unknown[] = []
   await simularRpc(page, 'definir_cpf_nota', (corpo) => (cpfs.push(corpo), null))

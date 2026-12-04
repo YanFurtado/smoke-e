@@ -1,5 +1,5 @@
-// Encaixe da N02 com a N03 (DANFE NFC-e na bobina): a N03 chega noutro branch. Quando a pasta dela existir, a N02 imprime o DANFE
-// sozinha ao autorizar (glob, como a D04 acha a D06); até lá, só o DANFE em PDF (fiscal-arquivo) fica disponível.
+// Encaixe da N02 com a N03 (DANFE NFC-e na bobina): achado por glob, como a D04 acha a D06. Com a N03 no pacote, a N02 imprime o DANFE
+// sozinha ao autorizar; sem ela, só o DANFE em PDF (fiscal-arquivo) fica disponível.
 
 /** O que a N03 exporta em src/apps/caixa/fiscal/N03/index.ts. */
 export interface ImpressaoDanfe {
