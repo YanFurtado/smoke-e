@@ -179,6 +179,12 @@ describe('N04 · Notas emitidas', () => {
     await waitFor(() => expect(m.listarNotas).toHaveBeenCalledTimes(2))
   })
 
+  test('N05 · o botão Fila de contingência leva à tela da fila (todas as notas em contingência, de qualquer dia)', async () => {
+    const r = abrir()
+    fireEvent.click(await screen.findByRole('button', { name: 'Fila de contingência' }))
+    await waitFor(() => expect(r.rotaAtual()).toBe('/caixa/nfce/contingencia'))
+  })
+
   test('N05 · Transmitir agora: só no menu da nota em contingência; autorizada pela SEFAZ recarrega a lista', async () => {
     n05.transmitirAgora.mockResolvedValue({ tipo: 'autorizada', resposta: { situacao: 'autorizada', cstat: '100', motivo: 'Autorizado o uso da NF-e', protocolo: '1' } })
     abrir()

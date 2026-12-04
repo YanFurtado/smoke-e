@@ -46,12 +46,12 @@ describe('N04 · regras', () => {
     const c = NOTAS[3]
     const inicio = Date.parse(c.dhCont!)
     const h = 60 * 60 * 1000
-    expect(situacaoDaNota(c, inicio + 60_000)).toMatchObject({ tom: 'aviso', texto: 'Em contingência · 23 h 59 min', nivel: 'folga' })
+    expect(situacaoDaNota(c, inicio + 60_000)).toMatchObject({ tom: 'aviso', texto: 'Em contingência', prazo: '23 h 59 min', nivel: 'folga' })
     expect(situacaoDaNota(c, inicio + 20 * h)).toMatchObject({ tom: 'aviso', nivel: 'atencao' })
-    expect(situacaoDaNota(c, inicio + 23.5 * h)).toMatchObject({ tom: 'erro', texto: 'Em contingência · 30 min', nivel: 'urgente' })
-    expect(situacaoDaNota(c, inicio + 25 * h)).toMatchObject({ tom: 'erro', texto: 'Em contingência · Vencido há 1 h 00 min', nivel: 'vencido' })
+    expect(situacaoDaNota(c, inicio + 23.5 * h)).toMatchObject({ tom: 'erro', texto: 'Em contingência', prazo: '30 min', nivel: 'urgente' })
+    expect(situacaoDaNota(c, inicio + 25 * h)).toMatchObject({ tom: 'erro', texto: 'Em contingência', prazo: 'Vencido há 1 h 00 min', nivel: 'vencido' })
     // sem a hora do servidor não inventa prazo (nunca usa o relógio do computador)
-    expect(situacaoDaNota(c, null)).toEqual({ tom: 'aviso', texto: 'Em contingência', nivel: null })
-    expect(situacaoDaNota(NOTAS[0], inicio)).toEqual({ tom: 'positivo', texto: 'Autorizada', nivel: null })
+    expect(situacaoDaNota(c, null)).toEqual({ tom: 'aviso', texto: 'Em contingência', prazo: null, nivel: null })
+    expect(situacaoDaNota(NOTAS[0], inicio)).toEqual({ tom: 'positivo', texto: 'Autorizada', prazo: null, nivel: null })
   })
 })

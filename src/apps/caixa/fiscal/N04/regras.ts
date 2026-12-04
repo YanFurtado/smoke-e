@@ -65,14 +65,17 @@ const ROTULO: Record<SituacaoNfce, string> = {
 export const rotuloSituacao = (s: SituacaoNfce) => ROTULO[s]
 
 /**
- * Nota em contingência mostra quanto falta do prazo de 24 h (N05, na hora do servidor, a confirmar com o contador): "Em contingência · 23 h 59 min".
+ * Nota em contingência mostra, sob a situação, quanto falta do prazo de 24 h (N05, na hora do servidor, a confirmar com o contador): "23 h 59 min".
  * Sem a hora do servidor ainda (ou sem a hora de entrada), só "Em contingência". Perto do fim do prazo ou vencida, o ponto fica vermelho.
  */
-export function situacaoDaNota(n: Pick<NotaLista, 'situacao' | 'dhCont' | 'dhEmi'>, agora: number | null): { tom: ReturnType<typeof tomSituacao>; texto: string; nivel: NivelPrazo | null } {
-  if (n.situacao !== 'contingencia') return { tom: tomSituacao(n.situacao), texto: rotuloSituacao(n.situacao), nivel: null }
+export function situacaoDaNota(
+  n: Pick<NotaLista, 'situacao' | 'dhCont' | 'dhEmi'>,
+  agora: number | null,
+): { tom: ReturnType<typeof tomSituacao>; texto: string; prazo: string | null; nivel: NivelPrazo | null } {
+  if (n.situacao !== 'contingencia') return { tom: tomSituacao(n.situacao), texto: rotuloSituacao(n.situacao), prazo: null, nivel: null }
   const prazo = prazoDaContingencia(inicioDaContingencia(n), agora)
-  if (!prazo) return { tom: 'aviso', texto: rotuloSituacao('contingencia'), nivel: null }
-  return { tom: prazo.nivel === 'urgente' || prazo.nivel === 'vencido' ? 'erro' : 'aviso', texto: `${rotuloSituacao('contingencia')} · ${textoDoPrazo(prazo)}`, nivel: prazo.nivel }
+  if (!prazo) return { tom: 'aviso', texto: rotuloSituacao('contingencia'), prazo: null, nivel: null }
+  return { tom: prazo.nivel === 'urgente' || prazo.nivel === 'vencido' ? 'erro' : 'aviso', texto: rotuloSituacao('contingencia'), prazo: textoDoPrazo(prazo), nivel: prazo.nivel }
 }
 
 export function tomSituacao(s: SituacaoNfce): 'positivo' | 'erro' | 'aviso' | 'apagado' {

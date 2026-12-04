@@ -6,6 +6,7 @@
 // de hoje deste terminal vira NFC-e e é emitido; só com a permissão venda.importar_nfce.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useHoraServidor } from '@/apps/caixa/_moldura'
 import { useSessao } from '@/lib/sessao'
 import { AVISO_VENDA_NAO_ESTORNADA, JanelaCancelarNfce } from '@/apps/caixa/fiscal/N06'
@@ -41,6 +42,7 @@ export default function Tela() {
   const computador = tamanho === 'computador'
   const lojaId = sessao?.loja.id ?? ''
   const hora = useHoraServidor()
+  const navegar = useNavigate()
   const [hoje, setHoje] = useState<string | null>(null)
   const [de, setDe] = useState('')
   const [ate, setAte] = useState('')
@@ -207,6 +209,10 @@ export default function Tela() {
               Importar DAV
             </Botao>
           )}
+          {/* N05: a fila olha todas as notas em contingência da loja, de qualquer dia (o prazo de 24 h não respeita o período da lista) */}
+          <Botao icone="relogio" onClick={() => navegar('/caixa/nfce/contingencia')} className="tablet:shrink-0">
+            Fila de contingência
+          </Botao>
         </div>
       </div>
 
@@ -337,12 +343,17 @@ export default function Tela() {
   )
 }
 
-/** Situação da nota; em contingência traz o prazo restante (N05) e fica vermelha perto do fim do prazo. */
+/** Situação da nota; em contingência traz, embaixo, o prazo restante (N05) e fica vermelha perto do fim do prazo. */
 function SituacaoDaNota({ nota, hora }: { nota: NotaLista; hora: number | null }) {
   const s = situacaoDaNota(nota, hora)
   return (
-    <span data-testid="n04-situacao" data-nivel={s.nivel ?? undefined}>
+    <span className="inline-flex flex-col items-start" data-testid="n04-situacao" data-nivel={s.nivel ?? undefined}>
       <Situacao tom={s.tom}>{s.texto}</Situacao>
+      {s.prazo && (
+        <span className={cx('pl-3.5 text-meta', s.nivel === 'urgente' || s.nivel === 'vencido' ? 'text-erro' : s.nivel === 'atencao' ? 'text-aviso' : 'text-secundario')} data-testid="n04-prazo">
+          Prazo {s.prazo}
+        </span>
+      )}
     </span>
   )
 }
