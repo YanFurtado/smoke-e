@@ -11,6 +11,7 @@ vi.mock('./dados', async (orig) => ({
   ...(await orig<typeof import('./dados')>()),
   carregarNota: vi.fn(),
   emitirDeNovo: vi.fn(),
+  emitirEmContingencia: vi.fn(),
   consultarNaSefaz: vi.fn(),
   abandonar: vi.fn(),
   listarAutorizadores: vi.fn(),
@@ -339,5 +340,49 @@ describe('N07 · Rejeição da SEFAZ', () => {
     fireEvent.click(screen.getByRole('button', { name: /Voltar à venda/ }))
     expect(aoFechar).toHaveBeenCalled()
     expect(m.emitirDeNovo).not.toHaveBeenCalled()
+  })
+
+  test('FS-06 · Emitir em contingência: DESLIGADO por padrão, o botão não clica e o motivo está escrito na tela', async () => {
+    m.carregarNota.mockResolvedValue({ ...structuredClone(NOTA), situacao: 'pendente', chave: null, cstat: null, xmotivo: null })
+    abrir()
+    await screen.findByTestId('n07-codigo')
+    const botao = screen.getByTestId('n07-contingencia')
+    expect(botao).toBeDisabled()
+    expect(screen.getByTestId('n07-contingencia-motivo')).toHaveTextContent(/Emissão em contingência desligada: o contador ainda não aprovou/)
+    fireEvent.click(botao)
+    expect(m.emitirEmContingencia).not.toHaveBeenCalled()
+  })
+
+  test('FS-06 · só a nota sem resposta (pendente) mostra o bloco; rejeitada e denegada não', async () => {
+    abrir()
+    await screen.findByTestId('n07-codigo')
+    expect(screen.queryByTestId('n07-contingencia')).toBeNull()
+  })
+
+  describe('com a flag ligada (VITE_FISCAL_CONTINGENCIA_OFFLINE=ligada)', () => {
+    beforeEach(() => vi.stubEnv('VITE_FISCAL_CONTINGENCIA_OFFLINE', 'ligada'))
+    afterEach(() => vi.unstubAllEnvs())
+
+    test('pendente sem chave: emite em contingência com o motivo da SEFAZ e entrega a nota à N02 (aoAutorizada)', async () => {
+      m.carregarNota.mockResolvedValue({ ...structuredClone(NOTA), situacao: 'pendente', chave: null, cstat: null, xmotivo: null })
+      m.emitirEmContingencia.mockResolvedValue({ status: 200, situacao: 'contingencia', chave: 'x', cstat: null, motivo: null, danfe_path: null })
+      const { aoAutorizada, aoFechar } = abrir()
+      await screen.findByTestId('n07-codigo')
+      expect(screen.getByTestId('n07-contingencia-motivo')).toHaveTextContent('Emissão em contingência ligada')
+      fireEvent.click(screen.getByTestId('n07-contingencia'))
+      await waitFor(() => expect(m.emitirEmContingencia).toHaveBeenCalledWith(NFCE_ID, expect.stringMatching(/^SEFAZ-PE sem resposta no balcão/)))
+      expect(m.emitirEmContingencia.mock.calls[0][1].length).toBeGreaterThanOrEqual(15)
+      expect(m.emitirDeNovo).not.toHaveBeenCalled()
+      await waitFor(() => expect(aoAutorizada).toHaveBeenCalledWith(expect.objectContaining({ situacao: 'contingencia' })))
+      expect(aoFechar).toHaveBeenCalled()
+    })
+
+    test('pendente COM chave: a SEFAZ pode ter autorizado, então nada de contingência antes de consultar (P15)', async () => {
+      m.carregarNota.mockResolvedValue({ ...structuredClone(NOTA), situacao: 'pendente', cstat: null, xmotivo: null })
+      abrir()
+      await screen.findByTestId('n07-codigo')
+      expect(screen.getByTestId('n07-contingencia')).toBeDisabled()
+      expect(screen.getByTestId('n07-contingencia-motivo')).toHaveTextContent('Consulte a SEFAZ antes: a nota pode já estar autorizada.')
+    })
   })
 })

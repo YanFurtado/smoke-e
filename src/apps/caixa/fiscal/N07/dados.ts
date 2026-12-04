@@ -116,6 +116,14 @@ export function emitirDeNovo(nfceId: string): Promise<RespostaEmissao> {
   return invocar<RespostaEmissao>('fiscal-emitir', { nfce_id: nfceId })
 }
 
+/**
+ * Emite em contingência offline (tpEmis 9, FS-06): o serviço assina o XML na hora e NÃO transmite; a nota entra na fila da N05 (24 h).
+ * Só a N07 chama, e só com a flag da N05 ligada (padrão: desligada até o contador aprovar o roteiro fiscal).
+ */
+export function emitirEmContingencia(nfceId: string, motivo: string): Promise<RespostaEmissao> {
+  return invocar<RespostaEmissao>('fiscal-emitir', { nfce_id: nfceId, contingencia: { motivo } })
+}
+
 export interface RespostaConsulta {
   status: number
   situacao?: 'autorizada' | 'cancelada' | 'denegada' | 'nao_encontrada' | 'outra' | 'sem_resposta'
