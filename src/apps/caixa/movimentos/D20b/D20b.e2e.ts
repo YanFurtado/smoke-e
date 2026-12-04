@@ -49,6 +49,8 @@ async function abrir(page: Page) {
   return janela
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
 test.describe('D20b · Sangria para pagar fornecedor', () => {
   test('FI-04 · captura da D20b', { tag: '@captura' }, async ({ page }, testInfo) => {
     const janela = await abrir(page)
@@ -70,7 +72,7 @@ test.describe('D20b · Sangria para pagar fornecedor', () => {
     else await janela.getByRole('button', { name: /Confirmar sangria/ }).tap()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(chamadas).toEqual([
-      { p_caixa_id: 'cx-1', p_valor: 1000, p_justificativa: 'Adiantamento do pedido', p_destino: 'pagamento_fornecedor', p_conta_pagar_id: 'cp-2' },
+      { p_caixa_id: 'cx-1', p_valor: 1000, p_justificativa: 'Adiantamento do pedido', p_destino: 'pagamento_fornecedor', p_conta_pagar_id: 'cp-2', p_uuid_local: expect.stringMatching(UUID) },
     ])
   })
 

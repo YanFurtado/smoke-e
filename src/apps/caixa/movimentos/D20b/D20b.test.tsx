@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ErroRpc } from '@/lib/rpc'
 import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
 import MolduraCaixa from '@/apps/caixa/_moldura/moldura'
 import { JanelaMovimento } from '../D20/JanelaMovimento'
+import { esquecerOperacoesPendentes } from '../D20/operacao'
 import type { ContaAPagar } from './banco'
 
 const AGORA = '2026-11-24T17:45:00-03:00'
@@ -85,10 +86,13 @@ const justificar = (j: HTMLElement, texto = 'Entregador da Distribuidora Sertão
   fireEvent.change(within(j).getByRole('textbox', { name: 'Justificativa' }), { target: { value: texto } })
 const confirmar = (j: HTMLElement) => fireEvent.click(within(j).getByRole('button', { name: /Confirmar sangria/ }))
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
 beforeEach(() => {
+  esquecerOperacoesPendentes()
   definirSessaoTeste({ nome: 'Arthur', perfil: 'operador_caixa', terminal: TERMINAL_01, permissoes: ['caixa.sangria', 'caixa.suprimento'] })
   m.situacao = { situacao: 'aberto', caixa: CAIXA, info: INFO }
-  m.lerCaixa.mockReset().mockResolvedValue({ gaveta: 1559.5, movimentos: [] })
+  m.lerCaixa.mockReset().mockResolvedValue({ gaveta: 1559.5 })
   m.lancarMovimento.mockReset().mockResolvedValue('mov-banco')
   m.lancarSangriaFornecedor.mockReset().mockResolvedValue('mov-forn')
   m.listarContasAPagar.mockReset().mockResolvedValue(CONTAS)
@@ -128,7 +132,7 @@ describe('D20b · Sangria para pagar fornecedor (P9)', () => {
     justificar(j)
     confirmar(j)
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(m.lancarSangriaFornecedor).toHaveBeenCalledWith('cx-1', 'cp-1', 380, 'Entregador da Distribuidora Sertão, nota 001.245', null)
+    expect(m.lancarSangriaFornecedor).toHaveBeenCalledWith('cx-1', 'cp-1', 380, 'Entregador da Distribuidora Sertão, nota 001.245', null, expect.stringMatching(UUID))
     expect(m.lancarMovimento).not.toHaveBeenCalled()
     expect(aoConcluir).toHaveBeenCalledWith('mov-forn', 380)
   })
@@ -143,7 +147,7 @@ describe('D20b · Sangria para pagar fornecedor (P9)', () => {
     justificar(j, 'Parcela do pedido')
     confirmar(j)
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(m.lancarSangriaFornecedor).toHaveBeenCalledWith('cx-1', 'cp-9', 200, 'Parcela do pedido', null)
+    expect(m.lancarSangriaFornecedor).toHaveBeenCalledWith('cx-1', 'cp-9', 200, 'Parcela do pedido', null, expect.stringMatching(UUID))
   })
 
   it('FI-04 · sem escolher a conta não envia: pede a conta a pagar', async () => {
@@ -221,7 +225,7 @@ describe('D20b · Sangria para pagar fornecedor (P9)', () => {
     fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
     expect(m.pedirToken).toHaveBeenCalledWith('caixa.sangria', 'u-carla', '4321', 'Sangria de R$ 380,00 a Distribuidora Sertão Tabacaria · Nota 001.245')
-    expect(m.lancarSangriaFornecedor).toHaveBeenLastCalledWith('cx-1', 'cp-1', 380, 'Nota 001.245', 'tok-1')
+    expect(m.lancarSangriaFornecedor).toHaveBeenLastCalledWith('cx-1', 'cp-1', 380, 'Nota 001.245', 'tok-1', expect.stringMatching(UUID))
   })
 
   it('FI-04 · voltar para Conta do banco: grava como sangria comum, sem conta a pagar', async () => {
@@ -233,13 +237,34 @@ describe('D20b · Sangria para pagar fornecedor (P9)', () => {
     justificar(j, 'Depósito')
     fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(m.lancarMovimento).toHaveBeenCalledWith('sangria', 'cx-1', 300, 'Depósito', null)
+    expect(m.lancarMovimento).toHaveBeenCalledWith('sangria', 'cx-1', 300, 'Depósito', null, expect.stringMatching(UUID))
     expect(m.lancarSangriaFornecedor).not.toHaveBeenCalled()
   })
 })
 
-describe('D20b · sem p_uuid_local: trava e conferência no banco', () => {
-  const NOVO = { id: 'm-forn', tipo: 'sangria', valor: 380, justificativa: 'Nota 001.245', destino: 'pagamento_fornecedor' }
+describe('D20b · envio com p_uuid_local (migração 1010): a conta a pagar sai uma vez só', () => {
+  const uuidsEnviados = () => m.lancarSangriaFornecedor.mock.calls.map((c) => c[5] as string)
+
+  /** O banco da 1010 em miniatura: uma sangria (e uma baixa na conta) por uuid; a repetição devolve a que já existe. */
+  function bancoQueGrava(perder: number[] = []) {
+    const gravados = new Map<string, { id: string; dados: string }>()
+    const baixas: { contaId: string; valor: number }[] = []
+    let chamadas = 0
+    m.lancarSangriaFornecedor.mockImplementation(async (caixa: string, contaId: string, valor: number, justificativa: string, _token: string | null, uuid: string) => {
+      chamadas++
+      const dados = JSON.stringify([caixa, contaId, valor, justificativa])
+      let ja = gravados.get(uuid)
+      if (ja && ja.dados !== dados) throw new ErroRpc('uuid_local_em_uso', 'Esta sangria já foi registrada com outros dados')
+      if (!ja) {
+        ja = { id: `mov-${gravados.size + 1}`, dados }
+        gravados.set(uuid, ja)
+        baixas.push({ contaId, valor }) // a baixa da conta é da mesma transação da sangria
+      }
+      if (perder.includes(chamadas)) throw new ErroRpc('sem_conexao', 'Sem conexão com o servidor')
+      return ja.id
+    })
+    return { gravados, baixas }
+  }
 
   it('FI-04 · dois Enter no mesmo instante pagam a conta uma vez só', async () => {
     let liberar!: (id: string) => void
@@ -258,46 +283,70 @@ describe('D20b · sem p_uuid_local: trava e conferência no banco', () => {
     expect(m.lancarSangriaFornecedor).toHaveBeenCalledTimes(1)
   })
 
-  it('FI-04 · resposta perdida: não paga de novo; relê o caixa e conclui porque a sangria a fornecedor está lá', async () => {
-    m.lerCaixa.mockReset().mockResolvedValueOnce({ gaveta: 1559.5, movimentos: [] }).mockResolvedValue({ gaveta: 1179.5, movimentos: [NOVO] })
-    m.lancarSangriaFornecedor.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+  it('FI-04 · resposta perdida + repetição = uma sangria e uma baixa só: confirmar de novo manda o MESMO uuid', async () => {
+    const { gravados, baixas } = bancoQueGrava([1])
     const { j, aoFechar, aoConcluir } = await abrirFornecedor()
     await escolher(j, 'Distribuidora Sertão Tabacaria')
     justificar(j, 'Nota 001.245')
     confirmar(j)
-    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(m.lancarSangriaFornecedor).toHaveBeenCalledTimes(1)
-    expect(aoConcluir).toHaveBeenCalledWith('m-forn', 380)
-  })
-
-  it('FI-04 · sangria igual, mas para a conta do banco, não é tomada pelo pagamento a fornecedor', async () => {
-    const banco = { ...NOVO, id: 'm-banco', destino: 'conta_banco' }
-    m.lerCaixa.mockReset().mockResolvedValueOnce({ gaveta: 1559.5, movimentos: [] }).mockResolvedValue({ gaveta: 1179.5, movimentos: [banco] })
-    m.lancarSangriaFornecedor.mockRejectedValue(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo'))
-    const { j, aoFechar } = await abrirFornecedor()
-    await escolher(j, 'Distribuidora Sertão Tabacaria')
-    justificar(j, 'Nota 001.245')
-    confirmar(j)
-    expect(await within(j).findByText('O servidor não respondeu e a sangria não foi gravada. Pode confirmar de novo')).toBeInTheDocument()
+    expect(await within(j).findByText('Sem resposta do servidor')).toBeInTheDocument()
+    expect(within(j).getByText('A sangria pode já ter sido gravada. Confirme de novo: o banco não lança duas vezes')).toBeInTheDocument()
     expect(aoFechar).not.toHaveBeenCalled()
+    expect(m.lerCaixa).toHaveBeenCalledTimes(1) // nada de reler o caixa para adivinhar
+    confirmar(j)
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
+    expect(gravados.size).toBe(1)
+    expect(baixas).toEqual([{ contaId: 'cp-1', valor: 380 }])
+    expect(uuidsEnviados()).toHaveLength(2)
+    expect(uuidsEnviados()[0]).toMatch(UUID)
+    expect(uuidsEnviados()[1]).toBe(uuidsEnviados()[0])
+    expect(aoConcluir).toHaveBeenCalledWith('mov-1', 380)
   })
 
-  it('FI-04 · resposta perdida e leitura sem resposta: continua travado e o botão Conferir de novo resolve', async () => {
-    m.lerCaixa
-      .mockReset()
-      .mockResolvedValueOnce({ gaveta: 1559.5, movimentos: [] })
-      .mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
-      .mockResolvedValue({ gaveta: 1179.5, movimentos: [NOVO] })
-    m.lancarSangriaFornecedor.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+  it('FI-04 · outra conta ou outro valor depois de uma recusa é outra operação: uuid novo', async () => {
+    m.lancarSangriaFornecedor.mockRejectedValueOnce(new ErroRpc('valor_acima_conta', 'O valor passa do que falta pagar da conta (R$ 380,00)')).mockResolvedValueOnce('mov-ok')
     const { j, aoFechar } = await abrirFornecedor()
     await escolher(j, 'Distribuidora Sertão Tabacaria')
     justificar(j, 'Nota 001.245')
     confirmar(j)
-    expect(await within(j).findByText('Não deu para conferir se a sangria foi gravada')).toBeInTheDocument()
-    expect(within(j).getByRole('button', { name: /Confirmar sangria/ })).toBeDisabled()
-    expect(within(j).getByRole('radio', { name: 'Conta do banco' })).toBeDisabled()
-    fireEvent.click(within(j).getByRole('button', { name: 'Conferir de novo' }))
+    expect(await within(j).findByText('O valor passa do que falta pagar da conta (R$ 380,00)')).toBeInTheDocument()
+    fireEvent.change(within(j).getByRole('textbox', { name: 'Valor' }), { target: { value: '300' } })
+    confirmar(j)
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(m.lancarSangriaFornecedor).toHaveBeenCalledTimes(1)
+    expect(uuidsEnviados()).toHaveLength(2)
+    expect(uuidsEnviados()[1]).not.toBe(uuidsEnviados()[0])
+  })
+
+  it('FI-04 · resposta perdida, janela fechada e aberta de novo com a mesma conta e o mesmo valor: o mesmo uuid', async () => {
+    const { gravados, baixas } = bancoQueGrava([1])
+    const primeira = await abrirFornecedor()
+    await escolher(primeira.j, 'Distribuidora Sertão Tabacaria')
+    justificar(primeira.j, 'Nota 001.245')
+    confirmar(primeira.j)
+    await within(primeira.j).findByText('Sem resposta do servidor')
+    cleanup()
+    const segunda = await abrirFornecedor()
+    await escolher(segunda.j, 'Distribuidora Sertão Tabacaria')
+    justificar(segunda.j, 'Nota 001.245')
+    confirmar(segunda.j)
+    await waitFor(() => expect(segunda.aoFechar).toHaveBeenCalled())
+    expect(gravados.size).toBe(1)
+    expect(baixas).toHaveLength(1)
+    expect(uuidsEnviados()[1]).toBe(uuidsEnviados()[0])
+  })
+
+  it('FI-04 · senha do supervisor no meio: o mesmo uuid sem token e com token', async () => {
+    m.lancarSangriaFornecedor.mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Esta função pede a senha do supervisor', 'caixa.sangria')).mockResolvedValueOnce('mov-forn')
+    const { j, aoFechar } = await abrirFornecedor()
+    await escolher(j, 'Distribuidora Sertão Tabacaria')
+    justificar(j, 'Nota 001.245')
+    confirmar(j)
+    const senha = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.change(within(senha).getByLabelText('Senha de Carla'), { target: { value: '4321' } })
+    fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
+    expect(uuidsEnviados()).toHaveLength(2)
+    expect(uuidsEnviados()[1]).toBe(uuidsEnviados()[0])
+    expect(m.lancarSangriaFornecedor.mock.calls.map((c) => c[4])).toEqual([null, 'tok-1'])
   })
 })

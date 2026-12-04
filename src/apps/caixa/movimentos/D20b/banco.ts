@@ -2,8 +2,8 @@
 //   contas_pagar_lista  as contas a pagar em aberto da loja (fornecedor, nota, vencimento, valor, quanto falta)
 //   sangria             a mesma RPC da D20, com destino pagamento_fornecedor e a conta a pagar (P9).
 // A baixa da conta acontece dentro da transação da sangria, no banco: a conta só sai como paga se a sangria
-// for gravada. A RPC não aceita p_uuid_local: a janela da D20 trava o duplo envio e confere o banco depois de
-// resposta perdida (pedido de idempotência no relatório).
+// for gravada. A RPC é idempotente por p_uuid_local (migração 1010): repetir o mesmo uuid devolve a sangria já
+// feita, sem dar baixa na conta duas vezes (ver ../D20/operacao.ts).
 import { contasPagarLista, sangria } from '@/lib/rpc'
 
 export interface ContaAPagar {
@@ -37,14 +37,15 @@ export async function listarContasAPagar(lojaId: string): Promise<ContaAPagar[]>
   }))
 }
 
-/** Sangria com destino "Pagamento a fornecedor": grava o movimento no caixa e dá baixa na conta a pagar. */
-export function lancarSangriaFornecedor(caixaId: string, contaId: string, valor: number, justificativa: string, token?: string | null): Promise<string> {
+/** Sangria com destino "Pagamento a fornecedor": grava o movimento no caixa e dá baixa na conta a pagar. `uuidLocal`: um por operação. */
+export function lancarSangriaFornecedor(caixaId: string, contaId: string, valor: number, justificativa: string, token: string | null | undefined, uuidLocal: string): Promise<string> {
   return sangria({
     p_caixa_id: caixaId,
     p_valor: valor,
     p_justificativa: justificativa,
     p_destino: 'pagamento_fornecedor',
     p_conta_pagar_id: contaId,
+    p_uuid_local: uuidLocal,
     ...(token ? { p_token: token } : {}),
   })
 }

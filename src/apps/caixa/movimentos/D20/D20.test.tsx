@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ErroRpc } from '@/lib/rpc'
 import { definirSessaoTeste, reiniciarSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
 import MolduraCaixa from '@/apps/caixa/_moldura/moldura'
 import { JanelaMovimento, type JanelaMovimentoProps } from './JanelaMovimento'
+import { esquecerOperacoesPendentes } from './operacao'
 import rota from './rota'
 
 const AGORA = '2026-11-24T17:45:00-03:00'
@@ -43,12 +44,15 @@ function montar(props: Partial<JanelaMovimentoProps> = {}) {
   return { aoFechar, aoConcluir }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
 const janela = (nome = 'Sangria') => screen.findByRole('dialog', { name: nome })
 
 beforeEach(() => {
+  esquecerOperacoesPendentes()
   definirSessaoTeste({ nome: 'Arthur', perfil: 'operador_caixa', terminal: TERMINAL_01, permissoes: ['caixa.sangria', 'caixa.suprimento'] })
   m.situacao = { situacao: 'aberto', caixa: CAIXA, info: INFO }
-  m.lerCaixa.mockReset().mockResolvedValue({ gaveta: 1559.5, movimentos: [] })
+  m.lerCaixa.mockReset().mockResolvedValue({ gaveta: 1559.5 })
   m.lancarMovimento.mockReset().mockResolvedValue('mov-1')
   m.listarAutorizadores.mockReset().mockResolvedValue([
     { id: 'u-carla', nome: 'Carla', perfil: 'Supervisor de caixa' },
@@ -85,7 +89,7 @@ describe('D20 · Sangria e suprimento', () => {
     fireEvent.change(within(j).getByRole('textbox', { name: 'Justificativa' }), { target: { value: '  Depósito no banco ' } })
     fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(m.lancarMovimento).toHaveBeenCalledWith('sangria', 'cx-1', 800, 'Depósito no banco', null)
+    expect(m.lancarMovimento).toHaveBeenCalledWith('sangria', 'cx-1', 800, 'Depósito no banco', null, expect.stringMatching(UUID))
     expect(aoConcluir).toHaveBeenCalledWith('mov-1', 800)
   })
 
@@ -98,7 +102,7 @@ describe('D20 · Sangria e suprimento', () => {
     fireEvent.change(just, { target: { value: 'Troco em moedas' } })
     fireEvent.keyDown(just, { key: 'Enter' })
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(m.lancarMovimento).toHaveBeenCalledWith('suprimento', 'cx-1', 100, 'Troco em moedas', null)
+    expect(m.lancarMovimento).toHaveBeenCalledWith('suprimento', 'cx-1', 100, 'Troco em moedas', null, expect.stringMatching(UUID))
   })
 
   it('CX-02 · valor e justificativa obrigatórios', async () => {
@@ -137,7 +141,7 @@ describe('D20 · Sangria e suprimento', () => {
     fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
     expect(m.pedirToken).toHaveBeenCalledWith('caixa.sangria', 'u-carla', '4321', 'Sangria de R$ 800,00 · Depósito no banco')
-    expect(m.lancarMovimento).toHaveBeenLastCalledWith('sangria', 'cx-1', 800, 'Depósito no banco', 'tok-1')
+    expect(m.lancarMovimento).toHaveBeenLastCalledWith('sangria', 'cx-1', 800, 'Depósito no banco', 'tok-1', expect.stringMatching(UUID))
   })
 
   it('CX-02 · senha errada do supervisor fica na janela da senha', async () => {
@@ -183,9 +187,36 @@ describe('D20 · Sangria e suprimento', () => {
   })
 })
 
-describe('D20 · envio sem p_uuid_local: trava e conferência no banco', () => {
-  const MOV_ANTIGO = { id: 'm-antigo', tipo: 'sangria', valor: 800, justificativa: 'Depósito no banco', destino: 'conta_banco' }
-  const MOV_NOVO = { ...MOV_ANTIGO, id: 'm-novo' }
+describe('D20 · envio com p_uuid_local (migração 1010): trava e repetição segura', () => {
+  const uuidsEnviados = () => m.lancarMovimento.mock.calls.map((c) => c[5] as string)
+
+  /**
+   * O banco da 1010 em miniatura: grava uma vez por uuid; a repetição devolve o movimento já feito ANTES de olhar o token
+   * (o token é de uso único e a primeira tentativa já o gastou); o mesmo uuid com outros dados é recusado.
+   * `perder` = números das chamadas (1, 2...) que gravam mas cuja resposta se perde.
+   */
+  function bancoQueGrava(perder: number[] = []) {
+    const gravados = new Map<string, { id: string; dados: string }>()
+    const tokens = new Set<string>()
+    let chamadas = 0
+    m.lancarMovimento.mockImplementation(async (tipo: string, caixa: string, valor: number, justificativa: string, token: string | null, uuid: string) => {
+      chamadas++
+      const dados = JSON.stringify([tipo, caixa, valor, justificativa])
+      const ja = gravados.get(uuid)
+      if (ja) {
+        if (ja.dados !== dados) throw new ErroRpc('uuid_local_em_uso', 'Esta sangria já foi registrada com outros dados')
+        if (perder.includes(chamadas)) throw new ErroRpc('sem_conexao', 'Sem conexão com o servidor')
+        return ja.id
+      }
+      if (token && tokens.has(token)) throw new ErroRpc('token_usado', 'Esta autorização já foi usada. Peça a senha de novo')
+      if (token) tokens.add(token)
+      const id = `mov-${gravados.size + 1}`
+      gravados.set(uuid, { id, dados })
+      if (perder.includes(chamadas)) throw new ErroRpc('sem_conexao', 'Sem conexão com o servidor')
+      return id
+    })
+    return gravados
+  }
 
   async function preencher(tipo: 'sangria' | 'suprimento' = 'sangria', valor = '800', justificativa = 'Depósito no banco') {
     const props = montar({ tipo })
@@ -194,6 +225,13 @@ describe('D20 · envio sem p_uuid_local: trava e conferência no banco', () => {
     fireEvent.change(within(j).getByRole('textbox', { name: 'Valor' }), { target: { value: valor } })
     fireEvent.change(within(j).getByRole('textbox', { name: 'Justificativa' }), { target: { value: justificativa } })
     return { ...props, j }
+  }
+  const confirmar = (j: HTMLElement) => fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
+  const autorizar = async () => {
+    const senha = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    fireEvent.change(within(senha).getByLabelText('Senha de Carla'), { target: { value: '4321' } })
+    fireEvent.click(within(senha).getByRole('button', { name: /Autorizar/ }))
+    return senha
   }
 
   it('CX-02 · dois Enter no mesmo instante gravam uma vez só (trava síncrona, antes do React atualizar)', async () => {
@@ -211,77 +249,194 @@ describe('D20 · envio sem p_uuid_local: trava e conferência no banco', () => {
     expect(m.lancarMovimento).toHaveBeenCalledTimes(1)
   })
 
-  it('CX-02 · resposta perdida: não repete o envio, relê o caixa e conclui porque o movimento está lá', async () => {
-    m.lerCaixa.mockReset().mockResolvedValueOnce({ gaveta: 1559.5, movimentos: [MOV_ANTIGO] }).mockResolvedValue({ gaveta: 759.5, movimentos: [MOV_ANTIGO, MOV_NOVO] })
-    m.lancarMovimento.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+  it('CX-02 · resposta perdida + repetição = um lançamento só: avisa, não conclui, e confirmar de novo manda o MESMO uuid', async () => {
+    const gravados = bancoQueGrava([1])
     const { aoFechar, aoConcluir, j } = await preencher()
-    fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
-    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(m.lancarMovimento).toHaveBeenCalledTimes(1)
-    // um movimento igual que já existia não conta: o achado é o novo
-    expect(aoConcluir).toHaveBeenCalledWith('m-novo', 800)
-  })
-
-  it('CX-02 · resposta perdida e o movimento não está no banco: avisa que não gravou e deixa confirmar de novo', async () => {
-    m.lerCaixa.mockReset().mockResolvedValue({ gaveta: 1559.5, movimentos: [MOV_ANTIGO] })
-    m.lancarMovimento.mockRejectedValueOnce(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo')).mockResolvedValueOnce('mov-9')
-    const { aoFechar, j } = await preencher()
-    fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
-    expect(await within(j).findByText('O servidor não respondeu e a sangria não foi gravada. Pode confirmar de novo')).toBeInTheDocument()
+    confirmar(j)
+    expect(await within(j).findByText('Sem resposta do servidor')).toBeInTheDocument()
+    expect(within(j).getByText('A sangria pode já ter sido gravada. Confirme de novo: o banco não lança duas vezes')).toBeInTheDocument()
     expect(aoFechar).not.toHaveBeenCalled()
     expect(within(j).getByRole('button', { name: /Confirmar/ })).toBeEnabled()
-    fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
+    // nada de reler o caixa para adivinhar: só a leitura da gaveta de quando a janela abriu
+    expect(m.lerCaixa).toHaveBeenCalledTimes(1)
+    confirmar(j)
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
+    expect(gravados.size).toBe(1)
+    expect(uuidsEnviados()).toHaveLength(2)
+    expect(uuidsEnviados()[0]).toMatch(UUID)
+    expect(uuidsEnviados()[1]).toBe(uuidsEnviados()[0])
+    expect(aoConcluir).toHaveBeenCalledWith('mov-1', 800)
+  })
+
+  it('CX-02 · a resposta perdida duas vezes seguidas segue com o mesmo uuid e o aviso até o banco responder', async () => {
+    const gravados = bancoQueGrava([1, 2])
+    const { aoFechar, j } = await preencher()
+    confirmar(j)
+    await within(j).findByText('Sem resposta do servidor')
+    confirmar(j)
+    await waitFor(() => expect(m.lancarMovimento).toHaveBeenCalledTimes(2))
+    expect(await within(j).findByText('Sem resposta do servidor')).toBeInTheDocument()
+    confirmar(j)
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
+    expect(new Set(uuidsEnviados()).size).toBe(1)
+    expect(gravados.size).toBe(1)
+  })
+
+  it('CX-02 · suprimento com resposta perdida: mesma regra (um lançamento só)', async () => {
+    const gravados = bancoQueGrava([1])
+    const { aoConcluir, aoFechar, j } = await preencher('suprimento', '100', 'Troco em moedas')
+    confirmar(j)
+    expect(await within(j).findByText('O suprimento pode já ter sido gravado. Confirme de novo: o banco não lança duas vezes')).toBeInTheDocument()
+    confirmar(j)
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
+    expect(gravados.size).toBe(1)
+    expect(aoConcluir).toHaveBeenCalledWith('mov-1', 100)
+    expect(new Set(uuidsEnviados()).size).toBe(1)
+  })
+
+  it('CX-02 · erro do servidor (500) também é resposta perdida', async () => {
+    const gravados = bancoQueGrava()
+    m.lancarMovimento.mockRejectedValueOnce(new ErroRpc('erro_servidor', 'Erro no servidor. Tente de novo'))
+    const { aoFechar, j } = await preencher()
+    confirmar(j)
+    expect(await within(j).findByText('Sem resposta do servidor')).toBeInTheDocument()
+    confirmar(j)
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
+    expect(gravados.size).toBe(1) // a primeira chamada não chegou a gravar; a repetição gravou
+    expect(new Set(uuidsEnviados()).size).toBe(1)
+  })
+
+  it('CX-02 · senha do supervisor no meio: o uuid é o mesmo na chamada sem token e na chamada com token', async () => {
+    m.lancarMovimento.mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Esta função pede a senha do supervisor', 'caixa.sangria')).mockResolvedValueOnce('mov-2')
+    const { aoFechar, j } = await preencher()
+    confirmar(j)
+    await autorizar()
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
     expect(m.lancarMovimento).toHaveBeenCalledTimes(2)
+    expect(uuidsEnviados()[1]).toBe(uuidsEnviados()[0])
+    expect(m.lancarMovimento.mock.calls[0][4]).toBeNull()
+    expect(m.lancarMovimento.mock.calls[1][4]).toBe('tok-1')
   })
 
-  it('CX-02 · resposta perdida e a leitura também falha: segue travado até conferir', async () => {
-    m.lerCaixa
-      .mockReset()
-      .mockResolvedValueOnce({ gaveta: 1559.5, movimentos: [MOV_ANTIGO] })
-      .mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
-      .mockResolvedValue({ gaveta: 759.5, movimentos: [MOV_ANTIGO, MOV_NOVO] })
-    m.lancarMovimento.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+  it('CX-02 · token de uso único: resposta perdida com token e a repetição devolve o movimento sem pedir a senha de novo', async () => {
+    const gravados = bancoQueGrava([1])
+    // 1ª sem token: o banco pede a senha; 2ª com tok-1: grava e a resposta se perde; 3ª: a repetição com o MESMO token, já gasto
+    m.lancarMovimento.mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Esta função pede a senha do supervisor', 'caixa.sangria'))
     const { aoFechar, aoConcluir, j } = await preencher()
-    fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
-    expect(await within(j).findByText('Não deu para conferir se a sangria foi gravada')).toBeInTheDocument()
-    expect(within(j).getByRole('button', { name: /Confirmar/ })).toBeDisabled()
-    expect(within(j).getByRole('textbox', { name: 'Valor' })).toBeDisabled()
-    // Enter com a janela travada não envia
-    fireEvent.keyDown(within(j).getByRole('textbox', { name: 'Justificativa' }), { key: 'Enter' })
-    expect(m.lancarMovimento).toHaveBeenCalledTimes(1)
-    fireEvent.click(within(j).getByRole('button', { name: 'Conferir de novo' }))
+    confirmar(j)
+    await autorizar()
+    expect(await within(j).findByText('Sem resposta do servidor')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Senha do supervisor' })).not.toBeInTheDocument()
+    confirmar(j)
     await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(aoConcluir).toHaveBeenCalledWith('m-novo', 800)
-    expect(m.lancarMovimento).toHaveBeenCalledTimes(1)
+    // a senha foi pedida uma vez só; a repetição levou o mesmo token e o mesmo uuid
+    expect(m.pedirToken).toHaveBeenCalledTimes(1)
+    const chamadas = m.lancarMovimento.mock.calls
+    expect(chamadas).toHaveLength(3)
+    expect(chamadas[1][4]).toBe('tok-1')
+    expect(chamadas[2][4]).toBe('tok-1')
+    expect(new Set(uuidsEnviados()).size).toBe(1)
+    expect(gravados.size).toBe(1)
+    expect(aoConcluir).toHaveBeenCalledWith('mov-1', 800)
   })
 
-  it('CX-02 · suprimento com resposta perdida também confere o banco (tipo, valor e justificativa iguais)', async () => {
-    const sup = { id: 's-1', tipo: 'suprimento', valor: 100, justificativa: 'Troco em moedas', destino: null }
-    m.lerCaixa.mockReset().mockResolvedValueOnce({ gaveta: 1559.5, movimentos: [] }).mockResolvedValue({ gaveta: 1659.5, movimentos: [sup] })
-    m.lancarMovimento.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
-    const { aoConcluir, aoFechar, j } = await preencher('suprimento', '100', 'Troco em moedas')
-    fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
-    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
-    expect(aoConcluir).toHaveBeenCalledWith('s-1', 100)
-    expect(m.lancarMovimento).toHaveBeenCalledTimes(1)
-  })
-
-  it('CX-02 · movimento de outro valor ou justificativa não é tomado por este envio', async () => {
-    const outro = { id: 'm-x', tipo: 'sangria', valor: 700, justificativa: 'Depósito no banco', destino: 'conta_banco' }
-    m.lerCaixa.mockReset().mockResolvedValueOnce({ gaveta: 1559.5, movimentos: [] }).mockResolvedValue({ gaveta: 859.5, movimentos: [outro] })
-    m.lancarMovimento.mockRejectedValue(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+  it('CX-02 · token que o banco não aceita mais (expirou antes de a primeira chegar): pede a senha de novo e mantém o uuid', async () => {
+    m.lancarMovimento
+      .mockRejectedValueOnce(new ErroRpc('senha_supervisor', 'Esta função pede a senha do supervisor', 'caixa.sangria'))
+      .mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor'))
+      .mockRejectedValueOnce(new ErroRpc('token_expirado', 'A autorização expirou. Peça a senha de novo'))
+      .mockResolvedValueOnce('mov-7')
+    m.pedirToken.mockResolvedValueOnce('tok-1').mockResolvedValueOnce('tok-2')
     const { aoFechar, j } = await preencher()
-    fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
-    expect(await within(j).findByText(/não foi gravada/)).toBeInTheDocument()
-    expect(aoFechar).not.toHaveBeenCalled()
+    confirmar(j)
+    await autorizar()
+    await within(j).findByText('Sem resposta do servidor')
+    confirmar(j) // repete com tok-1, que o banco recusa como expirado
+    const senha = await screen.findByRole('dialog', { name: 'Senha do supervisor' })
+    expect(within(senha).getByText('A autorização expirou. Peça a senha de novo')).toBeInTheDocument()
+    await autorizar()
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
+    expect(m.lancarMovimento.mock.calls.map((c) => c[4])).toEqual([null, 'tok-1', 'tok-1', 'tok-2'])
+    expect(new Set(uuidsEnviados()).size).toBe(1)
   })
 
-  it('CX-02 · recusa do banco é resposta certa: não relê o caixa para conferir', async () => {
-    m.lancarMovimento.mockRejectedValue(new ErroRpc('valor_invalido', 'Informe um valor maior que zero'))
-    const { j } = await preencher()
-    fireEvent.click(within(j).getByRole('button', { name: /Confirmar/ }))
-    expect(await within(j).findByText('Informe um valor maior que zero')).toBeInTheDocument()
-    expect(m.lerCaixa).toHaveBeenCalledTimes(1) // só a leitura de quando a janela abriu
+  it('CX-02 · recusa do banco: o mesmo valor volta com o mesmo uuid; mudou o valor, uuid novo', async () => {
+    m.lancarMovimento
+      .mockRejectedValueOnce(new ErroRpc('sangria_maior_que_gaveta', 'A sangria não pode passar do dinheiro na gaveta (R$ 1.559,50)'))
+      .mockRejectedValueOnce(new ErroRpc('caixa_fechado', 'Caixa fechado'))
+      .mockResolvedValueOnce('mov-3')
+    const { aoFechar, j } = await preencher('sangria', '800')
+    confirmar(j)
+    expect(await within(j).findByText(/não pode passar do dinheiro na gaveta/)).toBeInTheDocument()
+    expect(within(j).queryByText('Sem resposta do servidor')).not.toBeInTheDocument() // recusa é resposta certa
+    confirmar(j)
+    await within(j).findByRole('alert')
+    await waitFor(() => expect(m.lancarMovimento).toHaveBeenCalledTimes(2))
+    fireEvent.change(within(j).getByRole('textbox', { name: 'Valor' }), { target: { value: '500' } })
+    confirmar(j)
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
+    const [a, b, c] = uuidsEnviados()
+    expect(b).toBe(a) // mesma operação, nova tentativa
+    expect(c).not.toBe(a) // o operador mudou o valor
+  })
+
+  it('CX-02 · resposta perdida e o operador muda o valor: o uuid fica (o banco pode ter gravado o antigo) e a divergência vira aviso', async () => {
+    const gravados = bancoQueGrava([1])
+    const { aoFechar, j } = await preencher('sangria', '800')
+    confirmar(j)
+    await within(j).findByText('Sem resposta do servidor')
+    fireEvent.change(within(j).getByRole('textbox', { name: 'Valor' }), { target: { value: '700' } })
+    confirmar(j)
+    expect(await within(j).findByText('Esta sangria já foi registrada com outros dados. Confira os movimentos do caixa antes de lançar de novo')).toBeInTheDocument()
+    expect(aoFechar).not.toHaveBeenCalled()
+    expect(gravados.size).toBe(1) // nada de segunda sangria
+    expect(uuidsEnviados()[1]).toBe(uuidsEnviados()[0])
+    expect(within(j).queryByText('Sem resposta do servidor')).not.toBeInTheDocument()
+    // o banco resolveu a dúvida: agora é outra operação, com uuid novo
+    confirmar(j)
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled())
+    expect(uuidsEnviados()[2]).not.toBe(uuidsEnviados()[0])
+    expect(gravados.size).toBe(2)
+  })
+
+  it('CX-02 · resposta perdida, a janela é fechada e aberta de novo com os mesmos dados: o mesmo uuid (nada de lançar em dobro)', async () => {
+    const gravados = bancoQueGrava([1])
+    const primeira = await preencher()
+    confirmar(primeira.j)
+    await within(primeira.j).findByText('Sem resposta do servidor')
+    cleanup()
+    const segunda = await preencher()
+    confirmar(segunda.j)
+    await waitFor(() => expect(segunda.aoFechar).toHaveBeenCalled())
+    expect(gravados.size).toBe(1)
+    expect(uuidsEnviados()[1]).toBe(uuidsEnviados()[0])
+  })
+
+  it('CX-02 · depois de gravar, a operação seguinte com os mesmos dados é outra (uuid novo)', async () => {
+    const gravados = bancoQueGrava()
+    const primeira = await preencher()
+    confirmar(primeira.j)
+    await waitFor(() => expect(primeira.aoFechar).toHaveBeenCalled())
+    cleanup()
+    const segunda = await preencher()
+    confirmar(segunda.j)
+    await waitFor(() => expect(segunda.aoFechar).toHaveBeenCalled())
+    expect(gravados.size).toBe(2)
+    expect(uuidsEnviados()[1]).not.toBe(uuidsEnviados()[0])
+  })
+
+  it('CX-02 · sessão expirada na repetição não prova que a primeira não gravou: o uuid segue pendente', async () => {
+    bancoQueGrava()
+    m.lancarMovimento.mockRejectedValueOnce(new ErroRpc('sem_conexao', 'Sem conexão com o servidor')).mockRejectedValueOnce(new ErroRpc('sessao_expirada', 'Sessão expirada. Entre de novo'))
+    const primeira = await preencher()
+    confirmar(primeira.j)
+    await within(primeira.j).findByText('Sem resposta do servidor')
+    confirmar(primeira.j)
+    expect(await within(primeira.j).findByText('Sessão expirada. Entre de novo')).toBeInTheDocument()
+    cleanup()
+    const segunda = await preencher()
+    confirmar(segunda.j)
+    await waitFor(() => expect(segunda.aoFechar).toHaveBeenCalled())
+    expect(new Set(uuidsEnviados()).size).toBe(1)
   })
 })
