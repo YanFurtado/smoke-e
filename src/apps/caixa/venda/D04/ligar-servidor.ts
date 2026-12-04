@@ -3,6 +3,7 @@
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { ErroFalso, type ServidorFalso } from './servidor-falso'
 import { buscaFalsa, fichaDe } from '@/apps/caixa/clientes/D13/dados-teste'
+import { historicoDe } from '@/apps/caixa/clientes/D15/dados-teste'
 
 export const SERVIDOR = '2026-12-01T10:12:00-03:00'
 export const vitrine = (url: string, terminal = 1) =>
@@ -48,6 +49,7 @@ export async function ligarServidor(page: Page, srv: ServidorFalso) {
   )
   await rpc('vendas_abertas', (c) => srv.vendasAbertas(String(c.p_terminal_id), c.p_tipo as 'dav'))
   await rpc('venda_detalhe', (c) => srv.detalhe(String(c.p_venda_id)))
+  await rpc('pre_visualizar_cupom', (c) => srv.detalhe(String(c.p_venda_id))) // D10
   await rpc('abrir_venda', (c) => srv.abrirVenda(String(c.p_terminal_id), c.p_tipo as 'dav'))
   await rpc('buscar_produtos', (c) => srv.buscar(String(c.p_texto)))
   await rpc('lancar_item', (c) => [srv.lancar(String(c.p_venda_id), String(c.p_produto_id), Number(c.p_quantidade ?? 1))])
@@ -65,7 +67,9 @@ export async function ligarServidor(page: Page, srv: ServidorFalso) {
   }))
   await rpc('resumo_caixa', () => ({ dinheiro_gaveta: 300 }))
   await rpc('buscar_clientes', (c) => buscaFalsa(String(c.p_texto ?? '')))
-  await rpc('ficha_cliente', (c) => fichaDe(String(c.p_cliente_id)))
+  await rpc('ficha_cliente', (c) => srv.comPrazo(fichaDe(String(c.p_cliente_id)), String(c.p_cliente_id)))
+  await rpc('hoje', () => srv.hoje())
+  await rpc('historico_cliente', (c) => historicoDe(c)) // D15, pelo F4 dentro do F1
   await rpc('definir_cliente_venda', (c) => {
     const ficha = c.p_cliente_id ? fichaDe(String(c.p_cliente_id)) : null
     srv.definirCliente(String(c.p_venda_id), ficha ? { id: ficha.id, nome: ficha.nome, documento: ficha.documento } : null)
@@ -79,6 +83,8 @@ export async function ligarServidor(page: Page, srv: ServidorFalso) {
       Number(c.p_desconto ?? 0),
       Number(c.p_acrescimo ?? 0),
       (c.p_token_desconto as string) ?? null,
+      (c.p_token_prazo as string) ?? null,
+      (c.p_prazo as { parcelas?: number; primeiro_vencimento?: string } | null) ?? null,
     ),
   ])
   await rpc('alterar_preco_item', (c) => [srv.alterarPreco(String(c.p_item_id), Number(c.p_preco_unitario), (c.p_token as string) ?? null)])
@@ -93,7 +99,7 @@ export async function ligarServidor(page: Page, srv: ServidorFalso) {
       'access-control-allow-headers': h['access-control-request-headers'] ?? '*',
     }
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
-    return route.fulfill({ status: 200, headers: cors, json: { desconto_max_sem_senha: 5 } })
+    return route.fulfill({ status: 200, headers: cors, json: { desconto_max_sem_senha: 5, prazo_vencimento_dias: 30, prazo_max_parcelas: 3 } })
   })
   await rpc('autorizadores', () => srv.autorizadores())
   await rpc('autorizar', (c) => srv.autorizar(String(c.p_acao), String(c.p_autorizador_id), String(c.p_senha)))

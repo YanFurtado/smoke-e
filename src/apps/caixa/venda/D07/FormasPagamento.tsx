@@ -3,15 +3,18 @@
 // Esc com pagamentos pergunta "Sair do pagamento?" (Sim descarta pagamentos e desconto lançados aqui).
 // Desconto acima do limite: o banco pede a senha do supervisor ao finalizar (D09, useAutorizacao) e a tela repete com o token.
 // Crédito de troca da venda (D07b): primeira linha dos pagamentos, aplicada pelo banco antes de tudo.
-// PRAZO (D08) chega depois: a forma aparece e avisa.
+// PRAZO (D08): ao escolher a forma, o painel da D08 (limite, parcelas, 1º vencimento) entra no lugar dos pagamentos lançados e
+// "Lançar PRAZO" vira o botão do rodapé; o PRAZO lançado leva parcelas e 1º vencimento para o finalizar_venda (p_prazo). Cliente com
+// parcela vencida: a senha do supervisor é pedida no painel e o token vai em p_token_prazo (se expirar, pede de novo ao finalizar).
 // A janela é de UMA venda: com a venda trocada por baixo (tempo real), ela fecha em vez de pagar a outra. Se a resposta
 // do finalizar se perde, a venda é relida: finalizada de verdade segue o caminho de sucesso (gaveta, cupom e aviso).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useConfirmar, useSessaoCaixa } from '@/apps/caixa/_moldura'
 import { abrirGavetaSeDinheiro } from '@/lib/dispositivos'
 import { ErroRpc } from '@/lib/rpc'
-import { autorizacaoCancelada, pedeSenha, useAutorizacao } from '@/lib/sessao'
+import { autorizacaoCancelada, pedeSenha, useAutorizacao, useSessao } from '@/lib/sessao'
 import { Aviso, Botao, Campo, CampoSelecao, Icone, Janela, Tecla, cx, reais, useTeclas } from '@/ui'
+import { mostrarData, PainelPrazo, rotuloDasParcelas, usePrazo } from '@/apps/caixa/venda/D08'
 import * as banco from './banco'
 import type { FinalizarVenda } from './banco'
 import {
@@ -62,15 +65,14 @@ export function FormasPagamento({ aberta, ...props }: FormasPagamentoProps) {
   return <PagamentoAberto {...props} />
 }
 
-const EM_BREVE: Record<string, string> = {
-  prazo: 'Venda a prazo chega na próxima etapa (D08)',
-}
-
 /** Senhas que o finalizar_venda pede e o parâmetro que leva cada token (detail da recusa). */
 const SENHAS_DA_FINALIZACAO: Record<string, { campo: 'desconto' | 'prazo'; motivo: string }> = {
   'venda.desconto_acima_limite': { campo: 'desconto', motivo: '' },
   'venda.prazo_cliente_vencido': { campo: 'prazo', motivo: 'Cliente com parcela vencida' },
 }
+
+/** Token do supervisor que o banco não aceita mais (venceu os 2 minutos, já foi usado ou não é deste pedido). */
+const TOKEN_RECUSADO = ['token_expirado', 'token_usado', 'token_invalido']
 
 /** Erro que não diz se o banco gravou (resposta perdida) ou diz que a venda já não está aberta. */
 const RELER_A_VENDA = ['sem_conexao', 'erro_servidor', 'venda_nao_aberta', 'sessao_expirada']
@@ -93,6 +95,8 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
   const [vendaId] = useState(venda.id)
   const campoValor = useRef<HTMLInputElement>(null)
   const seq = useRef(0)
+  // trava síncrona do finalizar: dois Enter seguidos nunca mandam a mesma venda duas vezes
+  const emVoo = useRef(false)
   // Fechou por baixo (venda trocada) com a janela da senha aberta: a promessa da senha nunca volta; avisa que não está mais no ar
   const naSenha = useRef(false)
   const avisarNoAr = useRef(aoFinalizando)
@@ -114,6 +118,27 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
   )
   const quitado = centavos(r.restante) === 0 && centavos(r.aPagar) >= 0
   const forma = formas?.find((f) => f.id === formaId) ?? null
+
+  // PRAZO (D08): o painel entra enquanto falta pagar e a forma escolhida é PRAZO
+  const { temPermissao } = useSessao()
+  const prazoLancado = pagamentos.find((p) => p.tipo === 'prazo') ?? null
+  const emPrazo = forma?.tipo === 'prazo' && !quitado
+  const valorDigitado = lerDinheiro(valorTexto)
+  // com o PRAZO aberto e nada lançado ainda, o painel da D08 basta (como na prévia): sem lista vazia nem resumo
+  const soPainelDoPrazo = emPrazo && pagamentos.length === 0 && r.troca === 0 && desconto === 0 && acrescimo === 0
+  const prazo = usePrazo({
+    ativo: emPrazo && !prazoLancado,
+    lojaId: loja?.id,
+    cliente: venda.cliente,
+    valor: valorDigitado,
+    liberaVencido: temPermissao('venda.prazo_cliente_vencido'),
+    // gravar(null) devolve a recusa e o hook pede a senha; com a senha, gravar(token) só entrega o token
+    pedirSenha: () =>
+      aut.executar('venda.prazo_cliente_vencido', 'Cliente com parcela vencida', async (token) => {
+        if (!token) throw new ErroRpc('senha_supervisor', 'Esta função pede a senha do supervisor', 'venda.prazo_cliente_vencido')
+        return token
+      }),
+  })
 
   // Formas da loja (de novo quando o cliente muda: Crédito do cliente só aparece com saldo).
   useEffect(() => {
@@ -142,53 +167,90 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
     }
   }, [loja, venda.creditoTroca])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (venda.id !== vendaId) aoFechar()
   }, [venda.id, vendaId, aoFechar])
 
-  // Trocou (ou tirou) o cliente no F1: o crédito do cliente lançado era de outro saldo.
+  // Trocou (ou tirou) o cliente no F1: o crédito do cliente e o PRAZO lançados eram de outro cliente (outro saldo, outro limite).
   const clienteAnterior = useRef(venda.cliente?.id ?? null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const atual = venda.cliente?.id ?? null
     if (atual === clienteAnterior.current) return
     clienteAnterior.current = atual
-    setPagamentos((ps) => (ps.some((p) => p.tipo === 'credito_cliente') ? ps.filter((p) => p.tipo !== 'credito_cliente') : ps))
+    const doCliente = (p: PagamentoLancado) => p.tipo === 'credito_cliente' || p.tipo === 'prazo'
+    setPagamentos((ps) => (ps.some(doCliente) ? ps.filter((p) => !doCliente(p)) : ps))
   }, [venda.cliente?.id])
 
-  // O valor sugerido é sempre o restante.
-  useEffect(() => {
+  // O valor sugerido é sempre o restante. Em useLayoutEffect (antes de qualquer outra tecla): num efeito comum, um Enter rápido
+  // depois do desconto lançava o valor antigo e gerava troco que não existe.
+  const [sugestao, setSugestao] = useState(0)
+  useLayoutEffect(() => {
     setValorTexto(centavos(r.restante) > 0 ? textoValor(r.restante) : '')
-    // com o foco no campo, o que o operador digitar substitui o valor sugerido
-    const quadro = requestAnimationFrame(() => {
-      if (campoValor.current && document.activeElement === campoValor.current) campoValor.current.select()
-    })
-    return () => cancelAnimationFrame(quadro)
+    setSugestao((n) => n + 1)
   }, [r.restante])
+  // com o foco no campo, o que o operador digitar substitui o valor sugerido
+  useLayoutEffect(() => {
+    if (campoValor.current && document.activeElement === campoValor.current) campoValor.current.select()
+  }, [sugestao])
 
-  const lancar = () => {
-    if (!forma) return
-    if (EM_BREVE[forma.tipo]) {
-      setErroValor(EM_BREVE[forma.tipo])
+  // Enter antes de as formas carregarem: fica guardado e lança quando elas chegam (perdido, o operador acha que lançou).
+  const enterGuardado = useRef(false)
+  const lancar = async () => {
+    if (!forma) {
+      enterGuardado.current = formas === null
       return
     }
+    enterGuardado.current = false
     const valor = lerDinheiro(valorTexto)
     const recusa = recusaDoPagamento(forma, valor, r, pagamentos)
     if (recusa) {
       setErroValor(recusa)
       return
     }
+    // PRAZO (D08): um por venda, e só com o que o banco diria sim (cliente, limite, data); a senha do supervisor se pede na hora
+    let dadosDoPrazo: PagamentoLancado['prazo']
+    if (forma.tipo === 'prazo') {
+      if (prazoLancado) return // o painel já diz "Só um pagamento PRAZO por venda"
+      if (prazo.faltaSenha && !prazo.recusa) {
+        if (!(await prazo.pedirSenhaDoSupervisor())) return
+        requestAnimationFrame(() => campoValor.current?.focus())
+        return // liberado: o operador confere as parcelas e lança
+      }
+      const dados = prazo.paraLancar()
+      if (!dados) return // o motivo já está no painel
+      dadosDoPrazo = dados
+    }
     setErroValor(null)
     setErro(null)
     setPagamentos((ps) => [
       ...ps,
-      { chave: `p${++seq.current}`, formaId: forma.id, nome: forma.nome, tipo: forma.tipo, aceitaTroco: forma.aceita_troco, valor: valor! },
+      {
+        chave: `p${++seq.current}`,
+        formaId: forma.id,
+        nome: forma.nome,
+        tipo: forma.tipo,
+        aceitaTroco: forma.aceita_troco,
+        valor: valor!,
+        ...(dadosDoPrazo ? { prazo: dadosDoPrazo } : {}),
+      },
     ])
-    requestAnimationFrame(() => campoValor.current?.select())
+    // o PRAZO lançado deixa a forma de volta em Dinheiro (o resto se paga em outra forma)
+    if (forma.tipo === 'prazo') setFormaId((formas ?? []).find((f) => f.tipo === 'dinheiro')?.id ?? formaId)
+    // na hora, nunca num quadro depois: no Chromium select() também dá foco e roubaria o foco do Sim/Não aberto logo em seguida
+    campoValor.current?.focus()
   }
+
+  useLayoutEffect(() => {
+    if (!forma || !enterGuardado.current) return
+    enterGuardado.current = false
+    if (!quitado && forma.tipo === 'dinheiro') void lancar()
+    // só quando as formas chegam: o valor é o que está no campo neste momento
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forma])
 
   const remover = (chave: string) => {
     setPagamentos((ps) => ps.filter((p) => p.chave !== chave))
-    requestAnimationFrame(() => campoValor.current?.focus())
+    campoValor.current?.focus()
   }
 
   /** Gaveta pelos pagamentos gravados (e pelo troco: a sobra da troca somada ao troco sai da gaveta). Devolve o aviso se não abriu. */
@@ -206,6 +268,13 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
   /** 1ª tentativa sem token; a cada senha que o banco pedir (detail da recusa) abre a D09 e repete com o token do parâmetro certo. */
   const finalizarComSenhas = async () => {
     const tokens: { desconto?: string; prazo?: string } = {}
+    // O supervisor já deu a senha no painel do PRAZO (D08): o token vai na 1ª tentativa. Se o banco não o aceitar mais
+    // (passaram os 2 minutos), esquece e deixa o caminho abaixo pedir a senha de novo, uma vez.
+    let tokenDoPainel = false
+    if (prazoLancado && prazo.token) {
+      tokens.prazo = prazo.token
+      tokenDoPainel = true
+    }
     for (let tentativa = 0; tentativa < 4; tentativa++) {
       try {
         return await banco.finalizar({
@@ -215,8 +284,15 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
           acrescimo,
           tokenDesconto: tokens.desconto,
           tokenPrazo: tokens.prazo,
+          prazo: prazoLancado?.prazo ?? null,
         })
       } catch (e) {
+        if (tokenDoPainel && e instanceof ErroRpc && TOKEN_RECUSADO.includes(e.codigo)) {
+          tokenDoPainel = false
+          tokens.prazo = undefined
+          prazo.esquecerToken()
+          continue
+        }
         if (!pedeSenha(e)) throw e
         const chave = e.detalhe ?? 'venda.desconto_acima_limite'
         const regra = SENHAS_DA_FINALIZACAO[chave]
@@ -245,7 +321,8 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
   }
 
   const finalizar = async () => {
-    if (!quitado || finalizando || venda.id !== vendaId) return
+    if (!quitado || emVoo.current || finalizando || venda.id !== vendaId) return
+    emVoo.current = true
     setFinalizando(true)
     aoFinalizando?.(true)
     setErro(null)
@@ -255,6 +332,7 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
     } catch (e) {
       if (autorizacaoCancelada(e)) {
         // Esc na senha: volta ao pagamento, nada foi gravado
+        emVoo.current = false
         setFinalizando(false)
         aoFinalizando?.(false)
         return
@@ -284,6 +362,7 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
         )
         return
       }
+      emVoo.current = false
       setFinalizando(false)
       aoFinalizando?.(false)
       setErro(e instanceof Error ? e.message : 'Não foi possível finalizar. Tente de novo')
@@ -307,13 +386,25 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
         largura={760}
         focoInicial={campoValor}
         rodape={
-          <Botao variante="principal" tecla="Enter" onClick={() => void finalizar()} disabled={!quitado || finalizando} className="max-tablet:w-full">
-            {finalizando ? 'Finalizando' : 'Finalizar'}
-          </Botao>
+          emPrazo && !prazoLancado ? (
+            <Botao
+              variante="principal"
+              tecla="Enter"
+              onClick={() => void lancar()}
+              disabled={!!prazo.recusa || prazo.faltaSenha || prazo.senhaOcupada}
+              className="max-tablet:w-full"
+            >
+              Lançar PRAZO
+            </Botao>
+          ) : (
+            <Botao variante="principal" tecla="Enter" onClick={() => void finalizar()} disabled={!quitado || finalizando} className="max-tablet:w-full">
+              {finalizando ? 'Finalizando' : 'Finalizar'}
+            </Botao>
+          )
         }
       >
         <div className="flex flex-col gap-5">
-          <TeclasDoPagamento f1={aoIdentificarCliente} f8={() => setAjuste(true)} enter={() => void finalizar()} />
+          <TeclasDoPagamento f1={aoIdentificarCliente} f8={() => setAjuste(true)} enter={() => void (emPrazo && !prazoLancado ? lancar() : finalizar())} />
           <div className="flex items-start justify-between gap-4 border-b border-linha pb-4">
             <div className="flex min-w-0 flex-col">
               <span className="text-celula text-secundario">Cliente</span>
@@ -356,6 +447,7 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
               onChange={(e) => {
                 setValorTexto(e.target.value)
                 setErroValor(null)
+                enterGuardado.current = false // mudou o valor depois do Enter: o operador confirma de novo
               }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return
@@ -370,73 +462,95 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
                 }
                 if (e.key !== 'Enter') return
                 e.preventDefault()
-                if (valorTexto.trim() && !quitado) lancar()
+                if (valorTexto.trim() && !quitado) void lancar()
                 else void finalizar()
               }}
               onFocus={(e) => e.target.select()}
             />
-            <Botao variante="escuro" onClick={lancar} className="mt-6 h-10" disabled={!forma || quitado}>
+            <Botao variante="escuro" onClick={() => void lancar()} className="mt-6 h-10" disabled={!forma || quitado}>
               Ok
             </Botao>
           </div>
 
-          <section aria-label="Pagamentos lançados" className="flex flex-col gap-2">
-            <span className="text-celula text-secundario">Pagamentos lançados</span>
-            {pagamentos.length === 0 && r.troca === 0 ? (
-              <p className="text-celula text-apagado">Nenhum pagamento lançado</p>
-            ) : (
-              <ul className="flex flex-col gap-1.5">
-                {r.troca > 0 && (
-                  <li className="flex min-h-10 items-center justify-between rounded-controle bg-positivo/10 px-3 py-1.5">
-                    <span className="flex flex-col">
-                      <span className="text-corpo">Crédito de troca</span>
-                      <span className="font-mono text-meta text-secundario">Desta venda · abatido primeiro</span>
-                    </span>
-                    <span className="font-mono text-corpo">{reais(r.troca, { simbolo: false })}</span>
-                  </li>
-                )}
-                {pagamentos.map((p) => (
-                  <li key={p.chave} className="flex h-10 items-center justify-between rounded-controle bg-campo pl-3 pr-1.5">
-                    <span className="text-corpo">{p.nome}</span>
-                    <span className="flex items-center gap-2">
-                      <span className="font-mono text-corpo">{reais(p.valor, { simbolo: false })}</span>
-                      <button
-                        type="button"
-                        aria-label={`Remover ${p.nome} ${reais(p.valor)}`}
-                        onClick={() => remover(p.chave)}
-                        className="inline-flex size-8 items-center justify-center rounded-controle text-secundario hover:bg-selecao"
-                      >
-                        <Icone nome="fechar" />
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          {emPrazo && (
+            <PainelPrazo
+              uso={prazo}
+              cliente={venda.cliente}
+              valor={valorDigitado}
+              aoIdentificarCliente={aoIdentificarCliente}
+              aoLancar={() => void lancar()}
+              jaLancado={!!prazoLancado}
+            />
+          )}
 
-          <dl aria-label="Resumo do pagamento" className="ml-auto grid w-full grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 text-celula tablet:w-[320px]">
-            <Linha
-              rotulo={
-                <button type="button" onClick={() => setAjuste(true)} className="inline-flex min-h-8 items-center gap-1.5 text-left underline-offset-2 hover:underline">
-                  Desconto <Tecla>F8</Tecla>
-                </button>
-              }
-              valor={desconto ? `− ${textoValor(desconto)}` : '0,00'}
-            />
-            <Linha
-              rotulo={
-                <button type="button" onClick={() => setAjuste(true)} className="inline-flex min-h-8 items-center text-left underline-offset-2 hover:underline">
-                  Acréscimo
-                </button>
-              }
-              valor={textoValor(acrescimo)}
-            />
-            <Linha rotulo="Pago" valor={textoValor(r.pago)} />
-            <Linha rotulo="Restante" valor={textoValor(r.restante)} />
-            <Linha rotulo="Troco" valor={textoValor(r.troco)} tom={r.troco > 0 ? 'text-positivo' : undefined} />
-            {r.sobra > 0 && <Linha rotulo="Sobra da troca → crédito" valor={textoValor(r.sobra)} tom="text-positivo" />}
-          </dl>
+          {!soPainelDoPrazo && (
+            <section aria-label="Pagamentos lançados" className="flex flex-col gap-2">
+              <span className="text-celula text-secundario">Pagamentos lançados</span>
+              {pagamentos.length === 0 && r.troca === 0 ? (
+                <p className="text-celula text-apagado">Nenhum pagamento lançado</p>
+              ) : (
+                <ul className="flex flex-col gap-1.5">
+                  {r.troca > 0 && (
+                    <li className="flex min-h-10 items-center justify-between rounded-controle bg-positivo/10 px-3 py-1.5">
+                      <span className="flex flex-col">
+                        <span className="text-corpo">Crédito de troca</span>
+                        <span className="font-mono text-meta text-secundario">Desta venda · abatido primeiro</span>
+                      </span>
+                      <span className="font-mono text-corpo">{reais(r.troca, { simbolo: false })}</span>
+                    </li>
+                  )}
+                  {pagamentos.map((p) => (
+                    <li key={p.chave} className="flex min-h-10 items-center justify-between rounded-controle bg-campo py-1 pl-3 pr-1.5">
+                      <span className="flex flex-col">
+                        <span className="text-corpo">{p.nome}</span>
+                        {p.prazo && (
+                          <span className="font-mono text-meta text-secundario">
+                            {rotuloDasParcelas(p.prazo.parcelas)} · 1º vencimento {mostrarData(p.prazo.primeiroVencimento)}
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <span className="font-mono text-corpo">{reais(p.valor, { simbolo: false })}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remover ${p.nome} ${reais(p.valor)}`}
+                          onClick={() => remover(p.chave)}
+                          className="inline-flex size-8 items-center justify-center rounded-controle text-secundario hover:bg-selecao"
+                        >
+                          <Icone nome="fechar" />
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {!soPainelDoPrazo && (
+            <dl aria-label="Resumo do pagamento" className="ml-auto grid w-full grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 text-celula tablet:w-[320px]">
+              <Linha
+                rotulo={
+                  <button type="button" onClick={() => setAjuste(true)} className="inline-flex min-h-8 items-center gap-1.5 text-left underline-offset-2 hover:underline">
+                    Desconto <Tecla>F8</Tecla>
+                  </button>
+                }
+                valor={desconto ? `− ${textoValor(desconto)}` : '0,00'}
+              />
+              <Linha
+                rotulo={
+                  <button type="button" onClick={() => setAjuste(true)} className="inline-flex min-h-8 items-center text-left underline-offset-2 hover:underline">
+                    Acréscimo
+                  </button>
+                }
+                valor={textoValor(acrescimo)}
+              />
+              <Linha rotulo="Pago" valor={textoValor(r.pago)} />
+              <Linha rotulo="Restante" valor={textoValor(r.restante)} />
+              <Linha rotulo="Troco" valor={textoValor(r.troco)} tom={r.troco > 0 ? 'text-positivo' : undefined} />
+              {r.sobra > 0 && <Linha rotulo="Sobra da troca → crédito" valor={textoValor(r.sobra)} tom="text-positivo" />}
+            </dl>
+          )}
 
           {r.sobra > 0 && !venda.cliente && (
             <Aviso tom="info" titulo="A sobra da troca vira crédito do cliente">
@@ -457,6 +571,7 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
         aoAplicar={(d, a) => {
           setDesconto(d)
           setAcrescimo(a)
+          enterGuardado.current = false
           setPagamentos([]) // o restante mudou: os pagamentos são lançados de novo
           setAjuste(false)
         }}

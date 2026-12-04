@@ -1,5 +1,8 @@
 // Divergência no Fechamento de caixa: forma, valor do sistema, valor contado, diferença, motivo e
 // observação. Quem lançou e quando ficam gravados pelo banco (lancar_divergencia) e saem no comprovante.
+// Sistema e diferença são do banco: o esperado de cada forma vem do resumo_caixa (1020; dinheiro = gaveta) e, depois de lançada,
+// o sistema e a diferença são os que o lancar_divergencia gravou. Só a prévia enquanto se digita (o banco ainda não tem o
+// valor contado) é calculada aqui, em centavos, com o esperado do banco.
 // A permissão caixa.divergencia é conferida pelo banco: sem ela, a recusa aparece embaixo do formulário.
 import { Botao, Campo, CampoSelecao, cx, Marcacao } from '@/ui'
 import type { ResumoCaixa } from './banco'
@@ -20,11 +23,35 @@ export interface FormDivergencia {
 
 export const DIVERGENCIA_VAZIA: FormDivergencia = { marcada: false, formaId: '', contado: '', motivo: MOTIVOS[0], observacao: '', salva: true }
 
-/** Valor do sistema da forma: dinheiro compara com a gaveta (regra do banco, aqui só para mostrar). */
+/**
+ * Valor do sistema da forma: o `esperado` que o banco manda em cada forma (migração 1020; dinheiro já é a gaveta). Resumo de
+ * servidor sem o campo (antes da 1020): a regra antiga, dinheiro com a gaveta e as demais formas com o total.
+ */
 export function valorDoSistema(r: ResumoCaixa, formaId: string): number | null {
   const f = r.por_forma.find((x) => x.forma_id === formaId)
   if (!f) return null
+  if (typeof f.esperado === 'number' && Number.isFinite(f.esperado)) return f.esperado
   return f.tipo === 'dinheiro' ? r.dinheiro_gaveta : f.total
+}
+
+const centavos = (n: number) => Math.round(n * 100)
+
+/**
+ * Sistema e diferença que a tela mostra para a forma. Divergência já lançada com o mesmo valor contado: os do banco
+ * (valor_sistema e diferenca de lancar_divergencia, os mesmos do comprovante). Valor ainda não lançado: prévia, informado
+ * menos esperado em centavos; sem valor contado, null (a tela mostra "—").
+ */
+export function conferenciaDaForma(
+  r: ResumoCaixa,
+  formaId: string,
+  contado: number | null,
+): { sistema: number | null; diferenca: number | null; doBanco: boolean } {
+  const lancada = [...r.divergencias].reverse().find((d) => d.forma_id === formaId)
+  if (lancada && contado != null && centavos(lancada.valor_contado) === centavos(contado)) {
+    return { sistema: lancada.valor_sistema, diferenca: lancada.diferenca, doBanco: true }
+  }
+  const sistema = valorDoSistema(r, formaId)
+  return { sistema, diferenca: sistema != null && contado != null ? (centavos(contado) - centavos(sistema)) / 100 : null, doBanco: false }
 }
 
 export interface DivergenciaProps {
@@ -40,9 +67,7 @@ export interface DivergenciaProps {
 export function Divergencia({ resumo, valor, aoMudar, aoLancar, erros, lancando, className }: DivergenciaProps) {
   const mudar = (parte: Partial<FormDivergencia>) => aoMudar({ ...valor, ...parte, salva: false })
   const formaId = valor.formaId || resumo.por_forma[0]?.forma_id || ''
-  const sistema = valorDoSistema(resumo, formaId)
-  const contado = lerValor(valor.contado)
-  const diferenca = sistema != null && contado != null ? Math.round((contado - sistema) * 100) / 100 : null
+  const { sistema, diferenca } = conferenciaDaForma(resumo, formaId, lerValor(valor.contado))
   const lancada = [...resumo.divergencias].reverse().find((d) => d.forma_id === formaId)
 
   return (

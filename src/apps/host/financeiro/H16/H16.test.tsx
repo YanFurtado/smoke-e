@@ -25,7 +25,7 @@ vi.mock('../../relatorios/_motor/baixar', async (original) => ({ ...(await origi
 
 import { comoTexto } from '@/lib/dispositivos'
 import { ErroRpc, type ExtratoCliente, type Recibo } from '@/lib/rpc'
-import { definirSessaoTeste, LOJA_PNZ } from '@/lib/sessao/testes'
+import { definirSessaoTeste, LOJA_LEM, LOJA_PNZ } from '@/lib/sessao/testes'
 import { reais } from '@/ui'
 import { renderTela } from '@testes/unit/utilitarios/render'
 import { AUTORIZADORES_EXEMPLO, EXTRATO_EXEMPLO } from '../H14/exemplo'
@@ -45,7 +45,7 @@ const baixa = { path: '/host/financeiro/receber/:clienteId/baixa', element: <h1>
 const abrir = (urls: string[] = [`/host/financeiro/receber/${CLIENTE_ID}?aba=recibos`, URL_143]) => renderTela(rota, { url: urls, caminho: CAMINHO, rotas: [ficha, baixa] })
 
 /** O servidor depois de desfazer o 0143: o recibo e a linha da lista passam a "Baixa desfeita". */
-const DESFEITO_143: Recibo = Object.assign({}, RECIBO_0143, { desfeito: true, motivo_desfazer: 'Valor errado', desfeito_por: 'Lucas', desfeito_em: '2026-11-24T15:10:00-03:00' })
+const DESFEITO_143: Recibo = Object.assign({}, RECIBO_0143, { desfeito: true, motivo_desfazer: 'Valor errado', desfeito_por: 'Lucas' })
 
 let abertos: string[] = []
 
@@ -202,7 +202,7 @@ describe('FI-03 · H16 Desfazer baixa', () => {
     fireEvent.change(within(janela).getByLabelText('Motivo'), { target: { value: 'Valor errado' } })
     // depois da baixa desfeita o servidor devolve o recibo desfeito
     m.recibo.mockImplementation(async (a: { p_recibo_id: string }) => (a.p_recibo_id === 'r143' ? DESFEITO_143 : recibosPorId[a.p_recibo_id]))
-    m.recibosCliente.mockResolvedValue(LINHAS_RECIBOS.map((l) => (l.recibo_id === 'r143' ? { ...l, desfeito: true, pode_desfazer: false, substituido_por_numero: null as unknown as number } : l)))
+    m.recibosCliente.mockResolvedValue(LINHAS_RECIBOS.map((l) => (l.recibo_id === 'r143' ? { ...l, desfeito: true, pode_desfazer: false, substituido_por_numero: null as unknown as number, desfeito_em: '2026-11-24T15:10:00-03:00' } : l)))
     fireEvent.click(within(janela).getByRole('button', { name: /Desfazer baixa/ }))
 
     const senha = await screen.findByRole('dialog', { name: 'Senha do administrador' })
@@ -307,7 +307,7 @@ describe('FI-03 · H16 Desfazer baixa', () => {
 
   test('FI-03 · baixa desfeita sem recibo novo oferece Dar a baixa certa; quem não tem a função de baixa não vê o botão', async () => {
     m.recibo.mockImplementation(async (a: { p_recibo_id: string }) => (a.p_recibo_id === 'r143' ? { ...DESFEITO_143, substituido_por_numero: null, substitui_numero: null } : recibosPorId[a.p_recibo_id]))
-    m.recibosCliente.mockResolvedValue(LINHAS_RECIBOS.map((l) => (l.recibo_id === 'r143' ? { ...l, desfeito: true, pode_desfazer: false, substitui_numero: null as unknown as number } : l)))
+    m.recibosCliente.mockResolvedValue(LINHAS_RECIBOS.map((l) => (l.recibo_id === 'r143' ? { ...l, desfeito: true, pode_desfazer: false, substitui_numero: null as unknown as number, substitui_recibo_id: null as unknown as string, desfeito_em: '2026-11-24T15:10:00-03:00' } : l)))
     abrir()
     await esperarRecibo()
     expect(screen.getByText('Ainda sem recibo novo')).toBeInTheDocument()
@@ -316,7 +316,7 @@ describe('FI-03 · H16 Desfazer baixa', () => {
 })
 
 describe('FI-03 · regras do recibo (montador de @/lib/dispositivos)', () => {
-  const linhasDoCupom = (r: Recibo, sigla = 'PNZ') => comoTexto(montarRecibo(r, { sigla })).split('\n').filter((l) => !l.startsWith('['))
+  const linhasDoCupom = (r: Recibo, sigla = 'PNZ', desfeitoEm?: string | null) => comoTexto(montarRecibo(r, { sigla, desfeitoEm })).split('\n').filter((l) => !l.startsWith('['))
 
   test('FI-03 · o cupom do recibo 0143 sai igual ao desenho (48 colunas)', () => {
     expect(linhasDoCupom(RECIBO_0143)).toEqual([
@@ -364,12 +364,15 @@ describe('FI-03 · regras do recibo (montador de @/lib/dispositivos)', () => {
   })
 
   test('FI-03 · recibo de uma baixa desfeita: BAIXA DESFEITA, SUBSTITUÍDO PELO RECIBO Nº, quem desfez, quando e o motivo', () => {
-    const l = linhasDoCupom(RECIBO_0142)
+    // a hora é a da linha em recibos_cliente (desfeito_em), que a tela passa ao montador
+    const l = linhasDoCupom(RECIBO_0142, 'PNZ', '2026-11-24T14:28:00-03:00')
     expect(l).toContain('                 BAIXA DESFEITA')
     expect(l).toContain('        SUBSTITUÍDO PELO RECIBO Nº 0143')
     expect(l).toContain('     Desfeita por Lucas · 24/11/2026 14:28')
     expect(l).toContain('              Motivo: Forma errada')
     expect(l.join('\n')).not.toContain('SUBSTITUI O RECIBO')
+    // sem a hora, só some a hora
+    expect(linhasDoCupom(RECIBO_0142).some((x) => x.trim() === 'Desfeita por Lucas')).toBe(true)
   })
 
   test('FI-03 · com dispensa de multa e juros o cupom diz dispensados; o desconto sai na linha Desconto', () => {
@@ -565,5 +568,116 @@ describe('FI-03 · extrato do cliente a prazo (A4 pelo motor do H24, PDF e Whats
     const janela = await screen.findByRole('dialog', { name: 'Extrato · Rafael Coelho Nunes' })
     fireEvent.click(within(janela).getByRole('button', { name: 'PDF' }))
     expect(await within(janela).findByText('Não foi possível gerar o PDF')).toBeInTheDocument()
+  })
+})
+
+describe('FI-03 · recibos de lojas diferentes e campos da 1040 (loja_id, substitui_recibo_id, desfeito_em)', () => {
+  const LEM = LOJA_LEM.id
+  const r142 = LINHAS_RECIBOS.find((l) => l.recibo_id === 'r142')!
+  const r143 = LINHAS_RECIBOS.find((l) => l.recibo_id === 'r143')!
+  // A numeração é por loja: o mesmo cliente tem um 0142 desfeito e um 0143 que o substitui também na LEM, e essas linhas vêm antes.
+  const daLem = [
+    { ...r143, recibo_id: 'r143-lem', baixa_id: 'b143-lem', loja_id: LEM, substitui_recibo_id: 'r142-lem' },
+    { ...r142, recibo_id: 'r142-lem', baixa_id: 'b142-lem', loja_id: LEM, desfeito_em: '2026-11-20T09:00:00-03:00' },
+  ]
+  const cupom = (nome: string) => screen.getByRole('document', { name: nome })
+
+  test('FI-03 · o recibo que este substitui sai pelo substitui_recibo_id, não pelo número 0142 que também existe na outra loja', async () => {
+    m.recibosCliente.mockResolvedValue([...daLem, ...LINHAS_RECIBOS])
+    const d = await carregarRecibo(CLIENTE_ID, 'r143', LOJA_PNZ.id)
+    expect(d.substituido).toMatchObject({ id: 'r142', desfeitoEm: '2026-11-24T14:28:00-03:00' })
+    expect(m.recibo).toHaveBeenCalledWith({ p_recibo_id: 'r142' })
+    expect(m.recibo).not.toHaveBeenCalledWith({ p_recibo_id: 'r142-lem' })
+  })
+
+  test('FI-03 · o recibo que substituiu este sai pelo substitui_recibo_id, não pelo 0143 da outra loja', async () => {
+    m.recibosCliente.mockResolvedValue([...daLem, ...LINHAS_RECIBOS])
+    const d = await carregarRecibo(CLIENTE_ID, 'r142', LOJA_PNZ.id)
+    expect(d.substituidoPor).toEqual({ id: 'r143', numero: 143 })
+    const outra = await carregarRecibo(CLIENTE_ID, 'r142-lem', LOJA_PNZ.id)
+    expect(outra.substituidoPor).toEqual({ id: 'r143-lem', numero: 143 })
+  })
+
+  test('FI-03 · na tela o recibo desfeito é o da mesma loja, com a hora em que a baixa dele foi desfeita', async () => {
+    m.recibosCliente.mockResolvedValue([...daLem, ...LINHAS_RECIBOS])
+    abrir()
+    await esperarRecibo()
+    const antigo = screen.getByRole('region', { name: 'Recibo 0142' })
+    expect(within(antigo).getByText('Desfeito por').nextElementSibling).toHaveTextContent('Lucas · 14:28')
+    expect(within(antigo).getByText('Lançado em Dinheiro')).toBeInTheDocument()
+  })
+
+  test('FI-03 · a hora do desfeito é a da linha (desfeito_em de recibos_cliente), na tela e no cupom; sem ela, só some a hora', async () => {
+    abrir([caminhoRecibo(CLIENTE_ID, 'r142')])
+    await esperarRecibo('Recibo Nº 0142')
+    expect(within(screen.getByRole('region', { name: 'Baixa desfeita' })).getByText('Desfeito por').nextElementSibling).toHaveTextContent('Lucas · 14:28')
+    expect(within(cupom('Recibo 0142')).getByText(/^Desfeita por Lucas/)).toHaveTextContent('Desfeita por Lucas · 24/11/2026 14:28')
+  })
+
+  test('FI-03 · linha sem desfeito_em: a tela mostra "—" e o cupom não imprime hora (nada de data inválida)', async () => {
+    m.recibosCliente.mockResolvedValue(LINHAS_RECIBOS.map((l) => (l.recibo_id === 'r142' ? { ...l, desfeito_em: null as unknown as string } : l)))
+    abrir([caminhoRecibo(CLIENTE_ID, 'r142')])
+    await esperarRecibo('Recibo Nº 0142')
+    expect(within(screen.getByRole('region', { name: 'Baixa desfeita' })).getByText('Desfeito por').nextElementSibling).toHaveTextContent('Lucas · —')
+    const linha = within(cupom('Recibo 0142')).getByText(/^Desfeita por Lucas/)
+    expect(linha.textContent?.trim()).toBe('Desfeita por Lucas')
+    expect(document.body.textContent).not.toMatch(/Invalid|NaN/)
+  })
+
+  test('FI-03 · depois de desfazer, a hora que aparece é a da linha relida (o conteúdo do recibo não precisa trazer desfeito_em)', async () => {
+    abrir()
+    await esperarRecibo()
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer baixa' }))
+    const janela = await screen.findByRole('dialog', { name: 'Desfazer baixa · Recibo Nº 0143' })
+    fireEvent.change(within(janela).getByLabelText('Motivo'), { target: { value: 'Valor errado' } })
+    m.recibo.mockImplementation(async (a: { p_recibo_id: string }) => (a.p_recibo_id === 'r143' ? DESFEITO_143 : recibosPorId[a.p_recibo_id]))
+    m.recibosCliente.mockResolvedValue(
+      LINHAS_RECIBOS.map((l) => (l.recibo_id === 'r143' ? { ...l, desfeito: true, pode_desfazer: false, desfeito_em: '2026-11-24T15:10:00-03:00' } : l)),
+    )
+    fireEvent.click(within(janela).getByRole('button', { name: /Desfazer baixa/ }))
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Baixa desfeita' })).toHaveTextContent('Lucas · 15:10'))
+    expect(DESFEITO_143).not.toHaveProperty('desfeito_em')
+  })
+
+  test('FI-03 · recibo da loja da sessão: sigla da sessão no cupom e formas dessa loja', async () => {
+    abrir()
+    await esperarRecibo()
+    expect(within(cupom('Recibo 0143')).getByText(/^Loja PNZ/)).toBeInTheDocument()
+    expect(m.formasPagamentoCaixa).toHaveBeenCalledWith({ p_loja_id: LOJA_PNZ.id })
+  })
+
+  test('FI-03 · recibo de outra loja: formas e contas, sigla do cupom e quem autoriza são os da loja do recibo (loja_id), não os da sessão', async () => {
+    definirSessaoTeste({
+      nome: 'Carla',
+      perfil: 'operador_caixa',
+      permissoes: ['host.acessar', 'financeiro.receber_ver', 'financeiro.baixa'],
+      loja: LOJA_PNZ,
+      lojas: [LOJA_PNZ, LOJA_LEM],
+    })
+    m.recibosCliente.mockResolvedValue(LINHAS_RECIBOS.map((l) => (l.recibo_id === 'r143' ? { ...l, loja_id: LEM } : l)))
+    m.desfazerBaixa.mockRejectedValueOnce(new ErroRpc('senha_administrador', 'Precisa da senha do administrador', 'financeiro.desfazer_baixa'))
+    abrir()
+    await esperarRecibo()
+    expect(m.formasPagamentoCaixa).toHaveBeenCalledWith({ p_loja_id: LEM })
+    expect(m.formasPagamentoCaixa).not.toHaveBeenCalledWith({ p_loja_id: LOJA_PNZ.id })
+    expect(within(cupom('Recibo 0143')).getByText(/^Loja LEM/)).toBeInTheDocument()
+    expect(within(cupom('Recibo 0143')).queryByText(/Loja PNZ/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /WhatsApp/ }))
+    expect(decodeURIComponent(abertos[0].split('?text=')[1])).toContain('da Smoke House LEM')
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer baixa' }))
+    const janela = await screen.findByRole('dialog', { name: 'Desfazer baixa · Recibo Nº 0143' })
+    fireEvent.change(within(janela).getByLabelText('Motivo'), { target: { value: 'Forma errada' } })
+    fireEvent.click(within(janela).getByRole('button', { name: /Desfazer baixa/ }))
+    await screen.findByRole('dialog', { name: 'Senha do administrador' })
+    expect(m.autorizadores).toHaveBeenCalledWith({ p_acao: 'financeiro.desfazer_baixa', p_loja_id: LEM })
+  })
+
+  test('FI-03 · carregarRecibo: sem a linha do recibo na lista, as formas são as da loja da sessão', async () => {
+    m.recibosCliente.mockResolvedValue(LINHAS_RECIBOS.filter((l) => l.recibo_id !== 'r143'))
+    const d = await carregarRecibo(CLIENTE_ID, 'r143', LOJA_PNZ.id)
+    expect(d.linha).toBeNull()
+    expect(d.lojaId).toBe(LOJA_PNZ.id)
+    expect(d.substituido).toBeNull()
+    expect(m.formasPagamentoCaixa).toHaveBeenCalledWith({ p_loja_id: LOJA_PNZ.id })
   })
 })

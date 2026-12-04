@@ -9,7 +9,7 @@
 import { COLUNAS_80MM, criarDocumento, formatar, type Documento } from '@/lib/dispositivos'
 import type { Recibo } from '@/lib/rpc'
 import { data, numeroRecibo, numeroVenda, tipoVenda } from '../H14/regras'
-import { comprasDoRecibo, desfeitoEm, encargosDoRecibo } from './regras'
+import { comprasDoRecibo, encargosDoRecibo } from './regras'
 
 const { valor, dataHora } = formatar
 
@@ -26,6 +26,8 @@ export function cnpjNoCupom(cnpj: string | null | undefined): string {
 export interface OpcoesRecibo {
   /** Sigla da loja ("PNZ") para a linha "Loja PNZ · Petrolina-PE". Sem ela sai só a cidade. */
   sigla?: string
+  /** Quando a baixa foi desfeita: desfeito_em da linha do recibo em recibos_cliente (1040). Sem ele a linha "Desfeita por" sai sem a hora. */
+  desfeitoEm?: string | null
   colunas?: number
 }
 
@@ -47,7 +49,7 @@ export function montarRecibo(r: Recibo, opcoes: OpcoesRecibo = {}): Documento {
   if (r.desfeito) {
     doc.negrito().linha('BAIXA DESFEITA').negrito(false)
     if (r.substituido_por_numero != null) doc.negrito().linha(`SUBSTITUÍDO PELO RECIBO Nº ${numeroRecibo(r.substituido_por_numero)}`).negrito(false)
-    const quando = desfeitoEm(r)
+    const quando = opcoes.desfeitoEm ?? null
     const quem = [r.desfeito_por ? `por ${r.desfeito_por}` : null, quando ? dataHora(quando) : null].filter(Boolean).join(' · ')
     if (quem) doc.linha(`Desfeita ${quem}`)
     if (r.motivo_desfazer) doc.linha(`Motivo: ${r.motivo_desfazer}`)

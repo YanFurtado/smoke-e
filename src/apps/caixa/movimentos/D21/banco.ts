@@ -3,7 +3,9 @@
 //   formas_pagamento_caixa  formas em que o caixa recebeu (sem PRAZO e sem Crédito do cliente)
 //   autorizadores           administradores que podem autorizar (caixa.credito_cliente pede a senha do administrador)
 //   autorizar               confere a senha e devolve o token de uso único
-//   lancar_credito_cliente  valor vira saldo do cliente e entra no fechamento daquele caixa (em dinheiro, na gaveta)
+//   lancar_credito_cliente  valor vira saldo do cliente e entra no fechamento daquele caixa (em dinheiro, na gaveta).
+//                           Leva p_uuid_local (migração 1010): o mesmo uuid em toda nova tentativa da mesma operação, e o banco
+//                           devolve o lançamento já feito em vez de creditar de novo (ver ../D20/operacao.ts).
 import { autorizadores, autorizar, fichaCliente, formasPagamentoCaixa, lancarCreditoCliente } from '@/lib/rpc'
 
 export const PERMISSAO = 'caixa.credito_cliente'
@@ -40,12 +42,13 @@ export function pedirToken(autorizadorId: string, senha: string, motivo: string)
   return autorizar({ p_acao: PERMISSAO, p_autorizador_id: autorizadorId, p_senha: senha, p_motivo: motivo })
 }
 
-export function lancar(d: { caixaId: string; clienteId: string; valor: number; formaId: string; observacao?: string; token?: string | null }): Promise<string> {
+export function lancar(d: { caixaId: string; clienteId: string; valor: number; formaId: string; observacao?: string; token?: string | null; uuidLocal: string }): Promise<string> {
   return lancarCreditoCliente({
     p_caixa_id: d.caixaId,
     p_cliente_id: d.clienteId,
     p_valor: d.valor,
     p_forma_id: d.formaId,
+    p_uuid_local: d.uuidLocal,
     ...(d.observacao ? { p_observacao: d.observacao } : {}),
     ...(d.token ? { p_token: d.token } : {}),
   })

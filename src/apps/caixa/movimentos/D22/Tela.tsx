@@ -2,6 +2,9 @@
 // puxados do sistema (resumo_caixa), divergência, comprovante ao lado e Fechar caixa.
 // Regras no banco: venda aberta no terminal bloqueia ("Há venda em andamento"), hora do fechamento,
 // lançamento no Caixa geral e o fechamento automático das 23:59 (job da meia-noite).
+// Fechamento cego: antes de confirmar, nada do que o sistema espera aparece (nem o esperado, nem a diferença, nem os totais).
+// Por isso, com o caixa aberto, a tela só mostra valores depois de saber se a loja fecha no cego: enquanto a regra não chega, ou
+// se a leitura falhar, fica o aviso (e não os valores).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Aviso, BarraCelular, Bobina, Botao, Campo, cx, Quadro, reais } from '@/ui'
@@ -38,7 +41,9 @@ export default function FechamentoDeCaixa() {
   const [resumo, setResumo] = useState<ResumoCaixa | null>(null)
   const [abertas, setAbertas] = useState<VendaAberta[]>([])
   const [erroLeitura, setErroLeitura] = useState<string | null>(null)
-  const [cego, setCego] = useState(false)
+  // null: a regra "fechamento cego" da loja ainda não chegou (ou a leitura falhou); nesse caso o caixa aberto não mostra valores.
+  const [cego, setCego] = useState<boolean | null>(null)
+  const [erroCego, setErroCego] = useState<string | null>(null)
   const [informados, setInformados] = useState<Record<string, string>>({})
   const [erroInformados, setErroInformados] = useState<string | null>(null)
   const [div, setDiv] = useState<FormDivergencia>(DIVERGENCIA_VAZIA)
@@ -83,12 +88,16 @@ export default function FechamentoDeCaixa() {
   }, [aberto, ler])
 
   const lojaId = info?.loja.id ?? resumo?.loja_id ?? null
-  useEffect(() => {
+  const lerRegraCego = useCallback(() => {
     if (!lojaId) return
+    setErroCego(null)
     lerFechamentoCego(lojaId)
       .then(setCego)
-      .catch(() => setCego(false))
+      .catch((e) => setErroCego(mensagem(e)))
   }, [lojaId])
+  useEffect(() => {
+    lerRegraCego()
+  }, [lerRegraCego])
 
   const voltar = () => navegar(caminhoDaTela('D02'))
   useTeclasDaTela([{ tecla: 'Esc', rotulo: 'Voltar', acao: voltar }])
@@ -227,6 +236,32 @@ export default function FechamentoDeCaixa() {
                 </Botao>
               }
             />
+          ) : (
+            <p className="text-corpo text-apagado">Puxando os valores do sistema</p>
+          )}
+        </div>
+      </Pagina>
+    )
+  }
+
+  // Caixa aberto sem saber se a loja fecha no cego: não mostra valor nenhum (o cego não pode vê-los antes de confirmar).
+  if (!resumo.fechado_em && cego === null) {
+    return (
+      <Pagina>
+        <h1 className="text-pagina-celular font-normal tablet:text-pagina">Fechamento de caixa</h1>
+        <div className="mt-4 max-w-160">
+          {erroCego ? (
+            <Aviso
+              tom="erro"
+              titulo="Não deu para ler a regra do fechamento"
+              acao={
+                <Botao tamanho="compacto" onClick={lerRegraCego}>
+                  Tentar de novo
+                </Botao>
+              }
+            >
+              {erroCego}
+            </Aviso>
           ) : (
             <p className="text-corpo text-apagado">Puxando os valores do sistema</p>
           )}

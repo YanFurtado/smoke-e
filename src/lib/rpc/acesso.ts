@@ -6,6 +6,28 @@ import type { MinhaSessao } from './tipos-retorno'
 void ErroRpc
 void primeira
 
+/** Ações que pedem a senha do administrador (texto de "senha incorreta" diferente). Vem de permissoes.tipo_senha. */
+const ACOES_SENHA_ADMINISTRADOR = new Set<string>([
+  'backup.fazer',
+  'caixa.credito_cliente',
+  'clientes.credito_ajustar',
+  'clientes.excluir',
+  'clientes.limite_prazo',
+  'clientes.regras_etiquetas',
+  'config.editar',
+  'config.formas_pagamento',
+  'estoque.desfazer_transferencia',
+  'financeiro.desfazer_baixa',
+  'fiscal.configurar',
+  'fiscal.inutilizar',
+  'fiscal.tratar_denegada',
+  'integracoes.editar',
+  'loja.equipe',
+  'loja.painel',
+  'lojas.todas',
+  'usuarios.gerenciar',
+])
+
 /** Hora do servidor (controlável nos testes com set local app.agora).
  * Telas: todas · situação: pronta · público (anon) */
 export async function agora(): Promise<Retorno<'agora'>> {
@@ -18,13 +40,15 @@ export async function autorizadores(args: Args<'autorizadores'>): Promise<Retorn
   return await chamar('autorizadores', args)
 }
 
-/** Confere a senha de quem autoriza e devolve um token de uso único válido por 2 minutos.
+/** Confere a senha de quem autoriza e devolve um token de uso único válido por 2 minutos. Senha errada devolve null e grava a tentativa (o wrapper vira ErroRpc senha_incorreta). 5 erros em 15 min por par solicitante e autorizador, 10 por solicitante ou o teto por autorizador bloqueiam com muitas_tentativas (sem conferir a senha).
  * Telas: D09,D12,D17,D21,H03,H05,H10,H15,N06 · situação: pronta */
 export async function autorizar(args: Args<'autorizar'>): Promise<Retorno<'autorizar'>> {
-  return await chamar('autorizar', args)
+  const token = await chamar('autorizar', args)
+  if (token == null) throw new ErroRpc('senha_incorreta', ACOES_SENHA_ADMINISTRADOR.has(args.p_acao) ? 'Senha do administrador incorreta' : 'Senha incorreta')
+  return token
 }
 
-/** Senha local (bcrypt, mínimo 4 dígitos) para Abrir caixa e Senha do supervisor. A conta para entrar (Auth) é criada pela função de borda usuarios-admin (criar_conta, mínimo 6 do GoTrue).
+/** Senha local (bcrypt, mínimo 6 dígitos) para Abrir caixa e Senha do supervisor. A conta para entrar (Auth) é criada pela função de borda usuarios-admin (criar_conta, mínimo 6 do GoTrue).
  * Telas: H19 · situação: pronta */
 export async function definirSenhaUsuario(args: Args<'definir_senha_usuario'>): Promise<Retorno<'definir_senha_usuario'>> {
   return await chamar('definir_senha_usuario', args)

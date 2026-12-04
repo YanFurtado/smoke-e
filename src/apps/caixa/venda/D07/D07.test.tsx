@@ -10,6 +10,7 @@ import VendaEmAndamento from '../D04/Tela'
 import { criarServidorFalso, type ServidorFalso } from '../D04/servidor-falso'
 import { lerDesconto, lerDinheiro, recusaDoPagamento, resumir, textoValor } from './calculo'
 import { dadosDoCupom } from './impressao'
+import * as bancoD07 from './banco'
 import { FormasPagamento } from './FormasPagamento'
 import { useState } from 'react'
 
@@ -91,6 +92,12 @@ async function aplicarDesconto(texto: string) {
   fireEvent.click(within(ajuste).getByRole('button', { name: /Aplicar/ }))
   await esperar()
 }
+/** D10: o DAV fechou e a pré-visualização do cupom ocupa a tela (a bobina "Cupom DAV"). */
+const previa = () => screen.findByRole('document', { name: 'Cupom DAV' })
+const apertar = async (tecla: string) => {
+  fireEvent.keyDown(document.body, { key: tecla })
+  await esperar(6)
+}
 const linhaResumo = (rotulo: string) => {
   const dt = within(janela()).getByText(rotulo, { selector: 'dt, dt *' })
   return (dt.closest('dt') as HTMLElement).nextElementSibling as HTMLElement
@@ -114,6 +121,65 @@ function vendaDe100(tipo: 'dav' | 'nfce' = 'dav') {
   return v
 }
 const daVenda = (id: string) => estado.srv.vendas.find((x) => x.id === id)!
+
+describe('VE-05 · Enter antes de as formas carregarem', () => {
+  beforeEach(() => {
+    estado.srv = criarServidorFalso()
+    estado.finalizar = []
+    disp.gaveta.mockReset().mockResolvedValue('aberta')
+    disp.imprimir.mockReset().mockResolvedValue({ saida: 'navegador' })
+    definirSessaoTeste({ nome: 'Arthur', perfil: 'operador_caixa', loja: LOJA_PNZ, terminal: TERMINAL_01, permissoes: ['caixa.vender'] })
+    try {
+      sessionStorage.clear()
+    } catch {
+      /* sem armazenamento */
+    }
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  const abrirComFormasLentas = async () => {
+    let liberar = () => {}
+    const espera = new Promise<void>((ok) => (liberar = ok))
+    const real = bancoD07.lerFormas
+    const espia = vi.spyOn(bancoD07, 'lerFormas').mockImplementation(async (...a) => {
+      await espera
+      return real(...a)
+    })
+    vendaDe100()
+    montar()
+    await esperar()
+    fireEvent.keyDown(document.body, { key: 'F3' })
+    await esperar()
+    return {
+      soltar: async () => {
+        liberar()
+        await esperar(6)
+        espia.mockRestore()
+      },
+    }
+  }
+
+  test('o Enter fica guardado e lança o valor digitado quando as formas chegam', async () => {
+    const { soltar } = await abrirComFormasLentas()
+    fireEvent.change(campoValor(), { target: { value: '120' } })
+    fireEvent.keyDown(campoValor(), { key: 'Enter' })
+    fireEvent.keyDown(campoValor(), { key: 'Enter' }) // o segundo não finaliza nada: ainda não havia pagamento
+    await esperar()
+    expect(linhaResumo('Pago').textContent).toBe('0,00')
+    await soltar()
+    expect(linhaResumo('Pago').textContent).toBe('120,00')
+    expect(linhaResumo('Troco').textContent).toBe('20,00')
+    expect(estado.finalizar).toHaveLength(0)
+  })
+
+  test('mudou o valor depois do Enter: nada é lançado sozinho', async () => {
+    const { soltar } = await abrirComFormasLentas()
+    fireEvent.keyDown(campoValor(), { key: 'Enter' })
+    fireEvent.change(campoValor(), { target: { value: '40' } })
+    await soltar()
+    expect(linhaResumo('Pago').textContent).toBe('0,00')
+  })
+})
 
 describe('D07 · Formas de pagamento', () => {
   beforeEach(() => {
@@ -170,8 +236,12 @@ describe('D07 · Formas de pagamento', () => {
       { tipo: 'pix', valor: 45 },
       { tipo: 'dinheiro', valor: 60 },
     ])
-    await waitFor(() => expect(disp.imprimir).toHaveBeenCalledTimes(1))
+    // D10: a pré-visualização abre sem imprimir; Enter manda o cupom à impressora e a tela volta ao Caixa livre com o aviso
+    await previa()
+    expect(disp.imprimir).not.toHaveBeenCalled()
     expect(estado.srv.produtos.find((p) => p.id === 'p-7702')!.frente).toBe(5) // baixa da frente
+    await apertar('Enter')
+    await waitFor(() => expect(disp.imprimir).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByTestId('endereco')).toHaveTextContent('/caixa|DAV 1 finalizado · troco R$ 10,00|positivo|'))
   })
 
@@ -448,13 +518,14 @@ describe('D07 · Formas de pagamento', () => {
     expect(estado.finalizar[0].p_pagamentos).toEqual([])
   })
 
-  it('VE-05 · PRAZO aparece na lista e avisa que chega com a D08', async () => {
+  it('VE-05 · PRAZO aparece na lista e, sem cliente, a D08 pede o F1 em vez de lançar (o resto do fluxo é da D08, em D08/D08.test.tsx)', async () => {
     vendaDe100()
     montar()
     await esperar()
     await abrirPagamento()
     await lancar('PRAZO', '100')
-    expect(within(janela()).getByText('Venda a prazo chega na próxima etapa (D08)')).toBeInTheDocument()
+    expect(within(janela()).getByText('Venda a prazo exige o cliente identificado')).toBeInTheDocument()
+    expect(within(janela()).queryByRole('button', { name: /^Remover PRAZO/ })).not.toBeInTheDocument()
     expect(estado.finalizar).toHaveLength(0)
   })
 
@@ -480,6 +551,12 @@ describe('D07 · Formas de pagamento', () => {
     await lancar('Dinheiro', '100')
     await finalizarPeloBotao()
     expect(daVenda(v).situacao).toBe('finalizada')
+    // D10: Enter imprime e a impressora falha; a tela segue na prévia com o motivo e "Imprimir de novo"; Esc volta com o aviso
+    await previa()
+    await apertar('Enter')
+    expect(screen.getByRole('alert')).toHaveTextContent('Impressora desligada')
+    expect(screen.getByRole('button', { name: /Imprimir de novo/ })).toBeEnabled()
+    await apertar('Escape')
     await waitFor(() =>
       expect(screen.getByTestId('endereco')).toHaveTextContent('/caixa|DAV 1 finalizado · cupom não impresso|aviso|Impressora desligada'),
     )

@@ -1,8 +1,9 @@
-// Janelas que a tela de venda (D02 Caixa livre e D04) abre por cima: cliente (F1 → D13, F2 dentro dele → D14)
+// Janelas que a tela de venda (D02 Caixa livre e D04) abre por cima: cliente (F1 → D13, F2 dentro dele → D14, F4 → D15)
 // e o menu principal (F11 e ☰ → D11). Um lugar só para as duas telas usarem igual.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSituacaoNoPortao } from '@/apps/caixa/_moldura'
 import { CadastroRapido } from '@/apps/caixa/clientes/D14'
+import { HistoricoCliente } from '@/apps/caixa/clientes/D15'
 import { JanelaTroca } from '@/apps/caixa/movimentos/D18'
 import { JanelaDevolucao } from '@/apps/caixa/movimentos/D19'
 import { JanelaSangria, JanelaSuprimento } from '@/apps/caixa/movimentos/D20'
@@ -92,10 +93,18 @@ export interface JanelasDeClienteProps {
   definir: (clienteId: string | null) => Promise<void>
 }
 
-/** F1 (D13) e, dentro dele, F2 Cadastro rápido (D14). Esc no cadastro volta para o F1 com o que foi digitado. */
+/**
+ * F1 (D13) e, dentro dele, F2 Cadastro rápido (D14) e F4 Histórico completo (D15). Esc no cadastro volta para o F1 com o que foi
+ * digitado; Esc no histórico volta para o F1 no mesmo cliente da lista.
+ */
 export function JanelasDeCliente({ aberta, aoFechar, clienteAtual, definir }: JanelasDeClienteProps) {
   const [cadastro, setCadastro] = useState<string | null>(null)
+  const [historico, setHistorico] = useState<{ id: string; nome: string } | null>(null)
   const [textoF1, setTextoF1] = useState('')
+  // o F1 fechou (escolheu, Esc): o histórico não fica esperando para reabrir sozinho no próximo F1
+  useEffect(() => {
+    if (!aberta) setHistorico(null)
+  }, [aberta])
   return (
     <>
       <IdentificarCliente
@@ -115,6 +124,13 @@ export function JanelasDeCliente({ aberta, aoFechar, clienteAtual, definir }: Ja
           setTextoF1(texto)
           setCadastro(texto)
         }}
+        aoVerHistorico={(c) => setHistorico({ id: c.id, nome: c.nome })}
+      />
+      <HistoricoCliente
+        aberta={aberta && historico !== null}
+        clienteId={historico?.id ?? ''}
+        nome={historico?.nome}
+        aoFechar={() => setHistorico(null)}
       />
       <CadastroRapido
         aberta={aberta && cadastro !== null}
