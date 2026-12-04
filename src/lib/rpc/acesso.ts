@@ -24,7 +24,7 @@ export async function autorizar(args: Args<'autorizar'>): Promise<Retorno<'autor
   return await chamar('autorizar', args)
 }
 
-/** Senha local (bcrypt, mínimo 4 dígitos) para Abrir caixa e Senha do supervisor. A conta para entrar (Auth) é criada pela função de borda usuarios-admin (criar_conta, mínimo 6 do GoTrue).
+/** Senha local (bcrypt, mínimo 6 dígitos) para Abrir caixa e Senha do supervisor. A conta para entrar (Auth) é criada pela função de borda usuarios-admin (criar_conta, mínimo 6 do GoTrue).
  * Telas: H19 · situação: pronta */
 export async function definirSenhaUsuario(args: Args<'definir_senha_usuario'>): Promise<Retorno<'definir_senha_usuario'>> {
   return await chamar('definir_senha_usuario', args)
