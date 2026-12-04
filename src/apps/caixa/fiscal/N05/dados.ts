@@ -36,8 +36,8 @@ interface Linha {
 const COLUNAS = 'id, serie, numero, chave, dh_emi, dh_cont, valor_total, cstat, xmotivo, ambiente, motivo_contingencia'
 
 /** As notas da loja que continuam em contingência (ainda não transmitidas), a mais antiga primeiro. */
-export async function listarFila(): Promise<NotaDaFila[]> {
-  const { data, error } = await supabase.from('nfce').select(COLUNAS).eq('situacao', 'contingencia').order('dh_cont', { ascending: true, nullsFirst: false }).limit(200)
+export async function listarFila(lojaId: string): Promise<NotaDaFila[]> {
+  const { data, error } = await supabase.from('nfce').select(COLUNAS).eq('loja_id', lojaId).eq('situacao', 'contingencia').order('dh_cont', { ascending: true, nullsFirst: false }).limit(200)
   if (error) throw paraErroRpc(error)
   const notas = ((data ?? []) as unknown as Linha[]).map<NotaDaFila>((n) => ({
     id: n.id,

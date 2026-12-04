@@ -143,6 +143,16 @@ describe('N05 · janela "NFC-e emitida em contingência"', () => {
 })
 
 describe('N05 · Transmitir agora (FS-06)', () => {
+  test('a função diz autorizada e o banco ainda tem a nota na fila: não afirma que autorizou', async () => {
+    m.transmitirAgora.mockResolvedValue({ tipo: 'autorizada', resposta: AUTORIZADA })
+    m.listarFila.mockResolvedValue([N4823])
+    abrir()
+    await screen.findByTestId('n05-fila')
+    fireEvent.click(screen.getByTestId('n05-transmitir'))
+    expect(await screen.findByText('O sistema ainda não registrou a autorização')).toBeInTheDocument()
+    expect(screen.queryByText(/nota autorizada pela SEFAZ/)).not.toBeInTheDocument()
+  })
+
   test('transmite nota a nota, a mais antiga primeiro; autorizadas saem da fila e o resumo diz quantas', async () => {
     const ordem: string[] = []
     m.transmitirAgora.mockImplementation(async (id) => {

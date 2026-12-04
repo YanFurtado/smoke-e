@@ -28,7 +28,12 @@ export async function carregarDanfe(nfceId: string): Promise<DanfePronto> {
   if (nota.chave && xml.chave !== nota.chave) {
     throw new ErroRpc('xml_diferente', 'O XML guardado não é o desta nota. Chame o suporte fiscal antes de imprimir')
   }
-  return { nota, xml, xmlTexto, documento: documentoDanfe(xml, { colunas: configAtual().colunas }), vias: viasDoDanfe(xml) }
+  // autorizada no banco e XML guardado sem o protNFe (o arquivo novo não pôde ser gravado): o protocolo do banco é o da mesma chave
+  if (!xml.protocolo && nota.situacao !== 'contingencia' && nota.protocolo) {
+    xml.protocolo = nota.protocolo
+    xml.dhRecbto = xml.dhRecbto ?? nota.dhRecbto
+  }
+  return { nota, xml, xmlTexto, documento: documentoDanfe(xml, { colunas: configAtual().colunas, cancelada: nota.situacao === 'cancelada' }), vias: viasDoDanfe(xml) }
 }
 
 /** Imprime o Documento do DANFE na impressora do papel "danfe" (a do cupom, se a loja não tem uma só para o DANFE). */

@@ -231,6 +231,8 @@ export function criarServidorFalso(produtos: ProdutoFalso[] = PRODUTOS_TESTE, lo
         situacao: v.situacao,
         cliente_id: v.cliente?.id ?? null,
         cliente: v.cliente ? { ...v.cliente, telefone: null } : null,
+        // NFC-e: o banco copia o documento do cadastro para a nota (definir_cliente_venda, 1060); sem digitado neste servidor falso
+        cpf_na_nota: v.tipo === 'nfce' ? (v.cliente?.documento?.replace(/\D/g, '') ?? null) : null,
         qtd_itens: qtd(v),
         numero: v.numero,
         serie: v.tipo === 'nfce' ? 1 : 0,

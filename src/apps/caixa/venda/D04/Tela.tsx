@@ -525,8 +525,8 @@ export default function VendaEmAndamento() {
   const total = Number(detalhe?.total ?? atual?.total ?? 0)
   const qtdItens = detalhe?.qtd_itens ?? atual?.qtd_itens ?? 0
 
-  // Cupom fiscal: o documento que vai na nota é o digitado na venda (CPF na nota) ou, sem ele, o do cliente do F1
-  const documentoNota = nfce ? nfce.documentoDaNota(detalhe?.cpf_na_nota, detalhe?.cliente?.documento) : null
+  // Cupom fiscal: só vai na nota o que está em cpf_na_nota (o banco copia o do cliente do F1 para lá; "Tirar da nota" limpa)
+  const documentoNota = nfce ? nfce.documentoDaNota(detalhe?.cpf_na_nota) : null
   const clienteDoCupom = detalhe?.cliente
     ? { nome: detalhe.cliente.nome, documento: (nfce ? documentoNota?.texto : detalhe.cliente.documento) ?? undefined }
     : documentoNota

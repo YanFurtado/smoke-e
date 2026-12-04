@@ -102,7 +102,7 @@ export function deLinha(n: Linha): NotaEmitida {
     uf: n.loja?.uf ?? '',
     lojaSigla: n.loja?.codigo ?? '',
     cliente: n.venda?.cliente?.nome ?? null,
-    documento: n.venda?.cpf_na_nota ?? n.venda?.cliente?.documento ?? null,
+    documento: n.venda?.cpf_na_nota ?? null, // o do cadastro só vai na nota quando o banco o copia para cpf_na_nota
   }
 }
 

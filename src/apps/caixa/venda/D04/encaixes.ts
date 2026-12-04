@@ -62,7 +62,7 @@ export interface EncaixeNfce {
   FaixaNfce: ComponentType<PropsFaixaNfce>
   proximaDoTerminal: (terminalId: string) => Promise<ProximaNfce | null>
   tituloDoCupom: (p: ProximaNfce | null) => string
-  documentoDaNota: (cpfNaNota: string | null | undefined, documentoCliente: string | null | undefined) => { rotulo: string; texto: string } | null
+  documentoDaNota: (cpfNaNota: string | null | undefined) => { rotulo: string; texto: string } | null
   definirCpf: (vendaId: string, documento: string | null) => Promise<void>
 }
 export const NfceFiscal: EncaixeNfce | null = Object.values(import.meta.glob<EncaixeNfce>('../../fiscal/N01/index.ts', { eager: true }))[0] ?? null

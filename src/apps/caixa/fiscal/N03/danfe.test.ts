@@ -184,6 +184,22 @@ describe('DANFE NFC-e 80 mm (Documento)', () => {
     expect(documentoDanfe(n).blocos.filter((b) => b.tipo === 'corte')).toHaveLength(2)
   })
 
+  it('contingência já autorizada (XML com protocolo): uma via, com o protocolo, sem "Pendente de autorização"', () => {
+    const n = { ...lerNfce(xmlNfce({ contingencia: true })), protocolo: '126260000012345', dhRecbto: '2026-11-24T18:10:00-03:00' }
+    expect(viasDoDanfe(n)).toEqual(['consumidor'])
+    const t = texto(documentoDanfe(n))
+    expect(t).toContain('EMITIDA EM CONTINGÊNCIA')
+    expect(t).not.toContain('Pendente de autorização')
+    expect(t).not.toContain('Aguardando autorização')
+    expect(t).toContain('Protocolo de autorização 126260000012345')
+  })
+
+  it('cancelada: a reimpressão sai com a marca no alto e na área de mensagem', () => {
+    const t = texto(documentoDanfe(lerNfce(xmlNfce()), { cancelada: true }))
+    expect((t.match(/NFC-e CANCELADA/g) ?? []).length).toBe(2)
+    expect(texto(documentoDanfe(lerNfce(xmlNfce())))).not.toContain('CANCELADA')
+  })
+
   it('autorizada sai em uma via só', () => {
     const n = lerNfce(xmlNfce())
     expect(viasDoDanfe(n)).toEqual(['consumidor'])

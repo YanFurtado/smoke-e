@@ -10,7 +10,7 @@ import { dataHoraLocal, horaComSegundos, numeroNota } from '../_comum/formato'
 import { carregarDanfe, imprimirDocumentoDanfe, nomeDaImpressora, type DanfePronto } from './carregar'
 import { urlDanfe } from '../_comum/emissao'
 import { enviarXml } from './compartilhar'
-import { rotuloDaVia } from './danfe'
+import { rotuloDaVia, pendenteDeAutorizacao } from './danfe'
 
 export interface PreviaDanfeProps {
   nfceId: string
@@ -119,7 +119,7 @@ export function PreviaDanfe({ nfceId, aoFechar, rotuloFechar = 'Voltar' }: Previ
   const n = pronto?.xml
   const situacao = pronto ? (SITUACAO[pronto.nota.situacao] ?? { tom: 'apagado' as const, texto: pronto.nota.situacao }) : null
   const homologacao = n?.ambiente === 2
-  const contingencia = n?.tpEmis === 9
+  const contingencia = !!n && pendenteDeAutorizacao(n)
   const vias = pronto ? pronto.vias.map((v) => rotuloDaVia(v).replace('Via ', '')).join(' e ') : '—'
 
   return (

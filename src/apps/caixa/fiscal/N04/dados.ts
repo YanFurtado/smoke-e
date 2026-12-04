@@ -58,7 +58,7 @@ export async function listarNotas(lojaId: string, de: string, ate: string): Prom
     dhCont: n.dh_cont ?? null,
     total: Number(n.valor_total),
     cliente: n.venda?.cliente?.nome ?? null,
-    cpf: n.venda?.cpf_na_nota ?? n.venda?.cliente?.documento ?? null,
+    cpf: n.venda?.cpf_na_nota ?? null,
     temXml: !!n.xml_path,
     temDanfe: !!n.danfe_path,
   }))

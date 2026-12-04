@@ -2,6 +2,7 @@
 // Trava síncrona: dois cliques ou Enter duplo não disparam duas transmissões. A primeira nota sem resposta da SEFAZ para a rodada
 // (não adianta bater de novo em quem está fora do ar): as que não foram tentadas seguem "Aguardando".
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSessao } from '@/lib/sessao'
 import * as dados from './dados'
 import type { SituacaoDaLinha } from './regras'
 
@@ -24,6 +25,8 @@ export interface Fila {
 const plural = (n: number, um: string, varios: string) => (n === 1 ? um : varios)
 
 export function useFila(): Fila {
+  const { sessao } = useSessao()
+  const lojaId = sessao?.loja.id ?? null
   const [notas, setNotas] = useState<dados.NotaDaFila[] | null>(null)
   const [situacoes, setSituacoes] = useState<Record<string, SituacaoDaLinha>>({})
   const [erro, setErro] = useState<string | null>(null)
@@ -41,8 +44,9 @@ export function useFila(): Fila {
   }, [])
 
   const recarregar = useCallback(async () => {
+    if (!lojaId) return
     try {
-      const n = await dados.listarFila()
+      const n = await dados.listarFila(lojaId)
       if (!viva.current) return
       ultimas.current = n
       setNotas(n)
@@ -50,7 +54,7 @@ export function useFila(): Fila {
     } catch (e) {
       if (viva.current) setErro(dados.mensagemDeErro(e))
     }
-  }, [])
+  }, [lojaId])
 
   useEffect(() => {
     void recarregar()
@@ -65,6 +69,7 @@ export function useFila(): Fila {
     emVoo.current = true
     setTransmitindo(true)
     setResumo(null)
+    const ditas = new Set<string>()
     let autorizadas = 0
     let encerradas = 0
     let parouSemResposta = false
@@ -76,6 +81,7 @@ export function useFila(): Fila {
         const r = await dados.transmitirAgora(nota.id)
         if (r.tipo === 'autorizada') {
           autorizadas += 1
+          ditas.add(nota.id)
           marcar(nota.id, { tipo: 'autorizada' })
         } else if (r.tipo === 'encerrada') {
           encerradas += 1
@@ -107,6 +113,12 @@ export function useFila(): Fila {
       emVoo.current = false
       if (viva.current) setTransmitindo(false)
       await recarregar()
+      // quem diz "autorizada" é o banco: a nota que a função disse autorizada e continua na fila não foi registrada
+      const sobrou = ultimas.current.filter((n) => ditas.has(n.id))
+      if (viva.current && sobrou.length) {
+        for (const n of sobrou) marcar(n.id, { tipo: 'erro', motivo: 'A SEFAZ respondeu, mas o sistema ainda não registrou a autorização' })
+        if (!problema) setResumo({ tom: 'erro', titulo: 'O sistema ainda não registrou a autorização', texto: 'Transmita de novo em instantes: a SEFAZ é consultada antes e a nota não é enviada duas vezes.' })
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recarregar])

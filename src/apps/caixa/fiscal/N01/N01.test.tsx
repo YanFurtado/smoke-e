@@ -139,7 +139,10 @@ beforeEach(() => {
   estado.srv = criarServidorFalso()
   for (const k of Object.keys(cpfs)) delete cpfs[k]
   const detalhe = estado.srv.detalhe.bind(estado.srv)
-  estado.srv.detalhe = (id: string) => ({ ...detalhe(id), cpf_na_nota: cpfs[id] ?? null })
+  estado.srv.detalhe = (id: string) => {
+    const d = detalhe(id)
+    return { ...d, cpf_na_nota: id in cpfs ? cpfs[id] : d.cpf_na_nota }
+  }
   m.proximaDoTerminal.mockReset().mockResolvedValue({ serie: 1, numero: 4823 })
   m.listarAguardando.mockReset().mockResolvedValue([])
   m.definirCpf.mockReset().mockImplementation(async (vendaId, documento) => {

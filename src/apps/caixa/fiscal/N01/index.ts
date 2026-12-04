@@ -5,7 +5,7 @@
 //   JanelaEmitindoNfce   a N02: a D04 abre no lugar da pré-visualização do cupom DAV (D10) quando o finalizar_venda devolve a NFC-e
 //   proximaDoTerminal    série e número que o terminal mostra no cupom ("próxima NFC-e"); o número de verdade sai no finalizar_venda
 //   tituloDoCupom        "Cupom fiscal · próxima série 1 · nº 4.823"
-//   documentoDaNota      CPF/CNPJ que vai na nota (o informado na venda ou o do cliente do F1): { rotulo: 'CPF na nota', texto }
+//   documentoDaNota      CPF/CNPJ que vai na nota (vendas.cpf_na_nota): { rotulo: 'CPF na nota', texto }
 //   definirCpf           grava (ou tira, com null) o CPF/CNPJ na venda aberta (definir_cpf_nota)
 export { FaixaNfce, type FaixaNfceProps, type RetomadaNfce } from './FaixaNfce'
 export { JanelaEmitindoNfce, type ComoFechou, type NfceEmitida } from '../N02'

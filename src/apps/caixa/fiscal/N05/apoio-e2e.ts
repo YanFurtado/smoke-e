@@ -76,9 +76,10 @@ export const AUTORIZADA_FALSA: RespostaFalsa = {
  */
 export async function simularFila(page: Page, o: OpcoesSimularFila = {}, unica: () => unknown = () => notaRest(NOTA_CONTINGENCIA)): Promise<{ transmitidas: () => string[] }> {
   const transmitidas: string[] = []
+  const autorizadas = new Set<string>() // como o banco: a nota autorizada sai da fila
   await page.route(/\/rest\/v1\/nfce\?/, (r) => {
     const url = r.request().url()
-    const fila = typeof o.fila === 'function' ? o.fila() : (o.fila ?? FILA_REST)
+    const fila = typeof o.fila === 'function' ? o.fila() : (o.fila ?? FILA_REST).filter((n) => !autorizadas.has(n.id))
     return responder(r, /situacao=eq\.contingencia/.test(url) ? fila : unica())
   })
   await page.route(/\/functions\/v1\/fiscal-transmitir/, (r) => {
@@ -86,6 +87,7 @@ export async function simularFila(page: Page, o: OpcoesSimularFila = {}, unica: 
     const id = (r.request().postDataJSON() as { nfce_id: string }).nfce_id
     transmitidas.push(id)
     const f = o.transmitir ? o.transmitir(id) : { ...AUTORIZADA_FALSA, corpo: { ...(AUTORIZADA_FALSA.corpo as object), nfce_id: id } }
+    if ((f.corpo as { situacao?: string } | null)?.situacao === 'autorizada') autorizadas.add(id)
     return responder(r, f.corpo, f.status)
   })
   return { transmitidas: () => transmitidas }

@@ -44,12 +44,11 @@ export function mascararDocumento(texto: string): string {
   return d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2')
 }
 
-/** O documento que vai na nota (o informado na venda ou, sem ele, o do cliente do F1), formatado, com o rótulo do cupom ("CPF na nota"). */
+/** O documento que vai na nota (vendas.cpf_na_nota: o digitado, ou o do cliente do F1 que o banco copiou), formatado, com o rótulo do cupom ("CPF na nota"). */
 export function documentoDaNota(
   cpfNaNota: string | null | undefined,
-  documentoCliente: string | null | undefined,
 ): { rotulo: string; texto: string } | null {
-  const texto = documentoFormatado(cpfNaNota) ?? documentoFormatado(documentoCliente)
+  const texto = documentoFormatado(cpfNaNota)
   return texto ? { rotulo: `${rotuloDocumento(texto)} na nota`, texto } : null
 }
 

@@ -40,11 +40,11 @@ describe('N01 · CPF e CNPJ na nota', () => {
     expect(soDigitos('123.456.789-09')).toBe('12345678909')
   })
   test('o documento da nota é o informado na venda; sem ele, o do cliente do F1', () => {
-    expect(documentoDaNota('12345678909', '98765432100')).toEqual({ rotulo: 'CPF na nota', texto: '123.456.789-09' })
-    expect(documentoDaNota(null, '123.456.789-09')).toEqual({ rotulo: 'CPF na nota', texto: '123.456.789-09' })
-    expect(documentoDaNota('11222333000181', null)).toEqual({ rotulo: 'CNPJ na nota', texto: '11.222.333/0001-81' })
-    expect(documentoDaNota(null, null)).toBeNull()
-    expect(documentoDaNota('', undefined)).toBeNull()
+    expect(documentoDaNota('12345678909')).toEqual({ rotulo: 'CPF na nota', texto: '123.456.789-09' })
+    expect(documentoDaNota('123.456.789-09')).toEqual({ rotulo: 'CPF na nota', texto: '123.456.789-09' })
+    expect(documentoDaNota('11222333000181')).toEqual({ rotulo: 'CNPJ na nota', texto: '11.222.333/0001-81' })
+    expect(documentoDaNota(null)).toBeNull()
+    expect(documentoDaNota('')).toBeNull()
   })
 })
 

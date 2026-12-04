@@ -3,7 +3,7 @@
 //
 // Tudo sai do XML da nota (xml.ts). Regras de papel que isto carrega:
 //  - homologação (tpAmb 2): "EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO / SEM VALOR FISCAL" no alto e na área de mensagem fiscal;
-//  - contingência offline (tpEmis 9): "EMITIDA EM CONTINGÊNCIA / Pendente de autorização", sem protocolo, e duas vias (consumidor e
+//  - contingência offline (tpEmis 9) ainda sem protocolo: "EMITIDA EM CONTINGÊNCIA / Pendente de autorização" e duas vias (consumidor e
 //    estabelecimento). Duas vias é a regra do MOC para a contingência off-line; a confirmação para a UF (PE) é do contador;
 //  - Lei 12.741: o total vem de vTotTrib e o detalhe (federal, estadual, municipal, fonte IBPT) do infCpl que o serviço fiscal escreve;
 //  - o QR Code já vem pronto do XML (infNFeSupl/qrCode): nada de CSC aqui.
@@ -16,6 +16,11 @@ export type ViaDoDanfe = 'consumidor' | 'estabelecimento'
 /** Em que a nota foi emitida, como o papel diz. */
 export const MARCA_HOMOLOGACAO = ['EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO', 'SEM VALOR FISCAL']
 export const MARCA_CONTINGENCIA = ['EMITIDA EM CONTINGÊNCIA', 'Pendente de autorização']
+/** Reimpressão de nota cancelada: sem a marca o papel passaria por nota válida. */
+export const MARCA_CANCELADA = ['NFC-e CANCELADA', 'SEM VALOR FISCAL']
+
+/** Saiu em contingência e a SEFAZ ainda não autorizou. Depois de transmitida e autorizada, o XML tem o protocolo e o papel o mostra. */
+export const pendenteDeAutorizacao = (n: Pick<NfceDoXml, 'tpEmis' | 'protocolo'>) => n.tpEmis === 9 && !n.protocolo
 
 const FORMAS: Record<string, string> = {
   '01': 'Dinheiro',
@@ -86,9 +91,9 @@ export function separarInformacoes(infCpl: string | null): InformacoesDaNota {
   return { complementares, tributos }
 }
 
-/** As vias que saem na impressora: uma, ou duas na contingência offline. */
-export function viasDoDanfe(n: Pick<NfceDoXml, 'tpEmis'>): ViaDoDanfe[] {
-  return n.tpEmis === 9 ? ['consumidor', 'estabelecimento'] : ['consumidor']
+/** As vias que saem na impressora: uma, ou duas na contingência offline ainda pendente. */
+export function viasDoDanfe(n: Pick<NfceDoXml, 'tpEmis' | 'protocolo'>): ViaDoDanfe[] {
+  return pendenteDeAutorizacao(n) ? ['consumidor', 'estabelecimento'] : ['consumidor']
 }
 
 export const rotuloDaVia = (via: ViaDoDanfe) => (via === 'consumidor' ? 'Via consumidor' : 'Via estabelecimento')
@@ -104,6 +109,8 @@ export function linhasDaChave(chave: string): [string, string] {
 export interface OpcoesDanfe {
   via?: ViaDoDanfe
   colunas?: number
+  /** O banco diz que a nota está cancelada (o XML autorizado não diz). */
+  cancelada?: boolean
 }
 
 /** Uma via do DANFE NFC-e. */
@@ -112,7 +119,8 @@ export function montarDanfe(n: NfceDoXml, opcoes: OpcoesDanfe = {}): Documento {
   const via = opcoes.via ?? 'consumidor'
   const colunas = opcoes.colunas ?? COLUNAS_80MM
   const homologacao = n.ambiente === 2
-  const contingencia = n.tpEmis === 9
+  const contingencia = pendenteDeAutorizacao(n)
+  const cancelada = opcoes.cancelada === true
   const recuo = '    '
   const doc = criarDocumento({ colunas, titulo: `DANFE NFC-e ${formatar.numero(n.numero, 9)}` })
 
@@ -134,7 +142,9 @@ export function montarDanfe(n: NfceDoXml, opcoes: OpcoesDanfe = {}): Documento {
   doc.centro().linha('Documento Auxiliar da Nota Fiscal de Consumidor Eletrônica')
   doc.linha('Não permite aproveitamento de crédito de ICMS')
   if (homologacao) marca(MARCA_HOMOLOGACAO)
+  if (cancelada) marca(MARCA_CANCELADA)
   if (contingencia) marca(MARCA_CONTINGENCIA)
+  else if (n.tpEmis === 9) marca(MARCA_CONTINGENCIA.slice(0, 1))
   doc.esquerda().separador()
 
   // itens -------------------------------------------------------------------------------------
@@ -171,6 +181,9 @@ export function montarDanfe(n: NfceDoXml, opcoes: OpcoesDanfe = {}): Documento {
   for (const c of info.complementares) doc.linha(c)
   if (homologacao) {
     doc.centro().negrito().linha(MARCA_HOMOLOGACAO.join(' - ')).negrito(false).esquerda()
+  }
+  if (cancelada) {
+    doc.centro().negrito().linha(MARCA_CANCELADA.join(' - ')).negrito(false).esquerda()
   }
   if (contingencia) {
     doc.centro().negrito().linha(MARCA_CONTINGENCIA.join(' - ')).negrito(false).esquerda()
@@ -217,7 +230,7 @@ export function montarDanfe(n: NfceDoXml, opcoes: OpcoesDanfe = {}): Documento {
 }
 
 /** O que vai para o papel: uma via, ou as duas juntas (contingência offline), num trabalho só. */
-export function documentoDanfe(n: NfceDoXml, opcoes: { colunas?: number } = {}): Documento {
-  const docs = viasDoDanfe(n).map((via) => montarDanfe(n, { via, colunas: opcoes.colunas }))
+export function documentoDanfe(n: NfceDoXml, opcoes: { colunas?: number; cancelada?: boolean } = {}): Documento {
+  const docs = viasDoDanfe(n).map((via) => montarDanfe(n, { ...opcoes, via }))
   return docs.length === 1 ? docs[0] : juntarDocumentos(docs, docs[0].titulo)
 }
