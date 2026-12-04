@@ -6,7 +6,7 @@
     2. resposta perdida (sem conexão, erro do servidor): a tela não afirma nada. Lê o banco de novo e só então diz se
        gravou, se não gravou ou que não deu para conferir (e, nesse caso, não deixa repetir às cegas).
 */
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { ErroRpc } from '@/lib/rpc'
 
 /**
@@ -45,3 +45,27 @@ export function useTrava(): Trava {
 
 /** Texto padrão quando não foi possível conferir se a gravação aconteceu. */
 export const TEXTO_NAO_CONFERIU = 'Não foi possível confirmar se foi gravado. Confira a lista antes de tentar de novo.'
+
+export type ResultadoAcao<T> = { ok: true; valor: T } | { ok: false; erro: unknown }
+
+/**
+ * Uma gravação por vez: `rodar(fn)` pega a trava, chama `fn`, devolve `{ ok, valor }` ou `{ ok: false, erro }` e solta a trava.
+ * Devolve null (sem chamar nada) se já havia uma gravação em andamento. `gravando` serve para desabilitar e rotular botões.
+ */
+export function useAcao() {
+  const trava = useTrava()
+  const [gravando, setGravando] = useState(false)
+  async function rodar<T>(fn: () => Promise<T>): Promise<ResultadoAcao<T> | null> {
+    if (!trava.pegar()) return null
+    setGravando(true)
+    try {
+      return { ok: true, valor: await fn() }
+    } catch (erro) {
+      return { ok: false, erro }
+    } finally {
+      trava.soltar()
+      setGravando(false)
+    }
+  }
+  return { gravando, rodar }
+}

@@ -130,5 +130,9 @@ export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
   })
   const pagarConta = await simularRpc(page, 'pagar_conta', null)
   const salvarConta = await simularRpc(page, 'salvar_conta_pagar', 'cp-novo')
-  return { sessao, geral, financeiro, pedidos, pedido, equipe, atualizar, pedidosTrocados, pagarConta, salvarConta }
+  // Equipe (O06): gravações simuladas, só guardam o que a tela mandou
+  const salvarColaborador = await simularRpc(page, 'salvar_colaborador', 'c-novo')
+  const salvarTarefa = await simularRpc(page, 'salvar_tarefa', 't-novo')
+  const pagarComissoes = await simularRpc(page, 'pagar_comissoes', 29.57)
+  return { sessao, geral, financeiro, pedidos, pedido, equipe, atualizar, pedidosTrocados, pagarConta, salvarConta, salvarColaborador, salvarTarefa, pagarComissoes }
 }
