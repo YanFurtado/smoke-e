@@ -46,7 +46,10 @@ test('O03 · pagar uma conta: escolhe a conta de saída e grava pela RPC', { tag
   if (toque) await botao.tap()
   else await botao.click()
   const j = page.getByRole('dialog', { name: 'Pagar conta' })
-  await expect(j.getByRole('combobox', { name: 'Sai de qual conta' })).toHaveValue('conta-pnz-banco')
+  const saida = j.getByRole('combobox', { name: 'Sai de qual conta' })
+  await expect(j.getByRole('option', { name: 'Banco PNZ' })).toBeAttached()
+  await expect(saida).toHaveValue('') // com duas contas na loja, quem paga escolhe
+  await saida.selectOption('conta-pnz-banco')
   await expect(j.getByLabel('Valor a pagar (R$)')).toHaveValue('2150,00')
   await capturarTela(page, 'O03-pagar', testInfo, { paginaInteira: false })
   if (toque) await j.getByRole('button', { name: 'Pagar', exact: true }).tap()

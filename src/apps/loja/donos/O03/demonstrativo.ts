@@ -6,8 +6,24 @@
 */
 import type { DonosFinanceiro } from '@/lib/rpc'
 
-const cent = (n: unknown) => Math.round((Number(n) || 0) * 100)
+const cent = (n: unknown) => Math.round(Number(n) * 100)
 const reais = (c: number) => c / 100
+
+const CAMPOS_DINHEIRO = ['receita_bruta', 'descontos', 'receita', 'custo_produtos', 'despesas', 'comissoes_a_pagar'] as const
+
+/**
+ * Confere o que o banco devolveu antes de mostrar: dinheiro que não é número, ou lista que não veio, é erro de leitura
+ * (a tela mostra o erro e "Tentar de novo"), nunca R$ 0,00.
+ */
+export function validarFinanceiro(f: DonosFinanceiro | null | undefined): DonosFinanceiro {
+  const ruim = () => new Error('O banco devolveu o financeiro incompleto. Tente de novo')
+  if (!f || typeof f !== 'object') throw ruim()
+  for (const c of CAMPOS_DINHEIRO) if (typeof f[c] !== 'number' || !Number.isFinite(f[c])) throw ruim()
+  if (!Array.isArray(f.despesas_por_categoria) || !Array.isArray(f.a_pagar)) throw ruim()
+  if (f.a_pagar.some((c) => typeof c.valor !== 'number' || !Number.isFinite(c.valor) || !c.id || !c.vencimento)) throw ruim()
+  if (f.despesas_por_categoria.some((c) => typeof c.total !== 'number' || !Number.isFinite(c.total))) throw ruim()
+  return f
+}
 
 export interface Demonstrativo {
   bruta: number
