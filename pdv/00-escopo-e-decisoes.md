@@ -55,6 +55,11 @@ Regras menores decididas na revisão das telas:
 - Recibo que substitui outro: o número novo no topo e "SUBSTITUI O RECIBO Nº" logo abaixo.
 - A aba Transferências fica dentro de Estoque (a especificação a chama de aba).
 
+## Decisões de 03/12/2026
+
+- **Senha:** no mínimo **6 dígitos para todos** (Abrir caixa, Senha do supervisor e Entrar no HOST). Substitui os 4 dígitos da especificação. Vale na próxima troca de senha; as já gravadas continuam.
+- **Supervisor de caixa:** mantém `estoque.transferir`, `estoque.entrada` e `estoque.saida`, porque repor a Frente é tarefa dele.
+
 ## O que ainda depende de fora
 
 | Item | Quem | Para quando |
