@@ -119,9 +119,10 @@ select is(pg_temp.tenta(format($$select public.cancelar_venda_finalizada(%L, 'cl
 select is(pg_temp.tenta(format($$select public.autorizar('venda.cancelar_finalizada', %L, '111111')$$, pg_temp.uid('arthur'))),
   'Só Administrador, Gerente ou Supervisor de caixa podem autorizar [sem_direito]',
   'CX-03 · operador não autoriza a si mesmo (perfil sem direito)');
-select is(pg_temp.tenta(format($$select public.autorizar('venda.cancelar_finalizada', %L, '000000')$$, pg_temp.uid('bruno'))),
-  'Senha incorreta [senha_incorreta]',
-  'CX-03 · senha errada do supervisor: "Senha incorreta"');
+-- senha errada não lança exceção (1000): devolve null e grava a tentativa; o wrapper de src/lib/rpc vira ErroRpc('senha_incorreta', 'Senha incorreta')
+select is((select public.autorizar('venda.cancelar_finalizada', pg_temp.uid('bruno'), '000000') is null),
+  true,
+  'CX-03 · senha errada do supervisor: devolve null (o wrapper mostra "Senha incorreta")');
 select is(pg_temp.tenta(format($$select public.cancelar_venda_finalizada(%L, 'cliente_desistiu', null, %L)$$, pg_temp.c('va'),
   public.autorizar('venda.devolucao_autorizar', pg_temp.uid('bruno'), '111111'))),
   'Autorização inválida. Peça a senha de novo [token_invalido]',
