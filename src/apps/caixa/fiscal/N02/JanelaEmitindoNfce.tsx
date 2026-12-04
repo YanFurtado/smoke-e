@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Aviso, Botao, Icone, Janela, Situacao, cx, reais, useTeclas } from '@/ui'
+import { JanelaContingencia } from '../N05'
 import { JanelaRejeicao } from '../N07'
 import { DIVERGENCIA, emitirNfce, lerNota, urlDanfe, type NotaEmitida, type ResultadoEmissao } from '../_comum/emissao'
 import { chaveEmBlocos, documentoFormatado, horaComSegundos, nomeDoAmbiente, numeroNota, rotuloDocumento } from '../_comum/formato'
@@ -234,6 +235,28 @@ function JanelaAberta({ nfceId, vendaId, aoEmitida, aoFechar }: JanelaEmitindoNf
     sair(pronta ? 'emitida' : fase === 'encerrada' ? 'cancelada' : 'aguardando')
   }
 
+  // Nota que saiu em contingência (tpEmis 9): a N05 mostra a fila de transmissão e o prazo de 24 h. A impressão do DANFE continua daqui.
+  if (pronta && contingencia) {
+    return (
+      <JanelaContingencia
+        aberta
+        nfceId={nfceId}
+        aoFechar={fechar}
+        impressao={
+          impressao
+            ? {
+                estado: impressao,
+                falha: falha,
+                aviso: erroPdf ?? avisoImpressao,
+                aoImprimir: impressaoDanfe ? () => void imprimir() : undefined,
+                aoAbrirPdf: nota?.danfePath ? () => void abrirPdf() : undefined,
+              }
+            : undefined
+        }
+      />
+    )
+  }
+
   return (
     <Janela
       aberta
@@ -290,11 +313,6 @@ function JanelaAberta({ nfceId, vendaId, aoEmitida, aoFechar }: JanelaEmitindoNf
           </Aviso>
         ) : (
           <>
-            {pronta && contingencia && (
-              <Aviso tom="aviso" titulo={`A ${sefaz} não respondeu: a nota saiu em contingência offline (tpEmis 9)`}>
-                A venda não parou. A nota ainda não foi transmitida à SEFAZ: o prazo é de 24 h, contado da hora em que entrou em contingência.
-              </Aviso>
-            )}
             <ol aria-label="Etapas da emissão" className="flex flex-col gap-5">
               <Passo
                 estado={emitindo ? 'andando' : 'feito'}

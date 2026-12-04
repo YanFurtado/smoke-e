@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { definirSessaoTeste, TERMINAL_01 } from '@/lib/sessao/testes'
 import * as emissao from '../_comum/emissao'
+import * as n05 from '../N05/dados'
 import * as n07 from '../N07/dados'
 import { NOTA as NOTA_N07 } from '../N07/exemplo'
 import { CHAVE, NFCE_ID, NOTA_AUTORIZADA, NOTA_CONTINGENCIA, NOTA_PENDENTE, VENDA_ID } from './exemplo'
@@ -33,8 +34,12 @@ vi.mock('../N07/dados', async (orig) => ({
   listarAdministradores: vi.fn(),
   pedirTokenAdministrador: vi.fn(),
 }))
+// A fila da N05 e o DANFE da N03 (a janela de contingência os lê): aqui só a fila, com a própria nota.
+vi.mock('../N05/dados', async (orig) => ({ ...(await orig<typeof import('../N05/dados')>()), listarFila: vi.fn(), transmitirAgora: vi.fn() }))
+vi.mock('../N03', async (orig) => ({ ...(await orig<typeof import('../N03')>()), carregarDanfe: vi.fn().mockRejectedValue(new Error('sem prévia no teste')) }))
 const m = vi.mocked(emissao)
 const m07 = vi.mocked(n07)
+const m05 = vi.mocked(n05)
 
 beforeEach(() => {
   encaixe.atual = null
@@ -42,6 +47,7 @@ beforeEach(() => {
   m.lerNota.mockResolvedValue(structuredClone(NOTA_PENDENTE))
   m.emitirNfce.mockResolvedValue({ tipo: 'emitida', nota: structuredClone(NOTA_AUTORIZADA) })
   m07.carregarNota.mockResolvedValue(structuredClone(NOTA_N07))
+  m05.listarFila.mockResolvedValue([])
 })
 afterEach(() => vi.clearAllMocks())
 
@@ -138,15 +144,21 @@ describe('N02 · Emitindo e autorizada', () => {
     abrirJanela.mockRestore()
   })
 
-  test('FS-06 · contingência: título, aviso de 24 h e a chave; a venda não parou', async () => {
+  test('FS-06 · contingência: a N05 assume (aviso, fila e prazo de 24 h); a venda não parou; Enter continua', async () => {
     m.emitirNfce.mockResolvedValue({ tipo: 'emitida', nota: structuredClone(NOTA_CONTINGENCIA) })
-    const { aoEmitida } = abrir()
+    m.lerNota.mockResolvedValue(structuredClone(NOTA_CONTINGENCIA))
+    m05.listarFila.mockResolvedValue([
+      { id: NFCE_ID, serie: 1, numero: 4823, chave: CHAVE, dhEmi: NOTA_CONTINGENCIA.dhEmi, dhCont: NOTA_CONTINGENCIA.dhCont, total: 95, cstat: null, xmotivo: null, ambiente: 2, motivoContingencia: null },
+    ])
+    const { aoEmitida, aoFechar } = abrir()
     const janela = await screen.findByRole('dialog', { name: 'NFC-e emitida em contingência' })
-    expect(janela).toHaveTextContent('A SEFAZ-PE não respondeu: a nota saiu em contingência offline (tpEmis 9)')
-    expect(janela).toHaveTextContent('o prazo é de 24 h')
-    expect(screen.getByTestId('n02-passo-resposta')).toHaveTextContent('Emitida em contingência')
-    expect(screen.getByTestId('n02-chave')).toBeInTheDocument()
+    expect(janela).toHaveTextContent('A SEFAZ-PE não respondeu')
+    expect(janela).toHaveTextContent('a nota saiu em contingência offline (tpEmis 9)')
+    expect(await within(janela).findByTestId('n05-fila')).toBeInTheDocument()
+    expect(within(janela).getByTestId('n05-prazo-regra')).toHaveTextContent('prazo de até 24 h por nota · a confirmar')
     expect(aoEmitida).toHaveBeenCalledWith(expect.objectContaining({ situacao: 'contingencia' }))
+    fireEvent.click(within(janela).getByRole('button', { name: /Continuar/ }))
+    expect(aoFechar).toHaveBeenCalledWith('emitida')
   })
 
   test('P15 · nota cancelada: não há o que emitir; Entendi fecha como "cancelada"', async () => {
