@@ -5,7 +5,6 @@
 //   importar_dav_nfce   DAV vira NFC-e na série do terminal; o DAV passa a "Importado"
 //   fiscal-emitir       emite a NFC-e importada (mesma função da N07); fiscal-arquivo abre o DANFE
 import { importarDavNfce, proximaNfce, vendaDetalhe, vendasEmitidas, type VendaDetalhe } from '@/lib/rpc'
-import { supabase } from '@/lib/supabase/cliente'
 import { ErroRpc } from '@/lib/rpc'
 import { emitirDeNovo, type RespostaEmissao } from '../N07/dados'
 
@@ -64,9 +63,5 @@ export function emitir(nfceId: string): Promise<RespostaEmissao> {
   return emitirDeNovo(nfceId)
 }
 
-/** URL assinada (2 min) do DANFE, pela função fiscal-arquivo (o bucket é privado). */
-export async function urlDanfe(nfceId: string): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('fiscal-arquivo', { body: { nfce_id: nfceId, tipo: 'danfe' } })
-  if (error || !(data as { url?: string } | null)?.url) throw new ErroRpc('danfe_indisponivel', 'DANFE indisponível agora. Tente de novo')
-  return (data as { url: string }).url
-}
+// URL assinada (2 min) do DANFE, pela função fiscal-arquivo: a mesma da N02 (../_comum/emissao.ts).
+export { urlDanfe } from '../_comum/emissao'

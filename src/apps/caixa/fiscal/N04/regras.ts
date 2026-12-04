@@ -102,32 +102,14 @@ export function chaveCurta(chave: string | null): string {
   return `… ${f.slice(0, 4)} ${f.slice(4)}`
 }
 
-/** Chave inteira em blocos de 4. */
-export function chaveEmBlocos(chave: string): string {
-  return chave.replace(/(\d{4})(?=\d)/g, '$1 ')
-}
-
-export function numeroNota(n: number): string {
-  return n.toLocaleString('pt-BR')
-}
+// Formatos compartilhados com a N02, a N03, a N05, a N07 e a N08.
+export { chaveEmBlocos, dataHoraLocal, horaLocal, numeroNota } from '../_comum/formato'
 
 export function cpfMascarado(doc: string | null): string | null {
   if (!doc) return null
   if (doc.length === 11) return `${doc.slice(0, 3)}.${doc.slice(3, 6)}.${doc.slice(6, 9)}-${doc.slice(9)}`
   if (doc.length === 14) return `${doc.slice(0, 2)}.${doc.slice(2, 5)}.${doc.slice(5, 8)}/${doc.slice(8, 12)}-${doc.slice(12)}`
   return doc
-}
-
-export function horaLocal(iso: string | null): string {
-  if (!iso) return '—'
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Recife', hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
-}
-
-export function dataHoraLocal(iso: string | null): string {
-  if (!iso) return '—'
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Recife', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    .format(new Date(iso))
-    .replace(',', '')
 }
 
 /** O que cada nota deixa fazer agora. Cancelar: só nota autorizada; o prazo, a justificativa e a senha quem confere é o banco (N06). */
