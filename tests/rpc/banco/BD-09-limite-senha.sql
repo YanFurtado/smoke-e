@@ -1,11 +1,11 @@
 -- BD-09 · limite de tentativas de senha (autorizar, abrir_caixa) e trava do colaborador_entrar
 -- requer: public.autorizar(text, uuid, text, text), public.abrir_caixa(uuid, text, numeric), public.colaborador_entrar(text, text, text),
---         public.tentativas_senha, interno.senha_tentar(uuid, uuid, text, text)   (migração 1000)
+--         public.tentativas_senha, interno.senha_tentar(uuid, uuid, text, text)   (migrações 1000 e 1050)
 --
 -- Dados: BD-08 (PNZ, Terminal 01 de arthur, supervisores bruno e gerente, admin.teste). Tudo some no rollback.
 -- Relógio: app.agora fixo e deslocado a cada cenário, para um cenário não contar as falhas do outro (janela de 15 minutos).
 -- A concorrência real (várias conexões ao mesmo tempo) fica em BD-09-senha-concorrente.ts.
-select plan(33);
+select plan(38);
 
 set local app.agora = '2026-12-03 10:00:00-03';
 
@@ -129,12 +129,27 @@ select is(pg_temp.tentar('faturista', 'admin.teste', '111111'), 'token', 'BD-09 
 
 -- ───────── E · abrir_caixa e autorizar somam no mesmo contador ─────────
 set local app.agora = '2026-12-03 16:00:00-03';
-select is((select array_agg(pg_temp.tentar_abrir('admin.teste', pg_temp.c('t1')::uuid, '000000')) from generate_series(1, 3)),
+-- terminal novo, de um supervisor (o alvo precisa poder abrir caixa E autorizar; o Terminal 01 pode estar com o caixa aberto)
+with novo as (
+  insert into public.terminais (loja_id, numero, serie_nfce, usuario_fixo_id)
+  select id, 97, 97, pg_temp.uid('gerente') from public.lojas where codigo = 'PNZ' returning id
+) insert into ctx select 't97', id from novo;
+select is((select array_agg(pg_temp.tentar_abrir('admin.teste', pg_temp.c('t97')::uuid, '000000')) from generate_series(1, 3)),
   array['null', 'null', 'null'], 'BD-09 · abrir_caixa com senha errada devolve null (não lança exceção)');
-select is(pg_temp.rodar(2, 'admin.teste', 'arthur', '000000'), array['null', 'null'], 'BD-09 · autorizar contra o mesmo usuário soma no mesmo contador (3 + 2)');
-select is(pg_temp.tentar_abrir('admin.teste', pg_temp.c('t1')::uuid, '111111'), 'Muitas tentativas. Aguarde 15 minutos [muitas_tentativas]',
+select is(pg_temp.rodar(2, 'admin.teste', 'gerente', '000000'), array['null', 'null'], 'BD-09 · autorizar contra o mesmo usuário soma no mesmo contador (3 + 2)');
+select is(pg_temp.tentar_abrir('admin.teste', pg_temp.c('t97')::uuid, '111111'), 'Muitas tentativas. Aguarde 15 minutos [muitas_tentativas]',
   'BD-09 · o 6º no abrir_caixa, com a senha certa, é bloqueado');
-select is(pg_temp.tentar('admin.teste', 'arthur', '111111'), 'Muitas tentativas. Aguarde 15 minutos [muitas_tentativas]', 'BD-09 · e o autorizar do mesmo par também');
+select is(pg_temp.tentar('admin.teste', 'gerente', '111111'), 'Muitas tentativas. Aguarde 15 minutos [muitas_tentativas]', 'BD-09 · e o autorizar do mesmo par também');
+
+-- ───────── E2 · a recusa vem antes da senha (1050): não denuncia a senha certa e não gasta tentativa ─────────
+set local app.agora = '2026-12-03 17:00:00-03';
+select is(pg_temp.tentar('diego', 'arthur', '111111'), pg_temp.tentar('diego', 'arthur', '000000'),
+  'BD-09 · alvo sem direito de autorizar: a resposta é a mesma com a senha certa e com a errada');
+select is(pg_temp.erradas('diego', 'arthur'), 0::bigint, 'BD-09 · e a senha errada contra esse alvo não gravou tentativa');
+select is(pg_temp.tentar_abrir('ana', pg_temp.c('t97')::uuid, '111111'), 'caixa', 'BD-09 · o caixa do terminal novo abre com a senha certa');
+select is(pg_temp.tentar_abrir('ana', pg_temp.c('t97')::uuid, '111111'), pg_temp.tentar_abrir('ana', pg_temp.c('t97')::uuid, '000000'),
+  'BD-09 · caixa já aberto: a resposta é a mesma com a senha certa e com a errada');
+select is(pg_temp.erradas('ana', 'gerente'), 8::bigint, 'BD-09 · e o caixa já aberto não gravou erro novo (seguem os 8 do cenário B)');
 
 -- ───────── F · senha em branco não é tentativa ─────────
 set local app.agora = '2026-12-03 18:00:00-03';

@@ -193,8 +193,14 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
     if (campoValor.current && document.activeElement === campoValor.current) campoValor.current.select()
   }, [sugestao])
 
+  // Enter antes de as formas carregarem: fica guardado e lança quando elas chegam (perdido, o operador acha que lançou).
+  const enterGuardado = useRef(false)
   const lancar = async () => {
-    if (!forma) return
+    if (!forma) {
+      enterGuardado.current = formas === null
+      return
+    }
+    enterGuardado.current = false
     const valor = lerDinheiro(valorTexto)
     const recusa = recusaDoPagamento(forma, valor, r, pagamentos)
     if (recusa) {
@@ -233,6 +239,14 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
     // na hora, nunca num quadro depois: no Chromium select() também dá foco e roubaria o foco do Sim/Não aberto logo em seguida
     campoValor.current?.focus()
   }
+
+  useLayoutEffect(() => {
+    if (!forma || !enterGuardado.current) return
+    enterGuardado.current = false
+    if (!quitado && forma.tipo === 'dinheiro') void lancar()
+    // só quando as formas chegam: o valor é o que está no campo neste momento
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forma])
 
   const remover = (chave: string) => {
     setPagamentos((ps) => ps.filter((p) => p.chave !== chave))
@@ -433,6 +447,7 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
               onChange={(e) => {
                 setValorTexto(e.target.value)
                 setErroValor(null)
+                enterGuardado.current = false // mudou o valor depois do Enter: o operador confirma de novo
               }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return
@@ -556,6 +571,7 @@ function PagamentoAberto({ venda, aoFechar, aoFinalizar, aoFinalizando, aoIdenti
         aoAplicar={(d, a) => {
           setDesconto(d)
           setAcrescimo(a)
+          enterGuardado.current = false
           setPagamentos([]) // o restante mudou: os pagamentos são lançados de novo
           setAjuste(false)
         }}
