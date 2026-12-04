@@ -54,7 +54,6 @@ export const RECIBO_0142: Recibo = {
   formas: [{ forma: 'Dinheiro', valor: 300 }],
   desfeito: true, motivo_desfazer: 'Forma errada', desfeito_por: 'Lucas', substitui_numero: null, substituido_por_numero: 143,
 }
-Object.assign(RECIBO_0142, { desfeito_em: '2026-11-24T14:28:00-03:00' })
 
 /** recibos_cliente: as linhas do H14 (143 e 142 do desenho, e os antigos). */
 export const LINHAS_RECIBOS: ReciboLinha[] = RECIBOS_EXEMPLO

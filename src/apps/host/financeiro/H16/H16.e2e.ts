@@ -22,10 +22,10 @@ async function abrir(page: Page, id = 'r143', servidor: EstadoServidor = { desfe
   await simularRpc(page, 'registrar_acesso', null)
   await simularRpc(page, 'recibo', (corpo: unknown) => {
     const rid = (corpo as { p_recibo_id: string }).p_recibo_id
-    if (rid === 'r143' && servidor.desfeita143) return { ...RECIBO_0143, desfeito: true, motivo_desfazer: 'Valor errado', desfeito_por: 'Lucas', desfeito_em: '2026-11-24T15:10:00-03:00' }
+    if (rid === 'r143' && servidor.desfeita143) return { ...RECIBO_0143, desfeito: true, motivo_desfazer: 'Valor errado', desfeito_por: 'Lucas' }
     return recibosPorId[rid]
   })
-  await simularRpc(page, 'recibos_cliente', () => LINHAS_RECIBOS.map((l) => (l.recibo_id === 'r143' && servidor.desfeita143 ? { ...l, desfeito: true, pode_desfazer: false } : l)))
+  await simularRpc(page, 'recibos_cliente', () => LINHAS_RECIBOS.map((l) => (l.recibo_id === 'r143' && servidor.desfeita143 ? { ...l, desfeito: true, pode_desfazer: false, desfeito_em: '2026-11-24T15:10:00-03:00' } : l)))
   await simularRpc(page, 'formas_pagamento_caixa', FORMAS_EXEMPLO)
   await page.goto(naVitrine([FICHA, RECIBO(id, extra)]))
   await expect(page.getByRole('heading', { name: `Recibo Nº ${id === 'r143' ? '0143' : '0142'}`, level: 1 })).toBeVisible()

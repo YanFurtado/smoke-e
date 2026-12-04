@@ -13,7 +13,7 @@ import { dataHora, numeroRecibo } from '../H14/regras'
 import { carregarRecibo, desfazer, type DadosRecibo } from './dados'
 import { JanelaDesfazer } from './JanelaDesfazer'
 import { montarRecibo } from './recibo'
-import { caminhoRecibo, caminhoRecibos, desfeitoEm, linkWhatsapp, mensagemRecibo } from './regras'
+import { caminhoRecibo, caminhoRecibos, linkWhatsapp, mensagemRecibo } from './regras'
 
 const textoErro = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Erro no servidor. Tente de novo')
 const sem = (n: number) => reais(n, { simbolo: false })
@@ -42,9 +42,13 @@ export default function TelaRecibo() {
   const computador = tamanho === 'computador'
   const navegar = useNavigate()
   const local = useLocation()
-  const aut = useAutorizacao({ lojaId })
 
   const [dados, setDados] = useState<DadosRecibo | null>(null)
+  // A loja é a do recibo (loja_id de recibos_cliente), que pode não ser a da sessão: o autorizador da baixa desfeita, a sigla do
+  // cupom e o nome da loja no WhatsApp são os dela.
+  const lojaDoRecibo = dados?.lojaId ?? lojaId
+  const lojaDoReciboNaSessao = lojaDoRecibo ? (sessao?.lojas.find((l) => l.id === lojaDoRecibo) ?? (sessao?.loja.id === lojaDoRecibo ? sessao.loja : null)) : null
+  const aut = useAutorizacao({ lojaId: lojaDoRecibo })
   const [erro, setErro] = useState<string | null>(null)
   const [tentativa, setTentativa] = useState(0)
   const [janela, setJanela] = useState(false)
@@ -73,7 +77,9 @@ export default function TelaRecibo() {
   const r = dados?.recibo ?? null
   const linha = dados?.linha ?? null
   const podeDesfazer = !!r && !r.desfeito && !!linha?.pode_desfazer
-  const documento = useMemo(() => (r ? montarRecibo(r, { sigla: sessao?.loja.sigla }) : null), [r, sessao?.loja.sigla])
+  const siglaDoRecibo = lojaDoReciboNaSessao?.sigla
+  const desfeitoEmDoRecibo = linha?.desfeito_em ?? null
+  const documento = useMemo(() => (r ? montarRecibo(r, { sigla: siglaDoRecibo, desfeitoEm: desfeitoEmDoRecibo }) : null), [r, siglaDoRecibo, desfeitoEmDoRecibo])
 
   // "Desfazer" da aba Pagamentos e recibos chega com ?desfazer=1: abre a janela assim que o recibo carregou.
   useEffect(() => {
@@ -109,7 +115,7 @@ export default function TelaRecibo() {
 
   function enviarWhatsapp() {
     if (!r) return
-    const texto = mensagemRecibo(r, sessao?.loja.nome ?? 'Smoke House', (n) => reais(n), dataHora)
+    const texto = mensagemRecibo(r, lojaDoReciboNaSessao?.nome ?? r.loja?.nome_fantasia ?? 'Smoke House', (n) => reais(n), dataHora)
     window.open(linkWhatsapp(r.cliente?.telefone, texto), '_blank', 'noopener,noreferrer')
   }
 
@@ -245,7 +251,7 @@ export default function TelaRecibo() {
                   <Situacao tom="erro">Baixa desfeita</Situacao>
                 </div>
                 <dl className="flex flex-col gap-2.5 text-corpo">
-                  <Linha rotulo="Desfeito por" valor={`${antigo.recibo.desfeito_por ?? '—'} · ${quando(desfeitoEm(antigo.recibo), antigo.recibo.data)}`} texto />
+                  <Linha rotulo="Desfeito por" valor={`${antigo.recibo.desfeito_por ?? '—'} · ${quando(antigo.desfeitoEm, antigo.recibo.data)}`} texto />
                   <Linha rotulo="Motivo" valor={antigo.recibo.motivo_desfazer ?? '—'} texto />
                   <Linha rotulo="No recibo" valor={`SUBSTITUÍDO PELO ${numeroRecibo(r.numero)}`} texto />
                 </dl>
@@ -263,7 +269,7 @@ export default function TelaRecibo() {
                   <Situacao tom="erro">Baixa desfeita</Situacao>
                 </div>
                 <dl className="flex flex-col gap-2.5 text-corpo">
-                  <Linha rotulo="Desfeito por" valor={`${r.desfeito_por ?? '—'} · ${quando(desfeitoEm(r), r.data)}`} texto />
+                  <Linha rotulo="Desfeito por" valor={`${r.desfeito_por ?? '—'} · ${quando(linha?.desfeito_em ?? null, r.data)}`} texto />
                   <Linha rotulo="Motivo" valor={r.motivo_desfazer ?? '—'} texto />
                   <Linha rotulo="No recibo" valor={r.substituido_por_numero != null ? `SUBSTITUÍDO PELO ${numeroRecibo(r.substituido_por_numero)}` : 'Ainda sem recibo novo'} texto />
                 </dl>

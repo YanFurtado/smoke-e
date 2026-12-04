@@ -61,9 +61,6 @@ export function encargosDoRecibo(r: Recibo): { pagos: number; dispensados: numbe
   }
 }
 
-/** desfeito_em vem no conteúdo do recibo quando a baixa é desfeita (o tipo do contrato não lista). */
-export const desfeitoEm = (r: Recibo): string | null => (r as Recibo & { desfeito_em?: string }).desfeito_em ?? null
-
 /** Link do WhatsApp com o texto pronto. Sem telefone com DDD, abre o WhatsApp para escolher o contato. */
 export function linkWhatsapp(telefone: string | null | undefined, texto: string): string {
   const tel = telefoneWhatsapp(telefone)
