@@ -27,6 +27,17 @@ export interface ColaboradorEquipe {
   tarefas: { id: string; texto: string; feita: boolean }[]
 }
 
+/** Um compromisso como o donos_agenda devolve: data 'AAAA-MM-DD', hora 'HH:MM:SS' (ou null: dia todo) e loja PNZ, LEM ou ALL (as duas). */
+export interface CompromissoAgenda {
+  id: string
+  loja: string
+  titulo: string
+  tipo: string
+  data: string
+  hora: string | null
+  responsavel: string | null
+}
+
 export const SITUACAO_ATIVA = 'ativos'
 
 export async function listarPedidos(args: { loja: string; situacao?: string; busca?: string }): Promise<PedidoSite[]> {

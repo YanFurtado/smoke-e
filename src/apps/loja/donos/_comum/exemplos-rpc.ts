@@ -4,7 +4,7 @@
   novembro de 2026, "hoje" = 30/11/2026 10:00 (fuso -03:00). A tela de verdade lê o banco.
 */
 import type { DonosFinanceiro, DonosVisaoGeral, PedidoSite } from '@/lib/rpc'
-import type { ColaboradorEquipe } from './dados'
+import type { ColaboradorEquipe, CompromissoAgenda } from './dados'
 
 export const HOJE_EXEMPLO = '2026-11-30'
 
@@ -250,6 +250,35 @@ export function equipeExemplo(): ColaboradorEquipe[] {
   ]
 }
 
+/** Compromissos de novembro e começo de dezembro de 2026 (agenda_eventos), do jeito que o donos_agenda devolve. */
+export function agendaExemplo(): CompromissoAgenda[] {
+  const ev = (id: string, data: string, hora: string | null, titulo: string, tipo: string, loja: string, responsavel: string | null): CompromissoAgenda => ({ id, data, hora, titulo, tipo, loja, responsavel })
+  return [
+    ev('ag-01', '2026-11-02', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-02', '2026-11-09', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-03', '2026-11-10', '10:00:00', 'Captação de conteúdo da vitrine', 'captacao', 'PNZ', 'João'),
+    ev('ag-04', '2026-11-12', '14:00:00', 'Entrega do distribuidor', 'fornecedor', 'PNZ', null),
+    ev('ag-05', '2026-11-14', null, 'Folga · Carla', 'folga', 'PNZ', 'Carla'),
+    ev('ag-06', '2026-11-16', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-07', '2026-11-18', '15:00:00', 'Captação Tattoo Supply', 'captacao', 'LEM', 'Bia'),
+    ev('ag-08', '2026-11-20', '09:00:00', 'Dia da Consciência Negra', 'campanha', 'ALL', null),
+    ev('ag-09', '2026-11-23', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-10', '2026-11-27', '08:00:00', 'Black Friday (se aprovada)', 'campanha', 'ALL', 'Donos'),
+    ev('ag-11', '2026-11-30', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-12', '2026-11-30', '17:00:00', 'Pagamento de comissões', 'pagamento', 'ALL', 'Donos'),
+    ev('ag-13', '2026-12-07', '08:30:00', 'Reunião de equipe', 'reuniao', 'ALL', 'Todos'),
+    ev('ag-14', '2026-12-07', '17:00:00', 'Pagamento de comissões', 'pagamento', 'ALL', 'Donos'),
+  ]
+}
+
+/** O mesmo recorte do banco (donos_agenda): do dia `p_de` ao `p_ate`, da loja pedida e das duas lojas; por data e hora (sem hora primeiro). */
+export function filtrarAgenda(lista: CompromissoAgenda[], a: { p_de: string; p_ate: string; p_loja?: string }): CompromissoAgenda[] {
+  const todas = !a.p_loja || a.p_loja === 'ALL'
+  return lista
+    .filter((e) => e.data >= a.p_de && e.data <= a.p_ate && (todas || e.loja === 'ALL' || e.loja === a.p_loja))
+    .sort((x, y) => x.data.localeCompare(y.data) || (x.hora ?? '').localeCompare(y.hora ?? ''))
+}
+
 /** Para o `vi.mock('@/lib/rpc', ...)` dos testes das telas dos donos: devolve as respostas de exemplo e registra o que foi chamado. */
 export function rpcDonosExemplo() {
   const situacoes = new Map<string, string>()
@@ -258,6 +287,7 @@ export function rpcDonosExemplo() {
     donosFinanceiro: async () => financeiroExemplo(),
     donosPedidos: async (a?: { p_loja?: string; p_situacao?: string; p_busca?: string }) => filtrarPedidos(PEDIDOS_EXEMPLO, a, situacoes),
     donosEquipe: async () => equipeExemplo(),
+    donosAgenda: async (a: { p_de: string; p_ate: string; p_loja?: string }) => filtrarAgenda(agendaExemplo(), a),
     donosPedido: async (a: { p_pedido_id: string }) => pedidoAbertoExemplo(a.p_pedido_id, situacoes),
     situacoes,
   }

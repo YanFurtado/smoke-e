@@ -15,7 +15,8 @@
 */
 import type { Page } from '@playwright/test'
 import { simularRpc } from '@testes/e2e/utilitarios/teste'
-import { CONTAS_EXEMPLO, equipeExemplo, filtrarPedidos, financeiroExemplo, pedidoAbertoExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
+import type { CompromissoAgenda } from './dados'
+import { agendaExemplo, CONTAS_EXEMPLO, equipeExemplo, filtrarAgenda, filtrarPedidos, financeiroExemplo, pedidoAbertoExemplo, PEDIDOS_EXEMPLO, visaoGeralExemplo } from './exemplos-rpc'
 
 export const AGORA_E2E = '2026-11-30T10:00:00-03:00'
 
@@ -134,5 +135,21 @@ export async function prepararDonos(page: Page, opcoes: OpcoesDonosE2E = {}) {
   const salvarColaborador = await simularRpc(page, 'salvar_colaborador', 'c-novo')
   const salvarTarefa = await simularRpc(page, 'salvar_tarefa', 't-novo')
   const pagarComissoes = await simularRpc(page, 'pagar_comissoes', 29.57)
-  return { sessao, geral, financeiro, pedidos, pedido, equipe, atualizar, pedidosTrocados, pagarConta, salvarConta, salvarColaborador, salvarTarefa, pagarComissoes }
+  // Agenda (O07): a lista acompanha o que o teste agenda e exclui (o banco da VPS nunca recebe escrita)
+  const eventosNovos: CompromissoAgenda[] = []
+  const eventosExcluidos = new Set<string>()
+  const agenda = await simularRpc(page, 'donos_agenda', (c) =>
+    filtrarAgenda([...agendaExemplo(), ...eventosNovos].filter((e) => !eventosExcluidos.has(e.id)), c as { p_de: string; p_ate: string; p_loja?: string }),
+  )
+  const salvarEvento = await simularRpc(page, 'salvar_evento_agenda', (c) => {
+    const d = (c as { p_dados: { titulo: string; tipo: string; data: string; hora: string | null; loja: string; responsavel: string | null } }).p_dados
+    const id = `ag-novo-${eventosNovos.length + 1}`
+    eventosNovos.push({ id, titulo: d.titulo, tipo: d.tipo, data: d.data, hora: d.hora ? `${d.hora}:00` : null, loja: d.loja, responsavel: d.responsavel })
+    return id
+  })
+  const excluirEvento = await simularRpc(page, 'excluir_evento_agenda', (c) => {
+    eventosExcluidos.add((c as { p_id: string }).p_id)
+    return null
+  })
+  return { sessao, geral, financeiro, pedidos, pedido, equipe, atualizar, pedidosTrocados, pagarConta, salvarConta, salvarColaborador, salvarTarefa, pagarComissoes, agenda, salvarEvento, excluirEvento }
 }
